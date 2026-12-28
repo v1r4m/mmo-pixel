@@ -1,45 +1,28 @@
-import { FIRST_HOME } from '@caravan/shared';
 import type { Zone } from '../engine/framing.ts';
 import { Lamp } from '../engine/lamps.ts';
 import type { Params } from '../engine/params.ts';
 import { mirrored } from '../engine/wet.ts';
 import { Crowd, strangers } from '../entities/crowd.ts';
-import type { Block, Ground, Hero } from '../entities/hero.ts';
-import { pass, standing, stepped } from '../entities/hero.ts';
+import type { Ground } from '../entities/hero.ts';
+import { standing } from '../entities/hero.ts';
 import { LookBank } from '../looks/bank.ts';
 import type { Person } from '../looks/people.ts';
 import { People } from '../looks/people.ts';
 import { DEFAULT_LOOKS } from '../looks/wardrobe.ts';
-import { createCamper, HOME_SLOTS } from '../world/camper.ts';
-import { floorplan } from '../world/furniture.ts';
 import { createSign } from '../world/neon.ts';
 import { createSkyline } from '../world/skyline.ts';
+import { EIGHTH, homeBlocks, parkHome, post, tourFrom } from './home.ts';
 import { StageSet } from './set.ts';
-import type { Stage, Tour } from './stage.ts';
+import type { Stage } from './stage.ts';
 
-const EIGHTH = Math.PI / 4;
 const CAST = [{ look: 2, x: -1.15, y: 0, z: 1.95, way: 2, clip: 'idle' }] as const;
 
 /** 차의 원점이 놓인 x */
 const HOME_X = -0.7;
-/** 난로 앞 */
-const INDOORS = standing(-0.55, -1.5, 3 * EIGHTH, 17 / 32, 1);
-
-const post = (x: number, z: number, r = 0.08): Block => ({
-  left: x - r,
-  right: x + r,
-  back: z - r,
-  front: z + r,
-});
 const STREET: Ground = {
   bounds: { left: -12, right: 9, back: -4.9, front: 4.8 },
   blocks: [
-    // 차체와 앞머리. 뒤로는 돌아가지 못한다: 차에 가려 주인공이 보이지 않는다
-    { left: -5.2, right: 4.05, back: -5.4, front: 0.04 },
-    // 디딤판과 차양 기둥
-    { left: -0.42, right: 0.42, back: 0, front: 0.34 },
-    post(HOME_X - 1.81, 1.2),
-    post(HOME_X + 1.81, 1.2),
+    ...homeBlocks(HOME_X),
     // 여관과 간판 기둥, 가로등
     { left: 6.9, right: 12, back: -6.2, front: -1.9 },
     post(7.5, -2.2),
@@ -117,13 +100,7 @@ export async function createCamp(params: Params): Promise<Stage> {
   set.wire(48, [-1, 8.3, 2.4], 1.25);
   set.wire(48, [-1, 8, 2.4], 1.45);
 
-  const camper = await createCamper();
-  camper.object.position.set(HOME_X, 0, 0);
-  set.scene.add(mirrored(camper.object));
-  const [cx, cy, cz] = camper.chimney;
-  set.steam([cx - 0.7, cy, cz], 0.5, 0.8, camper.shown);
-  const { min: low, max: high } = camper.room.clone().translate(camper.object.position);
-  set.shelter({ low, high, opened: camper.gone });
+  const home = await parkHome(set, HOME_X);
   set.scene.add(mirrored(await createSkyline(set.air.now)));
 
   const bank = new LookBank(8 + params.crowd);
@@ -143,38 +120,17 @@ export async function createCamp(params: Params): Promise<Stage> {
     crowd.update(t);
     people.update(everyone);
   });
-  if (stage.lamps) camper.wire([...set.air.ambient, ...stage.lamps.fixed(HOME_SLOTS)]);
+  home.wire(stage);
   const [resident] = cast;
-  const home = floorplan(FIRST_HOME, HOME_X);
-  const { hero: spot, inside } = params;
-  const start: Hero = spot
-    ? {
-        ...standing(spot.x, spot.z, spot.way * EIGHTH, inside * home.door.floor, inside),
-        clip: spot.clip,
-        phase: ((params.frozenAt ?? 0) * 1.25) % 1,
-      }
-    : inside === 1
-      ? INDOORS
-      : inside > 0
-        ? {
-            // 문을 지나는 한순간
-            ...standing(home.door.x, home.door.outside, 6 * EIGHTH),
-            ...pass(inside, home.door),
-            phase: stepped(0, 'walk', inside * (home.door.outside - home.door.inside)),
-          }
-        : standing(-1.15, 1.95, 2 * EIGHTH);
-  const tour: Tour = {
-    start,
-    place: { street: STREET, home },
+  const tour = tourFrom(home, params, {
+    street: STREET,
     usual: { pitch: 10, lift: 3.1, toward: { x: 0, pull: 0.6 } },
     zones: [EDGE],
-    indoors: { pitch: 15, lift: 1.42, toward: { x: -1, pull: 0.75 } },
-    show(hero) {
-      camper.open(hero.within);
-      const { x, y, z, heading, clip, phase } = hero;
+    start: standing(-1.15, 1.95, 2 * EIGHTH),
+    show({ x, y, z, heading, clip, phase }) {
       if (resident) Object.assign(resident, { x, y, z, heading, clip, phase });
     },
-  };
+  });
   // 밤에는 달이 화면에 없다. 까닭 없는 빛줄기로 보이지 않게 긋지 않는다
   const night = params.hour >= 20 || params.hour < 5;
   const fog = stage.fog && { ...stage.fog, rays: night ? 0 : 1 };

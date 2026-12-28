@@ -212,7 +212,8 @@ export class Mirror {
       const strength = select(flooded, float(0.54), mix(float(0.1), float(0.42), still));
       const rim = select(
         flooded.and(depth.lessThan(0.03)),
-        float(0.55),
+        // 물가의 한 줄은 은은해야 한다. 밝으면 토막 난 점선으로 보인다
+        float(0.2),
         select(flooded, float(0.07), float(0)),
       );
       const crest = select(flooded, ring.x, ring.x.mul(still).mul(0.5)).mul(0.45);

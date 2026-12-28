@@ -230,7 +230,7 @@ export const RIM_BIT = 16;
 export const GLOW_SHIFT = 5;
 
 /** 굽는 결과가 바뀌면 올린다. 브라우저에 남은 옛 시트를 버린다 */
-export const BAKE_VERSION = 1;
+export const BAKE_VERSION = 2;
 
 /** R = 색 번호(0은 빈 칸), G = 노멀 방향 + 윤곽 + 발광 */
 export function bakeSheet(look: Look): Uint8Array<ArrayBuffer> {
@@ -314,9 +314,32 @@ export function bakeSheet(look: Look): Uint8Array<ArrayBuffer> {
           }
         }
       }
+      trimRim(sheet, at);
     }
   });
   return sheet;
+}
+
+/** 짧게 끊긴 윤곽은 빛을 받지 않는다. 가는 다리에서 점선으로 깜빡인다 */
+const SHORT_RIM = 6;
+function trimRim(sheet: Uint8Array, at: (x: number, y: number) => number): void {
+  const seen = new Set<number>();
+  const rim = (x: number, y: number): boolean => Boolean((sheet[at(x, y) + 1] ?? 0) & RIM_BIT);
+  for (let y = 1; y < CELL.h - 1; y++)
+    for (let x = 1; x < CELL.w - 1; x++) {
+      if (!rim(x, y) || seen.has(at(x, y))) continue;
+      const run: (readonly [number, number])[] = [[x, y]];
+      seen.add(at(x, y));
+      for (const [cx, cy] of run)
+        for (let ny = cy - 1; ny <= cy + 1; ny++)
+          for (let nx = cx - 1; nx <= cx + 1; nx++)
+            if (rim(nx, ny) && !seen.has(at(nx, ny))) {
+              seen.add(at(nx, ny));
+              run.push([nx, ny]);
+            }
+      if (run.length < SHORT_RIM)
+        for (const [cx, cy] of run) sheet[at(cx, cy) + 1] = (sheet[at(cx, cy) + 1] ?? 0) & ~RIM_BIT;
+    }
 }
 
 /** 번호마다 어느 부위의 몇 번째 단계인지 */

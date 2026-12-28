@@ -105,13 +105,28 @@ describe('인물 시트', () => {
   it('윤곽과 발광을 표시한다', () => {
     sheets.forEach((sheet, i) => {
       const texels = [...solid(sheet, 0, 0)];
-      for (const { x, y, bits } of texels) {
+      const key = (x: number, y: number): number => y * CELL.w + x;
+      const edges = new Map<number, readonly [number, number]>();
+      for (const { x, y } of texels) {
         const gone = (dx: number, dy: number): boolean => !sheet[at(0, 0, x + dx, y + dy)];
         const sides = Number(gone(1, 0)) - Number(gone(-1, 0));
         const edge = gone(1, 0) || gone(-1, 0) || gone(0, 1) || gone(0, -1);
         // 옆으로 5텍셀 안에 몸이 또 있으면 다리 사이 같은 틈이다
         const gap = sides !== 0 && [2, 3, 4, 5, 6].some((d) => !gone(sides * d, 0));
-        expect((bits & RIM_BIT) !== 0).toBe(edge && !gap);
+        if (edge && !gap) edges.set(key(x, y), [x, y]);
+      }
+      // 이어진 길이가 6텍셀이 안 되는 토막은 점선으로 보여 뺀다
+      const long = (x: number, y: number): boolean => {
+        const run = new Set([key(x, y)]);
+        for (const k of run) {
+          const [cx, cy] = edges.get(k) ?? [0, 0];
+          for (const dx of [-1, 0, 1])
+            for (const dy of [-1, 0, 1]) if (edges.has(key(cx + dx, cy + dy))) run.add(key(cx + dx, cy + dy));
+        }
+        return run.size >= 6;
+      };
+      for (const { x, y, bits } of texels) {
+        expect((bits & RIM_BIT) !== 0).toBe(edges.has(key(x, y)) && long(x, y));
         expect(bits & 15).toBeLessThan(9);
       }
       const glows = texels.some(({ bits }) => bits >> GLOW_SHIFT > 0);
@@ -134,7 +149,7 @@ describe('인물 시트', () => {
     for (const sheet of sheets) hash.update(sheet);
     // 이 값이 달라졌으면 BAKE_VERSION을 올리고 새 값을 적는다. 그래야 브라우저의 옛 시트가 버려진다
     expect(`${BAKE_VERSION}:${hash.digest('hex').slice(0, 16)}`).toMatchInlineSnapshot(
-      `"1:e9828fa18131ef6c"`,
+      `"2:d3bddf04f1a996fe"`,
     );
   });
 });
