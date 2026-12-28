@@ -3,7 +3,7 @@ import { FIRST_HOME } from './furniture.ts';
 import { boxBlock, floorplan, homeBlocks } from './home.ts';
 import { layoutFrom } from './layout.ts';
 import type { Perch } from './rest.ts';
-import { perchesBy, perchesIn } from './rest.ts';
+import { perchesBy, perchesIn, wheelIn } from './rest.ts';
 import type { Block, Ground } from './sim/ground.ts';
 import type { Home, Place } from './sim/move.ts';
 
@@ -113,7 +113,8 @@ export class Camp {
     const made: Perch[] = [];
     for (const [id, { spot, layout, exterior }] of this.#parked) {
       const x = this.xOf(spot);
-      if (id === key) made.push(...perchesIn(layout === undefined ? FIRST_HOME : layoutFrom(layout), x));
+      if (id === key)
+        made.push(...perchesIn(layout === undefined ? FIRST_HOME : layoutFrom(layout), x), wheelIn(x));
       else if (key === '' && spot !== LOT)
         made.push(...perchesBy(exteriorFrom(exterior ?? '') ?? BARE, x, this.#street));
     }

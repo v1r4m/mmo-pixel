@@ -46,6 +46,8 @@ export interface Tour {
   readonly indoors?: (hero: Hero) => Framing;
   /** 서 있는 차들을 그림에 옮긴다. show보다 먼저 부른다 */
   park?(campers: Iterable<readonly [key: string, camper: ParkedVan]>): void;
+  /** 달리는 차 안인지. 차가 선 곳이 길 위로 옮겨 간다. park보다 먼저 부른다 */
+  ride?(on: boolean): void;
   /** 꾸미는 동안 배치를 미리 보인다. 비우면 차의 배치로 돌아간다. show보다 먼저 부른다 */
   arrange?(preview: Draft | undefined): void;
   /** 주인공의 자세와 문이 열린 정도를 그림에 옮긴다. update보다 먼저 부른다 */

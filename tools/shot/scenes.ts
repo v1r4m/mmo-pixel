@@ -24,6 +24,8 @@ export interface ShotScene {
   exterior?: string;
   /** 앞벽이 사라진 정도, 0..1 */
   inside?: number;
+  /** 달리는 차 안 */
+  riding?: boolean;
   /** 멈출 순간, 초 */
   t: number;
 }
@@ -289,6 +291,27 @@ export const SHOTS: readonly ShotScene[] = [
     ...{ id: `window-${id}`, scene: 'market', hero, camps: 12, lodgers: 2, hour },
     ...{ weather: 'clear' as const, seed: 1, t: 2 },
   })),
+  {
+    id: 'wheel-night',
+    scene: 'market',
+    hero: '-1.28,-0.6,0,sit',
+    inside: 1,
+    hour: 22,
+    weather: 'clear',
+    seed: 1,
+    t: 2,
+  },
+  {
+    id: 'road-night',
+    scene: 'market',
+    riding: true,
+    hero: '403.22,-0.6,0,sit',
+    hour: 22,
+    weather: 'clear',
+    seed: 1,
+    t: 2,
+  },
+  { id: 'road-day', scene: 'market', riding: true, hour: 13, weather: 'clear', seed: 1, t: 2 },
   { id: 'parts-night', scene: 'parts', hour: 22, weather: 'clear', seed: 1, t: 2 },
   { id: 'parts-day', scene: 'parts', hour: 13, weather: 'clear', seed: 1, t: 2 },
   { id: 'materials-night', scene: 'materials', hour: 22, weather: 'clear', seed: 1, t: 2 },

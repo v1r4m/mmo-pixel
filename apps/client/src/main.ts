@@ -7,7 +7,9 @@ import {
   footing,
   isRest,
   paintCode,
+  ROAD_ROOM,
   settled,
+  sitsAt,
   TEXELS_PER_METER,
 } from '@caravan/shared';
 import { TexelCamera } from './engine/camera.ts';
@@ -53,6 +55,8 @@ import { PhotoPanel } from './ui/photo.tsx';
 import { PhotoModel } from './ui/photoModel.ts';
 import { RestPrompt } from './ui/rest.ts';
 import { Speech } from './ui/speech.ts';
+import { TravelPanel } from './ui/travel.tsx';
+import { TravelModel } from './ui/travelModel.ts';
 
 declare global {
   interface Window {
@@ -167,6 +171,7 @@ async function start(host: HTMLElement): Promise<void> {
     () => online().link,
     (name) => online().follow(name),
   );
+  const travel = new TravelModel(() => online().link);
   const session: Session | undefined =
     tour &&
     (await link(tour, params, (link) => {
@@ -174,6 +179,8 @@ async function start(host: HTMLElement): Promise<void> {
       link.onEmoted(({ from, kind }) => speech.hear(from, kind, performance.now()));
       link.onInvited((invited) => party.invited(invited, performance.now()));
       link.onPartySaid((said) => party.hear(said, performance.now()));
+      travel.heard(undefined, 0);
+      link.onDeparting((departing) => travel.heard(departing, performance.now()));
     }));
   const look = await session?.link.look;
   // 옷을 굽지 못해도 걷는 데는 지장이 없다. 까닭은 옷장이 적는다
@@ -190,6 +197,7 @@ async function start(host: HTMLElement): Promise<void> {
       toParty ? session.link.sayToParty(text) : session.link.say(text),
     );
   const mates = session && new PartyPanel(panels, party);
+  const traveler = session && new TravelPanel(panels, travel);
   const emotes =
     session &&
     new EmoteBar(panels, (kind) => {
@@ -263,7 +271,10 @@ async function start(host: HTMLElement): Promise<void> {
       if (painter.on.value && !painting) chat?.tell('');
       painting = painter.on.value;
     }
-    if (session?.link.alive) tour.park?.(repainted(session.link, painter?.draft.value));
+    if (session?.link.alive) {
+      tour.ride?.(session.link.zone === ROAD_ROOM);
+      tour.park?.(repainted(session.link, painter?.draft.value));
+    }
     if (session && edit) {
       const van = homeOf(session.link, hero);
       const near = others.flatMap(([, who]) =>
@@ -282,7 +293,7 @@ async function start(host: HTMLElement): Promise<void> {
     if (session) {
       // 다시 잇는 동안에는 남들이 본 자리에 서 있는다. 포기하면 떠난 것으로 본다: 허깨비를 남기지 않는다
       if (session.link.alive) others = [...session.link.others()];
-      else if (standing === 'lost')
+      else if (standing === 'lost' || standing === 'on')
         others = others.map(([id, who]) => [id, { ...who, gait: isRest(who.gait) ? who.gait : 'idle' }]);
       else others = [];
       tour.meet?.(others, dt, t);
@@ -346,7 +357,8 @@ async function start(host: HTMLElement): Promise<void> {
       const doors = session.link.alive ? [...session.link.doors()] : [];
       plates?.update(me, doors, lens, size);
       // 앉아 쉬는 동안에는 문의 판을 거둔다
-      const minding = !editing && !isRest(hero.gait);
+      const { trip } = session.link;
+      const minding = !editing && !trip && !isRest(hero.gait);
       door?.update(me, minding ? doors.find(({ mine }) => mine) : undefined, lens, size.height);
       const before = barred?.split(' ');
       barred = session.link.barred;
@@ -361,6 +373,15 @@ async function start(host: HTMLElement): Promise<void> {
       const { alive, party: roster } = session.link;
       if (alive && roster) party.update(roster, now);
       mates?.fit(size.height);
+      if (alive) {
+        const at = hero;
+        const wheel = isRest(at.gait) && session.link.perches().find((perch) => perch.wheel);
+        const driving = wheel && sitsAt(wheel, at) ? wheel : undefined;
+        const arrived = travel.update({ ...at, driving: driving !== undefined && !editing }, now);
+        if (arrived) chat?.tell(`${arrived}에 도착했어요`);
+        const picking = travel.shown.value?.at === 'wheel' && driving;
+        traveler?.fit(lens, size, picking ? { x: picking.x, y: -0.12, z: 0 } : undefined);
+      }
       chat?.gather(company.length > 0);
       chat?.fit(size.height);
       emotes?.fit(size.height);

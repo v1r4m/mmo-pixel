@@ -3,6 +3,7 @@ import type { Exterior, Mover, Perch, Seat, Turn } from '../src/index.ts';
 import {
   advance,
   bodyOf,
+  Camp,
   canRest,
   commandOf,
   FIRST_HOME,
@@ -132,4 +133,21 @@ test('쉬는 자리가 있는 가구는 모두 목록에 있다', () => {
     (kind) => perchesIn([{ kind: kind as Seat['kind'], column: 6, row: 3 }], 0).length > 0,
   );
   for (const kind of ['bed', 'sofa', 'armchair', 'stool', 'bench']) expect(seats).toContain(kind);
+});
+
+test('운전석은 어떤 배치에서도 하나이고, 처음 받는 차에서는 걸어가 앉을 수 있다', () => {
+  const camp = new Camp({
+    street: { bounds: { left: -9, right: 9, back: 0, front: 4 }, blocks: [] },
+    camps: [3],
+    lot: 90,
+  });
+  camp.update([['a', { spot: 0, access: 0 }]]);
+  const wheels = camp.perches('a').filter(({ wheel }) => wheel);
+  expect(wheels).toHaveLength(1);
+  const [wheel] = wheels as [Perch];
+  const { ground } = floorplan(FIRST_HOME, 3);
+  expect(free(ground, wheel.from.x, wheel.from.z)).toBe(true);
+  expect(reaches(wheel, wheel.from)).toBe(true);
+  expect(nearest(camp.perches('a'), wheel.from, [])).toBe(wheel);
+  expect(camp.perches('').some((perch) => perch.wheel)).toBe(false);
 });

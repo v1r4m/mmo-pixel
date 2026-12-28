@@ -78,6 +78,8 @@ export interface Params {
   readonly paint: Paint;
   /** 혼자일 때 내 차의 지붕 짐, 어닝, 마당, 전구. `exteriorCode`로 적는다 */
   readonly exterior: Exterior;
+  /** 달리는 차 안에서 시작한다. 혼자일 때만 */
+  readonly riding: boolean;
   /** 서버에 잇지 않고 혼자 걷는다 */
   readonly alone: boolean;
 }
@@ -104,7 +106,7 @@ export function parseParams(search: string): Params {
   }
   const hour = number('hour') ?? 22;
   if (hour < 0 || hour >= 24) throw new Error(`hour: 0 이상 24 미만이어야 한다 (${hour})`);
-  const inside = number('inside') ?? 0;
+  const inside = number('inside') ?? (query.has('riding') ? 1 : 0);
   if (inside < 0 || inside > 1) throw new Error(`inside: 0 이상 1 이하여야 한다 (${inside})`);
   const crowd = number('crowd') ?? 0;
   if (!Number.isInteger(crowd) || crowd < 0 || crowd > 60)
@@ -122,7 +124,8 @@ export function parseParams(search: string): Params {
     layout: layoutOf(query.get('layout')),
     paint: paintOf(query.get('paint')),
     exterior: exteriorOf(query.get('exterior')),
-    alone: query.has('alone'),
+    riding: query.has('riding'),
+    alone: query.has('alone') || query.has('riding'),
     scene: query.get('scene') ?? 'studio',
     seed: number('seed') ?? 1,
     hour,

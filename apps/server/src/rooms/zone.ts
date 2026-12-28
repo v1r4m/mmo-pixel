@@ -232,7 +232,10 @@ export type Step = 'chosen' | 'opened' | 'left' | 'riding' | 'found' | 'settling
 interface Departure {
   readonly to: ZoneId;
   readonly ready: Set<string>;
-  readonly timer: { clear(): void };
+  /** 물어본 접속들. 내리면 잊고, 다시 타면 또 묻는다 */
+  asked: ReadonlySet<string>;
+  /** 기다리다 떠나는 때 */
+  readonly ends: number;
 }
 const STILL = commandOf({ x: 0, z: 0, slow: false });
 
@@ -326,6 +329,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     this.#camp = camp;
     this.setFixedTimestep(({ dt }) => {
       this.#tick(dt, camp);
+      for (const key of [...this.#departures.keys()]) this.#wait(key);
       this.#look();
       this.broadcastPatch();
     }, TICK_RATE);
@@ -579,14 +583,13 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     const parsed = TravelMessage.safeParse(message);
     if (!seat || !parsed.success || !this.desk?.lands[parsed.data.to] || this.#trip) return BAD;
     if (!seat.paces.ask.take(performance.now())) return FAST;
-    const { own, name } = seat.player;
+    const { own } = seat.player;
     if (seat.player.home !== own || !settledIn(seat)) return { ok: false, reason: 'far' };
     if (this.#departures.has(own)) return BAD;
     const { to } = parsed.data;
-    const timer = this.clock.setTimeout(() => void this.#depart(own), this.boardingFor);
-    this.#departures.set(own, { to, ready: new Set([seat.id]), timer });
-    this.#announce(own, 'departing', { to, driver: name, left: this.boardingFor });
-    this.#hurry(own);
+    const ends = performance.now() + this.boardingFor;
+    this.#departures.set(own, { to, ready: new Set([seat.id]), asked: new Set(), ends });
+    this.#wait(own);
     return { ok: true };
   }
 
@@ -596,7 +599,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     const departure = seat && this.#departures.get(seat.player.home);
     if (!departure) return BAD;
     departure.ready.add(seat.id);
-    this.#hurry(seat.player.home);
+    this.#wait(seat.player.home);
     return { ok: true };
   }
 
@@ -609,20 +612,31 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   }
 
   #callOff(key: string): void {
-    this.#departures.get(key)?.timer.clear();
     this.#departures.delete(key);
-    this.#announce(key, 'staying');
+    this.#stayed(key);
   }
 
-  /** 모두 좋다고 했으면 기다리지 않는다 */
-  #hurry(key: string): void {
+  /** 새로 탄 사람에게도 묻는다. 모두 좋다고 했거나 때가 되면 떠나고, 주인이 내리면 그만둔다 */
+  #wait(key: string): void {
     const departure = this.#departures.get(key);
-    if (!departure || !this.#aboard(key).every(({ id }) => departure.ready.has(id))) return;
-    void this.#depart(key);
+    if (!departure) return;
+    const riders = this.#aboard(key);
+    const [driver] = riders;
+    if (driver?.player.own !== key) {
+      this.#callOff(key);
+      return;
+    }
+    const { to, ready, asked, ends } = departure;
+    const left = Math.max(0, Math.round(ends - performance.now()));
+    for (const { client } of riders)
+      if (!asked.has(client.sessionId))
+        client.send('departing', { to, driver: driver.player.name, left } satisfies Departing);
+    departure.asked = new Set(riders.map(({ client }) => client.sessionId));
+    if (left === 0 || riders.every(({ id }) => ready.has(id))) void this.#depart(key);
   }
 
-  #announce(key: string, type: 'departing' | 'staying', what?: Departing): void {
-    for (const { client } of this.#aboard(key)) client.send(type, what);
+  #stayed(key: string): void {
+    for (const { client } of this.#aboard(key)) client.send('staying');
   }
 
   /** 차 안에 다 들어와 있고 이어져 있는 사람들. 주인이 먼저다 */
@@ -646,7 +660,6 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     const start = this.desk.lands[departure.to]?.start;
     // 기다리는 사이에 주인이 내렸거나 끊겼다
     if (driver?.player.own !== key || !start) return this.#callOff(key);
-    departure.timer.clear();
     this.#departures.delete(key);
     const { to } = departure;
     for (const rider of riders) rider.boarding = true;
@@ -677,7 +690,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     }
     if (left) return;
     for (const rider of riders) rider.boarding = false;
-    this.#announce(key, 'staying');
+    this.#stayed(key);
   }
 
   async #rideOf(

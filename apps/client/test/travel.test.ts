@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { CAMP_LAND } from '@caravan/content';
+import { CAMP_LAND, ROAD } from '@caravan/content';
 import type { Departing, SeatTicket, Steer, ZoneState } from '@caravan/shared';
 import { ROAD_ROOM } from '@caravan/shared';
 import { Client } from '@colyseus/sdk';
@@ -99,7 +99,7 @@ const nameOf = (one: Session): string => me(one)?.name ?? '';
 const vansOf = ({ link }: Session): string[] => Array.from(link.campers, ([, { owner }]) => owner).sort();
 const xOfVan = (one: Session): number => {
   const spot = one.link.room.state.campers.get(me(one)?.home ?? '')?.spot ?? -1;
-  return one.link.zone === ROAD_ROOM ? 0 : (CAMP_LAND.camps[spot] ?? CAMP_LAND.lot);
+  return one.link.zone === ROAD_ROOM ? (ROAD.camps[0] ?? 0) : (CAMP_LAND.camps[spot] ?? CAMP_LAND.lot);
 };
 const count = async ({ link }: Session): Promise<Record<'bag' | 'storage', number>> => {
   const held = await link.items();
@@ -250,6 +250,47 @@ test.concurrent(
       [HERE, 'settled'],
       [HERE, 'settled'],
     ]);
+    await stop(server);
+  },
+  PATIENCE,
+);
+
+test.concurrent(
+  '기다리는 사이에 탄 사람에게도 묻고, 주인이 내리면 그만둔다',
+  async () => {
+    const server = await launch({});
+    const crowd = new Crowd(server);
+    const { host, guest } = await boarded(crowd);
+    const late = await crowd.come(await crowd.account());
+    const heard: (Departing | undefined)[] = [];
+    late.link.onDeparting((departing) => heard.push(departing));
+    expect(await host.link.travel(THERE)).toEqual({ ok: true });
+    await crowd.play(500);
+    expect(heard).toEqual([]);
+    late.link.room.send('indoors', host.link.own);
+    await crowd.until('늦게 탄 사람도 듣는다', () => heard.length === 1);
+    expect(heard[0]).toMatchObject({ to: THERE, driver: nameOf(host) });
+    expect(heard[0]?.left).toBeLessThan(9600);
+    // 남은 한 사람이 대답하지 않았으니 떠나지 않는다
+    expect(await guest.link.ready()).toEqual({ ok: true });
+    await crowd.play(300);
+    expect(host.link.zone).toBe(HERE);
+    // 주인이 문으로 걸어 나간다
+    crowd.steers.set(host, { x: 0, z: 1, slow: false });
+    await crowd.until('그만둔다', () => heard.length === 2);
+    crowd.steers.clear();
+    expect(heard[1]).toBeUndefined();
+    await crowd.play(300);
+    expect([host, guest, late].map(({ link }) => link.zone)).toEqual([HERE, HERE, HERE]);
+    expect(await guest.link.ready()).toMatchObject({ ok: false });
+    // 다시 타서 또 떠나면, 대답하지 않던 사람이 내리는 순간 떠난다
+    host.link.room.send('indoors');
+    await crowd.play(200);
+    expect(await host.link.travel(THERE)).toEqual({ ok: true });
+    expect(await guest.link.ready()).toEqual({ ok: true });
+    crowd.steers.set(late, { x: 0, z: 1, slow: false });
+    await crowd.until('떠난다', () => [host, guest].every(({ link }) => link.zone === ROAD_ROOM), 5000);
+    expect(late.link.zone).toBe(HERE);
     await stop(server);
   },
   PATIENCE,

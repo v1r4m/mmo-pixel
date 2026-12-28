@@ -66,8 +66,9 @@ export class Session {
     void link.gone.then((code) => {
       clearInterval(timer);
       if (link !== this.#link) return;
-      if (this.#moving) this.#standing = 'lost';
-      else if (code === TAKEN) this.#standing = 'taken';
+      // 자리를 옮기는 동안 옛 접속은 스스로 닫힌다. 옮기지 못했으면 `#move`가 다시 잇는다
+      if (this.#moving) return;
+      if (code === TAKEN) this.#standing = 'taken';
       else void this.#again();
     });
   }
@@ -85,7 +86,7 @@ export class Session {
     try {
       const reply = await ask(old);
       if (!reply.ok) return reply;
-      const next = await within(TRY, this.#rejoin(reply.seat));
+      const next = await this.#enter(reply.seat);
       this.#moving = false;
       this.#watch(next);
       return { ok: true };
@@ -99,6 +100,17 @@ export class Session {
     }
   }
 
+  /** 새 방의 첫 상태까지 받아야 들어간 것이다. 그 전에 화면을 넘기면 차와 사람이 한순간 사라진다 */
+  #enter(seat?: SeatTicket): Promise<ZoneLink> {
+    const entering = async (): Promise<ZoneLink> => {
+      const link = await this.#rejoin(seat);
+      await link.look;
+      if (!link.alive) throw new Error('들어가자마자 끊겼다');
+      return link;
+    };
+    return within(TRY, entering());
+  }
+
   async #again(): Promise<void> {
     this.#standing = 'lost';
     // 서버가 다시 켜졌을 때 모두가 한꺼번에 몰리지 않게 흩는다
@@ -107,7 +119,7 @@ export class Session {
     for (let wait = SOON; performance.now() < end; wait = Math.min(LATE, wait * 2)) {
       await sleep(wait * (0.5 + rng()));
       try {
-        this.#watch(await within(TRY, this.#rejoin()));
+        this.#watch(await this.#enter());
         return;
       } catch (error) {
         if (!(error instanceof Error)) continue;

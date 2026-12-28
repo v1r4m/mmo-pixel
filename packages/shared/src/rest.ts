@@ -26,6 +26,8 @@ export interface Perch {
   readonly reach: Block;
   /** 다가서는 곳. 가까운 자리를 고를 때 잰다 */
   readonly from: { readonly x: number; readonly z: number };
+  /** 운전석이다 */
+  readonly wheel?: true;
 }
 
 /** 자리를 잡겠다는 부탁의 답. far: 닿지 않거나 없는 자리, taken: 남이 있다 */
@@ -139,6 +141,26 @@ function perchesOf(seat: Seat, at: number, ground: Ground): Perch[] {
 export function perchesIn(layout: readonly Seat[], at: number): Perch[] {
   const { ground } = floorplan(layout, at);
   return layout.flatMap((seat) => perchesOf(seat, at, ground));
+}
+
+/** 운전석. 차에 붙어 있어 배치와 무관하다. at은 차의 원점이 놓인 x */
+export function wheelIn(at: number): Perch {
+  const X = (texel: number): number => at + (texel - CAMPER.size[0] / 2) * M;
+  const Z = (texel: number): number => (texel - ROOM.back) * M;
+  const right = ROOM.x + ROOM.columns * ROOM.cell;
+  // `FIXTURES.cab`의 방석 앞에 앉아 앞 유리를 본다. 등받이에 붙어야 얼굴이 앞 기둥에 가리지 않는다
+  const here = { x: X(right + 4), z: Z(77 + AHEAD) };
+  return {
+    id: idOf('sit', here.x, here.z),
+    rest: 'sit',
+    ...here,
+    // 방석이 소파보다 높다. 발은 바퀴 덮개 뒤라 보이지 않는다
+    y: (ROOM.floor + 4) * M,
+    heading: 0,
+    reach: { left: X(right), right: X(right + 20), back: Z(55), front: Z(77) },
+    from: { x: X(right - 8), z: Z(66) },
+    wheel: true,
+  };
 }
 
 /** 마당에 앉는 자리. 차례는 `Exterior.yard`의 번호이고, 자리의 왼쪽 끝에서 잰 텍셀이다. 그림은 client/world/yard.ts */

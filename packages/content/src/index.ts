@@ -8,6 +8,12 @@ export { ROAD } from './zones/road.ts';
 
 export const ZONE_IDS = ['neon-shallows', 'salt-highway', 'greenhouse-dome'] as const;
 export type ZoneId = (typeof ZONE_IDS)[number];
+/** 화면에 적는 이름 */
+export const ZONE_NAMES: Readonly<Record<ZoneId, string>> = {
+  'neon-shallows': '물네온 거리',
+  'salt-highway': '소금 고속도로',
+  'greenhouse-dome': '온실 돔',
+};
 
 export interface Land extends Campsite {
   readonly start: { readonly x: number; readonly z: number; readonly heading: number };

@@ -80,8 +80,14 @@ export class RestPrompt {
 
   #seat(perch: Perch | undefined): Thing | undefined {
     if (!perch) return undefined;
-    const { rest, x, y, from } = perch;
+    const { rest, x, y, from, wheel } = perch;
     const low = rest === 'lie' ? 0.5 : y;
-    return { label: WORDS[rest], x, y: low, z: from.z, go: () => this.#take(perch) };
+    return {
+      label: wheel ? '운전석에 앉기' : WORDS[rest],
+      x,
+      y: low,
+      z: from.z,
+      go: () => this.#take(perch),
+    };
   }
 }

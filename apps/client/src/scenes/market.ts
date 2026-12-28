@@ -1,4 +1,4 @@
-import { MARKET } from '@caravan/content';
+import { MARKET, ROAD } from '@caravan/content';
 import type { Seat } from '@caravan/shared';
 import {
   BARE,
@@ -78,6 +78,12 @@ const liveryOf = ({ owner, spot, paint, exterior, box }: ParkedVan): Livery => (
   exterior: exteriorFrom(exterior) ?? BARE,
   box: spot === LOT ? undefined : box !== '',
 });
+/** 달리는 차: 어닝과 마당은 접어 싣는다 */
+const folded = (livery: Livery): Livery => ({
+  ...livery,
+  exterior: { ...livery.exterior, awning: 0, yard: [0, 0] },
+  box: undefined,
+});
 /** 주차장의 문이 달린 차. 누구의 것도 아니라 마당은 비어 있다 */
 const LOT_VAN: Livery = { make: 2, paint: FIRST_PAINTS[2] ?? PLAIN, exterior: BARE };
 
@@ -127,13 +133,16 @@ export async function createMarket(params: Params): Promise<Stage> {
     },
   );
   set.floor('asphalt', 60, 44, 0, 0, 15.2);
+  const [road = 0] = ROAD.camps;
+  set.floor('asphalt', 60, 44, road, 0, 15.2);
   build(set, params.seed);
   await set.raise(town(params.seed));
 
   await buildOutskirts(set, params.seed);
 
-  const fleet = await parkFleet(set, [...MARKET.camps, MARKET.lot]);
-  set.scene.add(mirrored(await createSkyline(set.air.now)));
+  const fleet = await parkFleet(set, [...MARKET.camps, MARKET.lot, road]);
+  const skyline = mirrored(await createSkyline(set.air.now));
+  set.scene.add(skyline);
   const drone = await createDrone({ at: { x: 2, y: 6.2, z: -4.2 }, reach: 14, speed: 1.6, rest: 6 });
   set.scene.add(mirrored(drone.object));
 
@@ -174,7 +183,16 @@ export async function createMarket(params: Params): Promise<Stage> {
     people.update([...locals, ...guests.people(inside)]);
   });
   wireHome(fleet, set, stage);
-  const camp = new Camp(MARKET);
+  let riding = false;
+  let camp = new Camp(MARKET);
+  const ride = (on: boolean): void => {
+    if (on === riding) return;
+    riding = on;
+    camp = new Camp(on ? ROAD : MARKET);
+    // 판은 시장의 길이만큼만 넓다
+    skyline.position.x = on ? road : 0;
+  };
+  ride(params.riding);
   const spots = new Map<string, ParkedVan>();
   const park = (campers: Iterable<readonly [string, ParkedVan]>): void => {
     // 상태의 목록은 한 번만 읽을 수 있다
@@ -183,7 +201,10 @@ export async function createMarket(params: Params): Promise<Stage> {
     // 주차장의 차는 누구의 것도 아닌 문이라 늘 서 있다
     fleet.park([
       { x: MARKET.lot, livery: LOT_VAN },
-      ...Array.from(spots.values(), (van) => ({ x: camp.xOf(van.spot), livery: liveryOf(van) })),
+      ...Array.from(spots.values(), (van) => ({
+        x: camp.xOf(van.spot),
+        livery: riding ? folded(liveryOf(van)) : liveryOf(van),
+      })),
     ]);
   };
   /** 마지막으로 읽은 배치. 화면을 그릴 때마다 묻는다 */
@@ -242,7 +263,7 @@ export async function createMarket(params: Params): Promise<Stage> {
       ),
     );
   const walk = tourFrom(fleet, params, {
-    home: HOME_X,
+    home: params.riding ? road : HOME_X,
     place: camp.placeFor({ home: '', own: ONLY_HOME, barred: '', mates: '' }),
     siteOf: (key) => camp.xOf(spots.get(key)?.spot ?? 0),
     layoutOf,
@@ -264,6 +285,7 @@ export async function createMarket(params: Params): Promise<Stage> {
     pitch: 10,
     walk: {
       ...walk,
+      ride,
       park,
       zone: 'neon-shallows',
       async dress(look) {

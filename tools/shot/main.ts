@@ -61,6 +61,7 @@ await withPage(async (page) => {
       if (shot.crowd) query.set('crowd', String(shot.crowd));
       if (shot.lodgers) query.set('lodgers', String(shot.lodgers));
       if (shot.camps) query.set('camps', String(shot.camps));
+      if (shot.riding) query.set('riding', '');
       if (shot.inside !== undefined) query.set('inside', String(shot.inside));
       if (values.webgl2) query.set('webgl2', '');
 

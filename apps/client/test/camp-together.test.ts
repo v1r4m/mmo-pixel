@@ -86,7 +86,7 @@ test(
 
     // 소파는 문의 오른쪽 안에 있다. 상을 돌아 그 앞까지 간다
     const camp = CAMP_LAND.camps[mine(host.link)?.spot ?? 0] ?? 0;
-    const sofa = host.link.perches().filter(({ rest, x }) => rest === 'sit' && x > camp + 1);
+    const sofa = host.link.perches().filter(({ rest, x, wheel }) => rest === 'sit' && x > camp + 1 && !wheel);
     expect(sofa).toHaveLength(2);
     expect(sofa.map(({ id }) => id)).toEqual(
       perchesIn(FIRST_HOME, camp)

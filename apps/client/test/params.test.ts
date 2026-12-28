@@ -21,8 +21,11 @@ test('기본값', () => {
     crowd: 0,
     lodgers: 0,
     camps: 1,
+    riding: false,
     alone: false,
   });
+  // 달리는 차는 혼자 보는 견본이고 실내에서 시작한다
+  expect(parseParams('?riding')).toMatchObject({ riding: true, alone: true, inside: 1 });
 });
 
 test('조건을 읽는다', () => {
