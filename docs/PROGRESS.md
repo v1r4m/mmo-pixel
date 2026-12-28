@@ -16,5 +16,11 @@
 
 ---
 
+## 2026-12-28 M0-1 완료
+- 워크스페이스 5개(`apps/client`, `apps/server`, `packages/shared`, `packages/content`, `tools`), TypeScript 7.1.2, Biome, Vitest, Vite
+- 확인: 새 클론에서 `pnpm i --frozen-lockfile && pnpm check` 성공, 클라이언트 빌드 성공. `shared`에서 DOM을 쓰면 타입 검사가 실패함
+- 패키지는 빌드 없이 TS 소스를 직접 내보낸다. 상대 import에는 `.ts` 확장자를 붙인다. `enum`은 못 쓴다(`erasableSyntaxOnly`)
+- `bake`, `shot`, `bots`, `db:migrate` 명령은 해당 작업에서 추가한다. `docs`와 `vendor`는 Biome 검사에서 제외
+
 ## 2026-12-28 설계 완료
 - 설계 문서와 렌더링 실증 완료. 다음 작업은 M0-1

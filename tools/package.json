@@ -1,0 +1,13 @@
+{
+  "name": "@caravan/tools",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@caravan/content": "workspace:*",
+    "@caravan/shared": "workspace:*"
+  }
+}
