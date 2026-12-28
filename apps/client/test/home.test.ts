@@ -1,6 +1,7 @@
-import { BACK_WINDOWS, FIRST_HOME, FURNITURE, insideCamper, ROOM, trouble } from '@caravan/shared';
+import type { FurnitureKind, Seat, Turn } from '@caravan/shared';
+import { BACK_WINDOWS, FIRST_HOME, FURNITURE, footprint, insideCamper, ROOM, trouble } from '@caravan/shared';
 import { expect, test } from 'vitest';
-import { furnish } from '../src/world/furniture.ts';
+import { CUT, furnish, lampSpot } from '../src/world/furniture.ts';
 
 test('처음 배치에는 가구가 모두 있고, 배치의 규칙에 맞는다', () => {
   expect(new Set(FIRST_HOME.map(({ kind }) => kind))).toEqual(new Set(Object.keys(FURNITURE)));
@@ -11,9 +12,8 @@ test('가구의 부분은 차지한 칸을 벗어나지 않는다', () => {
   for (const [kind, { cells, parts, on }] of Object.entries(FURNITURE))
     for (const [name, { at, size }] of Object.entries(parts)) {
       const id = `${kind}.${name}`;
-      // 등갓은 한 텍셀 넘친다
-      expect(at[0], id).toBeGreaterThanOrEqual(-1);
-      expect(at[0] + size[0], id).toBeLessThanOrEqual(cells[0] * ROOM.cell + 1);
+      expect(at[0], id).toBeGreaterThanOrEqual(0);
+      expect(at[0] + size[0], id).toBeLessThanOrEqual(cells[0] * ROOM.cell);
       const deep = on === 'wall' ? at[1] + size[1] : at[2] + size[2];
       expect(deep, id).toBeLessThanOrEqual(cells[1] * ROOM.cell);
     }
@@ -39,4 +39,83 @@ test('가구를 옮기면 도형도 옮겨진다', () => {
     return geometry.boundingBox?.min.x ?? Number.NaN;
   };
   expect(left(4) - left(0)).toBeCloseTo(1);
+});
+
+const TURNS: readonly Turn[] = [0, 1, 2, 3];
+/** 가구 하나의 세모들: 꼭짓점과 면의 방향. 붙박이는 뺀다 */
+function faces(seat: Seat) {
+  const geometry = furnish([seat]);
+  const fixed = furnish([]).getAttribute('position').count;
+  const [position, normal] = [geometry.getAttribute('position'), geometry.getAttribute('normal')];
+  return Array.from({ length: position.count - fixed }, (_, i) => ({
+    x: position.getX(i) * 32 - ROOM.x,
+    y: position.getY(i) * 32,
+    z: position.getZ(i) * 32 + ROOM.back,
+    normal: [normal.getX(i), normal.getY(i), normal.getZ(i)].map((n) => Math.round(n) + 0),
+  }));
+}
+const floored = (Object.keys(FURNITURE) as FurnitureKind[]).filter((kind) => FURNITURE[kind].on === 'floor');
+
+test('어느 쪽으로 돌려도 그림은 돌린 자리 안에 있고, 뒷벽을 보는 면은 없다', () => {
+  for (const kind of floored)
+    for (const turn of TURNS) {
+      const seat = { kind, column: 6, row: 3, turn };
+      const [w, d] = footprint(seat).map((n) => n * ROOM.cell) as [number, number];
+      const points = faces(seat);
+      expect(points.length, kind).toBeGreaterThan(0);
+      for (const { x, z, normal } of points) {
+        const label = `${kind} ${turn}: ${x},${z}`;
+        expect(x, label).toBeGreaterThanOrEqual(48 - 0.01);
+        expect(x, label).toBeLessThanOrEqual(48 + w + 0.01);
+        expect(z, label).toBeGreaterThanOrEqual(24 - 0.01);
+        expect(z, label).toBeLessThanOrEqual(24 + d + 0.01);
+        expect(normal[2], label).toBeGreaterThanOrEqual(0);
+      }
+    }
+});
+
+test('한 번 돌리면 앞이 왼쪽을 본다: 소파의 등받이는 오른쪽에 있다', () => {
+  // 가장 높은 윗면이 등받이다
+  const rest = (turn: Turn) => {
+    const points = faces({ kind: 'sofa', column: 0, row: 0, turn }).filter(({ normal }) => normal[1] === 1);
+    const top = Math.max(...points.map(({ y }) => y));
+    const own = points.filter(({ y }) => y === top);
+    return [Math.min(...own.map(({ x }) => x)), Math.min(...own.map(({ z }) => z))].map(Math.round);
+  };
+  expect(TURNS.map(rest)).toEqual([
+    [4, 0],
+    [16, 4],
+    [4, 16],
+    [0, 4],
+  ]);
+});
+
+test('등을 옮기면 빛나는 자리도 그만큼 옮겨지고, 치우면 없다', () => {
+  const lamp = { kind: 'lamp', column: 3, row: 5 } as const;
+  const [a, b] = [lampSpot([lamp]), lampSpot([{ ...lamp, column: 11, row: 7 }])];
+  if (!a || !b) throw new Error('빛이 없다');
+  expect([b[0] - a[0], b[1] - a[1], b[2] - a[2]]).toEqual([2, 0, 0.5].map((n) => expect.closeTo(n)));
+  // 벽에 붙여도 빛은 벽에서 떨어져 방 안에 있다
+  expect(lampSpot([{ ...lamp, row: 0 }])?.[2]).toBeCloseTo((30 - ROOM.back) / 32);
+  expect(lampSpot([{ ...lamp, row: 11 }])?.[2]).toBeLessThan(0);
+  expect(lampSpot(FIRST_HOME.filter(({ kind }) => kind !== 'lamp'))).toBeUndefined();
+});
+
+test('키 큰 가구만 사람 앞에서 걷히고, 맨 아래 칸은 남는다', () => {
+  const cuts = (layout: Parameters<typeof furnish>[0]) => {
+    const cut = furnish(layout).getAttribute(CUT);
+    return Array.from({ length: cut.count }, (_, i) => [cut.getX(i), cut.getY(i), cut.getZ(i)] as const);
+  };
+  const low = floored.filter((kind) => cuts([{ kind, column: 6, row: 3 }]).some(([, , keep]) => keep < 99));
+  expect(low).toEqual(['shelf', 'fridge']);
+  const layout = [
+    { kind: 'shelf', column: 6, row: 3 },
+    { kind: 'globe', column: 6, row: 4 },
+  ] as const;
+  expect(cuts(layout)).toHaveLength(furnish(layout).getAttribute('position').count);
+  expect(cuts(layout)[0]?.[2]).toBeCloseTo((ROOM.floor + 20) / 32);
+  // 그 위에 얹힌 것은 하나도 남지 않는다. 제 가운데로 거리를 잰다
+  const globe = cuts(layout).filter(([, , keep]) => keep === 0);
+  expect(globe).toHaveLength(6);
+  expect(globe[0]).toEqual([(ROOM.x + 56) / 32, (36 - ROOM.back) / 32, 0]);
 });

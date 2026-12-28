@@ -1,5 +1,6 @@
 import { MARKET } from '@caravan/content';
-import { Camp, CHANNEL_SIZE, DEFAULT_LOOKS, ONLY_HOME } from '@caravan/shared';
+import type { Seat } from '@caravan/shared';
+import { Camp, CHANNEL_SIZE, DEFAULT_LOOKS, layoutCode, layoutFrom, ONLY_HOME } from '@caravan/shared';
 import type { Zone } from '../engine/framing.ts';
 import { Lamp } from '../engine/lamps.ts';
 import type { Params } from '../engine/params.ts';
@@ -20,7 +21,7 @@ import { EIGHTH, parkFleet, tourFrom, wireHome } from './home.ts';
 import type { Skin } from './outskirts.ts';
 import { buildOutskirts, OUTER_SIGNS } from './outskirts.ts';
 import { StageSet } from './set.ts';
-import type { Stage } from './stage.ts';
+import type { ParkedVan, Stage } from './stage.ts';
 
 const { homeX: HOME_X, street: STREET, walkway: WALKWAY, start: START } = MARKET;
 /** 깊어질수록 안개에 잠긴다. 앞쪽의 간판은 작은 것 하나뿐이다: 집이 먼저 보여야 한다 */
@@ -145,10 +146,8 @@ export async function createMarket(params: Params): Promise<Stage> {
   });
   wireHome(fleet, set, stage);
   const camp = new Camp(MARKET);
-  const spots = new Map<string, { readonly spot: number; readonly owner: string }>();
-  const park = (
-    campers: Iterable<readonly [string, { readonly spot: number; readonly owner: string }]>,
-  ): void => {
+  const spots = new Map<string, ParkedVan>();
+  const park = (campers: Iterable<readonly [string, ParkedVan]>): void => {
     // 상태의 목록은 한 번만 읽을 수 있다
     spots.clear();
     for (const [key, camper] of campers) spots.set(key, camper);
@@ -158,11 +157,23 @@ export async function createMarket(params: Params): Promise<Stage> {
       ...Array.from(spots.values(), ({ spot, owner }) => ({ x: camp.xOf(spot), livery: liveryOf(owner) })),
     ]);
   };
+  /** 마지막으로 읽은 배치. 화면을 그릴 때마다 묻는다 */
+  let read: { code: string; layout: readonly Seat[] } | undefined;
+  const layoutOf = (key: string): readonly Seat[] => {
+    const code = spots.get(key)?.layout;
+    if (code === undefined) return params.layout;
+    if (read?.code !== code) read = { code, layout: layoutFrom(code) };
+    return read.layout;
+  };
+  const mine = layoutCode(params.layout.map((seat, i) => ({ id: i + 1, ...seat })));
   // 혼자일 때 서 있는 차들
   const alone = Array.from(
     { length: params.camps },
     (_, spot) =>
-      [spot ? `${ONLY_HOME}${spot}` : ONLY_HOME, { spot, access: 0, owner: spot ? `${spot}` : '' }] as const,
+      [
+        spot ? `${ONLY_HOME}${spot}` : ONLY_HOME,
+        { spot, access: 0, owner: spot ? `${spot}` : '', layout: mine },
+      ] as const,
   );
   camp.update(alone);
   park(alone);
@@ -170,6 +181,7 @@ export async function createMarket(params: Params): Promise<Stage> {
     home: HOME_X,
     place: camp.placeFor({ home: '', own: ONLY_HOME, barred: '' }),
     siteOf: (key) => camp.xOf(spots.get(key)?.spot ?? 0),
+    layoutOf,
     usual: { pitch: 10, lift: 3.15, toward: { x: 0, pull: 0.65 } },
     zones: [ALLEY, outside(-100, -20), outside(21.5, 100)],
     start: standing(CAST[0].x, CAST[0].z, CAST[0].way * EIGHTH),

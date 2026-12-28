@@ -2,6 +2,7 @@ import type { Land, ZoneId } from '@caravan/content';
 import { LANDS } from '@caravan/content';
 import type {
   Access,
+  Arrangement,
   Body,
   Camper,
   CamperReply,
@@ -101,6 +102,12 @@ export interface ZoneLink {
   items(): Promise<ItemReply>;
   /** 가방과 창고 사이로 옮긴다. 답이 없으면 실패하며, 옮겨졌는지는 알 수 없다. 같은 opId로 다시 부탁한다 */
   stow(move: { opId: string; item: string; qty: number; to: Store }): Promise<ItemReply>;
+  /** 가진 가구를 내 차에 놓는다. 답이 없으면 같은 opId로 다시 부탁한다 */
+  place(what: { opId: string; item: string; from: Store } & Arrangement): Promise<ItemReply>;
+  /** 놓아 둔 가구를 옮긴다. id는 배치에 적힌 번호. 여러 번 부탁해도 결과가 같다 */
+  move(what: { id: number } & Arrangement): Promise<ItemReply>;
+  /** 가구와 그 위에 놓인 것을 창고로 치운다. 답이 없으면 같은 opId로 다시 부탁한다 */
+  remove(what: { opId: string; id: number }): Promise<ItemReply>;
   /** 내 차의 열쇠. 첫 상태가 오기 전에는 빈 글 */
   readonly own: string;
   /** 나를 내보낸 차들의 열쇠. 빈칸으로 잇는다 */
@@ -287,6 +294,9 @@ export async function enterZone({ url, token, zone, land = LANDS[zone] }: Entran
     },
     items: () => room.request('items', undefined, { timeout: ANSWER }),
     stow: (move) => room.request('stow', move, { timeout: ANSWER }),
+    place: (what) => room.request('place', what, { timeout: ANSWER }),
+    move: (what) => room.request('move', what, { timeout: ANSWER }),
+    remove: (what) => room.request('remove', what, { timeout: ANSWER }),
     say: (text) => room.request('chat', { text }),
     onSaid(next) {
       heard = next;

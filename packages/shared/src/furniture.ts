@@ -15,6 +15,10 @@ export const BACK_WINDOWS = {
 export interface Part {
   readonly at: readonly [x: number, y: number, z: number];
   readonly size: readonly [w: number, h: number, d: number];
+  /** 뒷면의 그림이 따로 있다. 없으면 돌려 세웠을 때 앞면의 그림을 뒤에도 쓴다 */
+  readonly back?: true;
+  /** 다리처럼 속이 비어 건너편이 보인다 */
+  readonly open?: true;
 }
 
 export interface Furniture {
@@ -24,6 +28,8 @@ export interface Furniture {
   readonly cells: readonly [w: number, d: number];
   /** 위에 물건을 올릴 수 있으면 그 높이 */
   readonly top?: number;
+  /** 어느 쪽에서 보아도 같다. 돌려도 그림이 그대로다 */
+  readonly round?: true;
   readonly parts: Readonly<Record<string, Part>>;
 }
 
@@ -33,7 +39,7 @@ export const FURNITURE = {
     cells: [9, 5],
     parts: {
       head: { at: [0, 0, 0], size: [4, 30, 40] },
-      frame: { at: [4, 0, 0], size: [68, 11, 39] },
+      frame: { at: [4, 0, 0], size: [68, 11, 39], back: true },
       quilt: { at: [4, 11, 0], size: [67, 8, 40] },
       cat: { at: [46, 18, 22], size: [20, 12, 0] },
     },
@@ -43,14 +49,14 @@ export const FURNITURE = {
     cells: [3, 2],
     top: 58,
     parts: {
-      case: { at: [0, 0, 0], size: [24, 58, 14] },
+      case: { at: [0, 0, 0], size: [24, 58, 14], back: true },
     },
   },
   stove: {
     on: 'floor',
     cells: [7, 3],
     parts: {
-      base: { at: [0, 0, 0], size: [56, 26, 22] },
+      base: { at: [0, 0, 0], size: [56, 26, 22], back: true },
       worktop: { at: [0, 26, 0], size: [56, 3, 24] },
       kettle: { at: [5, 29, 13], size: [16, 14, 0] },
       jars: { at: [36, 29, 6], size: [18, 14, 0] },
@@ -61,25 +67,27 @@ export const FURNITURE = {
     cells: [3, 3],
     top: 50,
     parts: {
-      body: { at: [1, 0, 0], size: [22, 50, 22] },
+      body: { at: [1, 0, 0], size: [22, 50, 22], back: true },
     },
   },
   lamp: {
     on: 'floor',
     cells: [1, 1],
+    round: true,
     parts: {
-      pole: { at: [3, 0, 3], size: [2, 38, 2] },
-      shade: { at: [-1, 36, 0], size: [10, 10, 8] },
+      base: { at: [0, 0, 1], size: [8, 2, 6] },
+      pole: { at: [3, 2, 3], size: [2, 36, 2] },
+      shade: { at: [0, 36, 1], size: [8, 10, 6] },
     },
   },
   sofa: {
     on: 'floor',
     cells: [5, 3],
     parts: {
-      rest: { at: [0, 0, 0], size: [40, 29, 8] },
+      rest: { at: [4, 0, 0], size: [32, 29, 8], back: true },
       seat: { at: [4, 0, 8], size: [32, 13, 15] },
-      left: { at: [0, 0, 8], size: [5, 19, 16] },
-      right: { at: [35, 0, 8], size: [5, 19, 16] },
+      left: { at: [0, 0, 0], size: [5, 19, 24] },
+      right: { at: [35, 0, 0], size: [5, 19, 24] },
       cushion: { at: [22, 13, 11], size: [13, 12, 0] },
     },
   },
@@ -88,8 +96,7 @@ export const FURNITURE = {
     cells: [4, 2],
     top: 15,
     parts: {
-      behind: { at: [2, 0, 2], size: [28, 13, 0] },
-      legs: { at: [2, 0, 14], size: [28, 13, 0] },
+      legs: { at: [2, 0, 2], size: [28, 13, 12], open: true },
       board: { at: [0, 13, 0], size: [32, 2, 16] },
     },
   },
@@ -98,7 +105,7 @@ export const FURNITURE = {
     cells: [3, 2],
     top: 13,
     parts: {
-      box: { at: [0, 0, 1], size: [24, 13, 14] },
+      box: { at: [0, 0, 1], size: [24, 13, 14], back: true },
     },
   },
   globe: {
@@ -112,14 +119,16 @@ export const FURNITURE = {
     on: 'top',
     cells: [2, 1],
     parts: {
-      box: { at: [0, 0, 4], size: [16, 14, 0] },
+      box: { at: [0, 0, 1], size: [15, 9, 6], back: true },
+      aerial: { at: [13, 9, 2], size: [1, 5, 0] },
     },
   },
   tea: {
     on: 'top',
     cells: [3, 1],
     parts: {
-      set: { at: [0, 0, 0], size: [20, 11, 0] },
+      mug: { at: [1, 0, 4], size: [6, 5, 0] },
+      bowl: { at: [8, 0, 4], size: [12, 6, 0] },
     },
   },
   cards: {
@@ -168,6 +177,8 @@ export interface Seat {
   readonly turn?: Turn;
 }
 export type Turn = 0 | 1 | 2 | 3;
+/** 어디에 어느 쪽을 보게 놓을지 */
+export type Arrangement = Required<Pick<Seat, 'column' | 'row' | 'turn'>>;
 
 /** 처음 받는 차의 배치 */
 export const FIRST_HOME: readonly Seat[] = [
@@ -194,21 +205,23 @@ export interface Placed extends Part {
 
 export const FURNITURE_SHEET_WIDTH = 256;
 
-/** 부분마다 앞면, 그 위에 윗면, 오른쪽에 옆면을 붙여 한 장에 줄지어 놓는다 */
+/** 부분마다 앞면, 그 위에 윗면, 오른쪽에 옆면, 그 오른쪽에 뒷면을 붙여 한 장에 줄지어 놓는다 */
 function pack(): { parts: readonly Placed[]; height: number } {
   const parts: Placed[] = [];
   const all = Object.entries(ALL).flatMap(([kind, { parts: own }]) =>
-    Object.entries(own).map(([name, part]) => ({ ...part, id: `${kind}.${name}` })),
+    Object.entries(own).map(([name, part]: [string, Part]) => ({ ...part, id: `${kind}.${name}` })),
   );
   // 키가 비슷한 것끼리 놓아 빈 자리를 줄인다
   all.sort((a, b) => b.size[1] + b.size[2] - (a.size[1] + a.size[2]));
   let [x, y, row] = [0, 0, 0];
   for (const part of all) {
     const [w, h, d] = part.size;
-    if (x + w + d > FURNITURE_SHEET_WIDTH) [x, y, row] = [0, y + row, 0];
+    const wide = w + d + (part.back ? w : 0);
+    if (x + wide > FURNITURE_SHEET_WIDTH) [x, y, row] = [0, y + row, 0];
     parts.push({ ...part, sheet: [x, y] });
-    x += w + d;
-    row = Math.max(row, h + d);
+    // 이웃한 그림이 가장자리에 스며들지 않게 한 줄씩 띄운다
+    x += wide + 1;
+    row = Math.max(row, h + d + 1);
   }
   return { parts, height: y + row };
 }

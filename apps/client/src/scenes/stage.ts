@@ -11,6 +11,14 @@ import type { Hero, Place } from '../entities/hero.ts';
 import type { Neighbor } from '../net/zone.ts';
 import type { Air } from '../world/air.ts';
 
+/** 그림이 아는 차 한 대 */
+export interface ParkedVan {
+  readonly spot: number;
+  readonly owner: string;
+  /** `layoutCode`로 적은 가구 */
+  readonly layout: string;
+}
+
 /** 주인공이 걸어 다니는 장면 */
 export interface Tour {
   readonly start: Hero;
@@ -23,9 +31,7 @@ export interface Tour {
   /** 들어가 있는 집의 구도 */
   readonly indoors?: (hero: Hero) => Framing;
   /** 서 있는 차들을 그림에 옮긴다. show보다 먼저 부른다 */
-  park?(
-    campers: Iterable<readonly [key: string, camper: { readonly spot: number; readonly owner: string }]>,
-  ): void;
+  park?(campers: Iterable<readonly [key: string, camper: ParkedVan]>): void;
   /** 주인공의 자세와 문이 열린 정도를 그림에 옮긴다. update보다 먼저 부른다 */
   show(hero: Hero): void;
   /** 주인공을 갈아입힌다. 다 입으면 끝난다 */

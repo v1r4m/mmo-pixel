@@ -57,6 +57,11 @@ export class Quads {
     }
   }
 
+  /** 지금까지 담은 꼭짓점의 수 */
+  get size(): number {
+    return this.#position.length / 3;
+  }
+
   build(): BufferGeometry {
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new Float32BufferAttribute(this.#position, 3));

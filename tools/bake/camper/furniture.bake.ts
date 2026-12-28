@@ -1,4 +1,4 @@
-/** 가구와 붙박이. 부분마다 앞면, 윗면, 옆면을 한 장에 모은다. 자리는 shared/furniture.ts가 정한다 */
+/** 가구와 붙박이. 부분마다 앞면, 윗면, 옆면, 뒷면을 한 장에 모은다. 자리는 shared/furniture.ts가 정한다 */
 import { FURNITURE_PARTS, FURNITURE_SHEET_HEIGHT, FURNITURE_SHEET_WIDTH } from '@caravan/shared';
 import { defineAsset } from '../kit/asset.ts';
 import type { Ramp } from '../kit/pixelcore.ts';
@@ -16,6 +16,7 @@ interface Faces {
   readonly front: Paint;
   readonly top?: Paint;
   readonly side?: Paint;
+  readonly back?: Paint;
 }
 
 const box = (a: number, b: number, w: number, h: number, x = 0, y = 0): number =>
@@ -51,6 +52,18 @@ const quilted = (ramp: Ramp, b: number): Texel => {
 const plainSide =
   (ramp: Ramp, tone = -1, rough = 0.7): Paint =>
   (a, b, [, h, d]) => ({ ramp, step: BODY + tone + (box(a, b, d, h) === 0 ? 1 : 0), rough });
+
+/** 벽에 붙여 두던 뒷면: 테를 두른 판과 못 자국 */
+const board =
+  (ramp: Ramp, tone = -1): Paint =>
+  (x, y, [w, h]) => {
+    const edge = box(x, y, w, h);
+    if (edge === 0) return { ramp, step: BODY + tone + 1, height: 2, rough: 0.7 };
+    const nail = edge === 2 && (x === 2 || x === w - 3) && y % 12 === 4;
+    if (nail) return { ramp: R.zinc, step: 6, height: 1, rough: 0.4 };
+    const grain = ramp === R.wood && f.hash(Math.floor((y + x * 5) / 9), x, 31) > 0.8;
+    return { ramp, step: BODY + tone - (edge === 1 ? 2 : grain ? 1 : 0), height: -1, rough: 0.8 };
+  };
 
 /** 조각보: 여섯 가지 천을 이어 붙였다 */
 const PATCHES = [R.tarpRed, R.sun, R.tarpCream, R.paint, R.signPlum, R.leaf];
@@ -127,6 +140,111 @@ const books: Paint = (x, y, [w, h]) => {
   return { ramp: R.wood, step: 1, height: -5, rough: 1 };
 };
 
+/** 등받이에 걸쳐 둔 줄무늬 담요. x는 앞에서 본 자리 */
+const throwOver = (x: number, down: number): Texel | null => {
+  if (x < 5 || x > 17) return null;
+  const stripe = down % 6;
+  const ramp = stripe < 2 ? R.tarpRed : R.tarpCream;
+  return { ramp, step: x === 5 || x === 17 ? 4 : stripe === 0 ? 5 : 6, height: 3, rough: 1 };
+};
+/** 소파의 뒤: 단추로 누빈 천에 담요 자락이 넘어와 있고, 발이 넷 보인다 */
+const sofaBack: Paint = (x, y, [w, h]) => {
+  // 팔걸이보다 안쪽이라 밑이 그늘진다
+  if (y < 3) return { ramp: R.frame, step: 1, height: -4, rough: 1 };
+  if (y > h - 3 && (x < 1 || x > w - 2)) return null;
+  // 뒤에서는 좌우가 바뀐다. 끝에는 술이 달렸다
+  const hang = h - 1 - y;
+  const cover = hang < 19 ? throwOver(w - 1 - x, hang) : null;
+  if (cover && (hang < 17 || x % 2)) return cover;
+  if (box(x, y, 8, 7, 6, 6) === 0) return { ramp: R.sun, step: (x + y) % 2 ? 3 : 7, height: 1, rough: 1 };
+  if (box(x, y, 8, 7, 6, 6) > 0) return { ramp: R.sun, step: 5, height: 2, rough: 1 };
+  if (y > h - 3) return cord(R.paint, 1, y === h - 1 ? 2 : 1);
+  // 단추 넷과 그 밑으로 당겨진 주름
+  const across = ((x + 5) % 10) - 5;
+  if (across === 0 && y === 17) return { ramp: R.sun, step: 6, height: -4, rough: 0.7 };
+  const fold = across === 0 && y < 17 && y > 8;
+  if (y === 3) return { ramp: R.paint, step: 2, height: -2, rough: 1 };
+  return { ...cloth(R.paint, x, y, fold ? -2 : 0), height: fold ? -3 : 2 };
+};
+/** 팔걸이와 등받이의 옆: 위로 말린 천과 나무 발 */
+const sofaSide: Paint = (z, y, [, h, d]) => {
+  if (y < 2) return z < 3 || z > d - 4 ? { ramp: R.wood, step: 4, rough: 0.7 } : null;
+  const up = h - 1 - y;
+  // 말린 윗단은 둥글어 가운데가 밝고, 그 밑에 그늘이 진다
+  if (up < 5) return { ...cloth(R.paint, z, y, [1, 2, 1, 0, -1][up] ?? 0), height: 3 - up };
+  if (up === 5) return { ramp: R.paint, step: 1, height: -3, rough: 1 };
+  // 앞판을 두른 끈
+  if (d > 10 && (z === 1 || z === d - 2)) return { ramp: R.paint, step: 6, height: 2, rough: 1 };
+  // 앞과 같은 골진 천. 그늘진 쪽이라 골이 얕다
+  return { ramp: R.paint, step: y === 2 ? 3 : z % 3 === 0 ? 4 : 5, height: z % 3 === 0 ? -2 : 1, rough: 1 };
+};
+/** 층마다 다른 책. salt가 같으면 같은 책이다 */
+const bookRamp = (tier: number, salt: number): Ramp =>
+  [R.tarpRed, R.sun, R.paint, R.signNavy, R.tarpCream][Math.floor(f.hash(tier, salt, 41) * 5)] ?? R.sun;
+/** 책장의 옆: 기둥 둘 사이로 끝에 꽂힌 책의 표지가 보인다 */
+const shelfSide: Paint = (z, y, [, h, d]) => {
+  if (z < 2 || z > d - 3 || y < 2 || y >= h - 2) return { ...wood(z, y, 1), height: 3 };
+  const [tier, up] = [Math.floor((y - 2) / 18), (y - 2) % 18];
+  if (up >= 16) return { ramp: R.wood, step: up === 17 ? 3 : 6, height: 3, rough: 0.7 };
+  const edge = box(z, up, d - 6, 12 - tier, 3, 0);
+  if (edge < 0) return { ramp: R.wood, step: 1, height: -5, rough: 1 };
+  const title = up >= 6 && up <= 7 && edge > 1;
+  return { ramp: bookRamp(tier, 1), step: title ? 8 : edge === 0 ? 4 : 5, height: 0, rough: 0.8 };
+};
+/** 책장의 뒤: 등판이 없어 층마다 꽂힌 책의 책장 쪽이 보인다 */
+const shelfBack: Paint = (x, y, [w, h]) => {
+  if (x < 2 || x >= w - 2 || y < 2 || y >= h - 2) return { ...wood(x, y, 1), height: 3 };
+  const [tier, up] = [Math.floor((y - 2) / 18), (y - 2) % 18];
+  if (up >= 16) return { ramp: R.wood, step: up === 17 ? 3 : 6, height: 3, rough: 0.7 };
+  // 책이 넘어가지 않게 가로댄 널. 앞에는 없다
+  if (up >= 6 && up <= 8)
+    return { ramp: R.wood, step: up === 8 ? 7 : up === 7 ? 5 : 3, height: 5, rough: 0.7 };
+  // 두꺼운 책 넷. 표지 둘 사이에 종이가 끼어 있다
+  const [slot, at] = [Math.floor((x - 2) / 5), (x - 2) % 5];
+  if (up >= 9 + ((slot * 2 + tier * 3) % 6)) return { ramp: R.wood, step: 1, height: -5, rough: 1 };
+  return at === 0 || at === 4
+    ? { ramp: bookRamp(tier, slot + 2), step: at ? 4 : 6, height: 1, rough: 0.8 }
+    : { ramp: R.tarpCream, step: 3 + (at % 2), height: 0, rough: 1 };
+};
+/** 냉장고의 뒤: 구불구불한 방열관과 아래의 압축기 */
+const coils: Paint = (x, y, [w, h]) => {
+  const edge = box(x, y, w, h);
+  if (edge === 0) return { ramp: R.tile, step: 5, height: 1, rough: 0.5 };
+  if (y < 13) {
+    const drum = Math.hypot((x - 8) / 5.5, (y - 6) / 4.6);
+    if (drum < 1) return { ramp: R.frame, step: y > 7 ? 5 : 3, height: 4, rough: 0.5 };
+    return { ramp: R.frame, step: 1, height: -4, rough: 1 };
+  }
+  const across = y % 4 === 1 && x >= 4 && x <= w - 5 && y < h - 3;
+  const bend =
+    y > 14 && y < h - 4 && (x === 3 || x === w - 4) && Math.floor((y - 1) / 4) % 2 === (x === 3 ? 0 : 1);
+  if (across || bend) return { ramp: R.zinc, step: 6, height: 4, rough: 0.4 };
+  return { ramp: R.zinc, step: y % 4 === 0 ? 1 : 2, height: -2, rough: 0.8 };
+};
+
+/** 궤짝의 옆과 뒤: 쇠 모서리와 뚜껑의 틈, 손잡이나 경첩 */
+const chestWall =
+  (axis: 0 | 2): Paint =>
+  (a, y, size) => {
+    const [w, h] = [size[axis], size[1]];
+    const middle = Math.abs(a - (w - 1) / 2);
+    if (axis === 2 && y >= 3 && y <= 6 && middle < 3.6 && (y === 3 || middle > 2.4))
+      return { ramp: R.sun, step: y === 3 ? 7 : 5, height: 4, rough: 0.3 };
+    if (axis === 0 && y >= 5 && y <= 10 && Math.abs(middle - 6) < 1.1)
+      return { ramp: R.sun, step: y === 10 ? 8 : 6, height: 4, rough: 0.3 };
+    if (y === 8) return { ramp: R.signOlive, step: 0, height: -4, rough: 0.9 };
+    if (Math.min(a, w - 1 - a) + Math.min(y, h - 1 - y) < 4)
+      return { ramp: R.zinc, step: 6, height: 3, rough: 0.3 };
+    // 널 사이의 틈
+    const seam = axis === 0 && a % 6 === 5;
+    return {
+      ramp: R.signOlive,
+      step: BODY + (y > 8 ? 3 : 2) - (seam ? 3 : 0),
+      height: seam ? -3 : 0,
+      rough: 0.7,
+    };
+  };
+
 const FACES: Readonly<Record<string, Faces>> = {
   'bed.head': {
     front: (x, y) => wood(x, y, 1),
@@ -146,7 +264,14 @@ const FACES: Readonly<Record<string, Faces>> = {
         return { ramp: R.zinc, step: y === 5 ? 7 : 3, height: 4, rough: 0.3 };
       return panel(edge, R.wood);
     },
-    side: plainSide(R.wood),
+    // 발치의 널: 테를 두르고 가운데에 손잡이를 달았다
+    side(z, y, [, h, d]) {
+      const edge = box(z, y, d, h);
+      if (edge > 2 && y >= 5 && y <= 6 && Math.abs(z - (d - 1) / 2) < 4)
+        return { ramp: R.zinc, step: y === 6 ? 7 : 3, height: 4, rough: 0.3 };
+      return edge === 2 ? { ramp: R.wood, step: 2, height: -3, rough: 0.8 } : wood(z, y, edge < 2 ? 2 : 0);
+    },
+    back: board(R.wood),
   },
   'bed.quilt': {
     front: (x, y) => (y === 0 && f.hash(x >> 1, 0, 4) > 0.5 ? null : patchwork(x + 5, y + 54)),
@@ -169,7 +294,7 @@ const FACES: Readonly<Record<string, Faces>> = {
     side: (z, y) => patchwork(z + 60, y + 30),
   },
   'bed.cat': { front: cat },
-  'shelf.case': { front: books, top: (x, z) => wood(x, z, 2), side: plainSide(R.wood, 0) },
+  'shelf.case': { front: books, top: (x, z) => wood(x, z, 2), side: shelfSide, back: shelfBack },
   'globe.ball': {
     front(x, y) {
       const r = Math.hypot(x - 7.5, y - 8);
@@ -206,6 +331,7 @@ const FACES: Readonly<Record<string, Faces>> = {
       return panel(edge, R.paint, edge === 2 ? -1 : 1, 0.5);
     },
     side: plainSide(R.paint),
+    back: board(R.paint, 0),
   },
   'stove.worktop': {
     front: (_x, y) => ({ ramp: R.wood, step: y === 2 ? 8 : 5, height: y === 2 ? 3 : 0, rough: 0.6 }),
@@ -245,17 +371,28 @@ const FACES: Readonly<Record<string, Faces>> = {
     },
     top: (x, z, [w, , d]) => ({ ramp: R.tile, step: box(x, z, w, d) === 0 ? 7 : 5, rough: 0.5 }),
     side: plainSide(R.tile, 0, 0.4),
+    back: coils,
   },
   'radio.box': {
     front(x, y) {
-      if (x === 13 && y >= 9) return { ramp: R.zinc, step: 7, height: 1, rough: 0.3 };
-      const edge = box(x, y, 15, 9, 0, 0);
-      if (edge < 0) return null;
+      const edge = box(x, y, 15, 9);
       if (edge === 0) return { ramp: R.wood, step: 6, height: 2, rough: 0.5 };
       if (x < 8) return { ramp: R.wood, step: (x + y) % 2 ? 1 : 3, rough: 0.9 };
       if (y >= 5) return { ramp: R.lit, step: 7, rough: 0.3, glow: 0.6 };
       return { ramp: R.tarpCream, step: x % 3 === 1 ? 7 : 4, height: 1, rough: 0.5 };
     },
+    top: (x, z, [w, , d]) => wood(x, z, box(x, z, w, d) === 0 ? 2 : 1),
+    side: plainSide(R.wood, 0, 0.5),
+    back: (x, y, [w, h]) =>
+      box(x, y, w, h) > 1 && x % 3 === 0
+        ? { ramp: R.wood, step: 1, height: -2, rough: 0.9 }
+        : wood(x, y, box(x, y, w, h) === 0 ? 1 : 0),
+  },
+  'radio.aerial': { front: (_x, y) => ({ ramp: R.zinc, step: y === 4 ? 8 : 6, height: 1, rough: 0.3 }) },
+  'lamp.base': {
+    front: (x, y) => ({ ramp: R.sun, step: y ? (x < 3 ? 7 : 5) : 3, rough: 0.35 }),
+    top: (x, z, [w, , d]) => ({ ramp: R.sun, step: box(x, z, w, d) === 0 ? 4 : 6, rough: 0.35 }),
+    side: plainSide(R.sun),
   },
   'lamp.pole': {
     front: (x) => ({ ramp: R.sun, step: x ? 3 : 6, rough: 0.35 }),
@@ -275,12 +412,15 @@ const FACES: Readonly<Record<string, Faces>> = {
   'sofa.rest': {
     front(x, y, [w, h]) {
       if (y > h - 3 && (x < 1 || x > w - 2)) return null;
-      if (x === 19 || x === 20) return cord(R.paint, 1, -3);
-      if (y === 21 && (x === 9 || x === 30)) return { ramp: R.sun, step: 5, height: -4, rough: 0.8 };
+      const cover = h - 1 - y < 9 ? throwOver(x, h + 7 - y) : null;
+      if (cover) return cover;
+      if (x === 15 || x === 16) return cord(R.paint, 1, -3);
+      if (y === 21 && (x === 7 || x === 24)) return { ramp: R.sun, step: 5, height: -4, rough: 0.8 };
       return cord(R.paint, x, y === h - 1 ? 2 : y === h - 2 ? 1 : y < 15 ? -1 : 0);
     },
-    top: (x) => cord(R.paint, x, 2),
-    side: (z) => cord(R.paint, z, -1),
+    top: (x, z) => throwOver(x, z) ?? cord(R.paint, x, 2),
+    side: sofaSide,
+    back: sofaBack,
   },
   'sofa.seat': {
     front(x, y) {
@@ -385,15 +525,17 @@ const FACES: Readonly<Record<string, Faces>> = {
     top: (x, z, [w, , d]) => wood(x, z, box(x, z, w, d) === 0 ? 3 : z % 6 === 5 ? 0 : 2, 21),
     side: (_z, y) => ({ ramp: R.wood, step: y ? 7 : 4, rough: 0.5 }),
   },
-  'tea.set': {
-    // 김 나는 머그와 그릇, 펼친 책
+  'tea.mug': {
     front(x, y) {
-      if (y < 5 && x >= 1 && x <= 5)
-        return { ramp: R.tarpRed, step: y === 4 ? 7 : x === 1 ? 6 : 4, height: 3, rough: 0.3 };
-      if (x === 6 && y >= 1 && y <= 3) return { ramp: R.tarpRed, step: 5, rough: 0.3 };
-      const bowl = y < 4 && Math.abs(x - 13.5) < 2.6 + y;
+      if (x < 5) return { ramp: R.tarpRed, step: y === 4 ? 7 : x === 0 ? 6 : 4, height: 3, rough: 0.3 };
+      return y >= 1 && y <= 3 ? { ramp: R.tarpRed, step: 5, rough: 0.3 } : null;
+    },
+  },
+  'tea.bowl': {
+    front(x, y) {
+      const bowl = y < 4 && Math.abs(x - 5.5) < 2.6 + y;
       if (bowl) return { ramp: R.tile, step: y === 3 ? 8 : 5, height: 3, rough: 0.3 };
-      return y >= 4 && y < 6 && Math.abs(x - 13.5) < 4 - (y - 4) * 2
+      return y >= 4 && y < 6 && Math.abs(x - 5.5) < 4 - (y - 4) * 2
         ? { ramp: R.leaf, step: x % 2 ? 7 : 5, height: 2, rough: 0.8 }
         : null;
     },
@@ -428,7 +570,8 @@ const FACES: Readonly<Record<string, Faces>> = {
       step: box(x, z, w, d) === 0 ? 7 : x === 5 || x === 18 ? 3 : 6,
       rough: 0.7,
     }),
-    side: plainSide(R.signOlive, 0),
+    side: chestWall(2),
+    back: chestWall(0),
   },
 };
 const cushion: Faces = {
@@ -447,18 +590,20 @@ const arm: Faces = {
   front: (x, y, [w, h]) =>
     box(x, y, w, h) === 0 ? cord(R.paint, 1, y === h - 1 ? 2 : -1) : cord(R.paint, 1, 0),
   top: (x) => cord(R.paint, x, 2),
-  side: (z, y, [, h]) => cord(R.paint, z, y === h - 1 ? 1 : -1),
+  side: sofaSide,
 };
-const legs: Faces = {
-  front: (x, y, [w]) =>
-    x < 2 || x > w - 3 || y > 11 ? { ramp: R.wood, step: y > 11 ? 3 : x % 26 ? 3 : 5, rough: 0.7 } : null,
-};
+const leg =
+  (axis: 0 | 2): Paint =>
+  (a, b, size) =>
+    a < 2 || a > size[axis] - 3 || b > 11
+      ? { ramp: R.wood, step: b > 11 || a % 2 ? 3 : 4, rough: 0.9 }
+      : null;
+const legs: Faces = { front: leg(0), side: leg(2), top: () => null };
 const SHARED: Readonly<Record<string, Faces>> = {
   'sofa.cushion': cushion,
   'sofa.left': arm,
   'sofa.right': arm,
   'table.legs': legs,
-  'table.behind': legs,
 };
 
 export default defineAsset({
@@ -468,12 +613,14 @@ export default defineAsset({
   paint(pb, rough) {
     paintTile(pb, rough, (u, v) => {
       const y = FURNITURE_SHEET_HEIGHT - 1 - v;
-      for (const { id, size, sheet } of FURNITURE_PARTS) {
+      for (const { id, size, sheet, back } of FURNITURE_PARTS) {
         const [w, h, d] = size;
         const [a, b] = [u - sheet[0], y - sheet[1]];
-        if (a < 0 || b < 0 || a >= w + d || b >= h + d || (a >= w && b >= h)) continue;
+        const wide = w + d + (back ? w : 0);
+        if (a < 0 || b < 0 || a >= wide || b >= h + d || (a >= w && b >= h)) continue;
         const faces = FACES[id] ?? SHARED[id];
         if (!faces) throw new Error(`가구 그림이 없다: ${id}`);
+        if (a >= w + d) return (faces.back ?? faces.front)(a - w - d, b, size);
         if (a >= w) return (faces.side ?? faces.front)(a - w, b, size);
         if (b >= h) return (faces.top ?? faces.front)(a, b - h, size);
         return faces.front(a, b, size);

@@ -1,12 +1,25 @@
 import type { Seat } from '@caravan/shared';
-
 import { CAMPER, FIRST_HOME, loadAt, ROOM, TEXELS_PER_METER } from '@caravan/shared';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { float, hue, lights, mrt, positionLocal, saturation, select, uniform, vec3, vec4 } from 'three/tsl';
+import {
+  attribute,
+  float,
+  hue,
+  lights,
+  modelWorldMatrix,
+  mrt,
+  positionLocal,
+  saturation,
+  select,
+  uniform,
+  vec3,
+  vec4,
+} from 'three/tsl';
 import type { BufferGeometry, Light, Material, Node, Object3D, UniformNode } from 'three/webgpu';
 import {
   Box3,
   CylinderGeometry,
+  DirectionalLight,
   DoubleSide,
   Group,
   Mesh,
@@ -17,12 +30,12 @@ import {
   ShapeGeometry,
   Vector3,
 } from 'three/webgpu';
-import { ditherOrder } from '../engine/dither.ts';
+import { ditherOrder, stepAside } from '../engine/dither.ts';
 import type { Uv, Vec } from '../engine/geometry.ts';
 import { box, plane, Quads } from '../engine/geometry.ts';
 import { Lamp, SHADOW_ONLY } from '../engine/lamps.ts';
 import { bakedMaterial, loadBakedMaps } from '../engine/textures.ts';
-import { furnish } from './furniture.ts';
+import { CUT, furnish, lampSpot } from './furniture.ts';
 
 type Item = keyof typeof CAMPER.load;
 
@@ -183,6 +196,8 @@ export interface Camper {
   readonly object: Group;
   /** 앞벽과 지붕을 사라지게 한다, 0..1. 천장 등이 켜지고 실내가 드러난다 */
   open(amount: number): void;
+  /** 방의 가구를 바꾼다. 스탠드의 빛도 따라간다. 같은 배치면 아무 일도 하지 않는다 */
+  furnish(layout: readonly Seat[]): void;
   /** 방의 재질이 받는 빛을 정한다: 하늘빛과 `HOME_SLOTS`. 바깥의 등이 벽을 뚫고 들지 않게 한다 */
   wire(sources: readonly Light[]): void;
   readonly gone: UniformNode<'float', number>;
@@ -206,7 +221,8 @@ function dissolve(material: MeshStandardNodeMaterial, gone: UniformNode<'float',
 interface Shift {
   readonly lamp: Lamp;
   readonly out: Vec;
-  readonly in: Vec;
+  /** 없으면 안에서는 켜지 않는다 */
+  in: Vec | undefined;
   /** 안에서의 밝기 비율 */
   readonly level: number;
 }
@@ -263,8 +279,15 @@ const ROOF = (CAMPER.profile[5]?.[1] ?? 0) * M;
 /** 굴뚝 끝 */
 export const CHIMNEY: Vec = [X(236), ROOF + 0.62, -1.3];
 
+interface Hull {
+  readonly cover: Group;
+  readonly base: Group;
+  /** 뒤쪽 바퀴. 방 안으로 솟아 있어 앞벽이 사라지면 감춘다 */
+  readonly far: readonly Mesh[];
+}
+
 /** 밖에서 보이는 차. 집에 들어가면 cover는 사라지고 base는 남는다. gone이 없으면 늘 닫힌 차다 */
-async function createHull(gone?: UniformNode<'float', number>): Promise<{ cover: Group; base: Group }> {
+async function createHull(gone?: UniformNode<'float', number>): Promise<Hull> {
   const paint = await load(OUTSIDE);
   for (const name of [...SIDES, 'tail', 'nose', 'awning'] as const) repaint(paint[name]);
   // 멀리 선 차의 창은 덜 밝다. 눈이 가까운 차로 먼저 간다
@@ -314,9 +337,11 @@ async function createHull(gone?: UniformNode<'float', number>): Promise<{ cover:
   const { radius } = CAMPER.wheel;
   const tread = new CylinderGeometry(radius * M, radius * M, 0.26, 24);
   tread.rotateX(Math.PI / 2);
+  const far: Mesh[] = [];
   for (const x of CAMPER.wheels) {
     put(base, plane(1, 1), paint.wheel, [X(x), (radius - 1) * M, -0.05]);
-    for (const z of [-0.19, 0.2 - DEPTH]) put(base, tread, dark, [X(x), (radius - 1) * M, z]);
+    put(base, tread, dark, [X(x), (radius - 1) * M, -0.19]);
+    far.push(put(base, tread, dark, [X(x), (radius - 1) * M, 0.2 - DEPTH]));
   }
 
   // 문 앞 디딤판
@@ -372,7 +397,7 @@ async function createHull(gone?: UniformNode<'float', number>): Promise<{ cover:
   rod(cover, 0.24, 0.05, 0.2, [X(186), 78 * M, 0.1]);
   put(cover, mergeGeometries(rods.rack), rack);
   put(base, mergeGeometries(rods.steel), steel);
-  return { cover, base };
+  return { cover, base, far };
 }
 
 const { bed: BED, kitchen: KITCHEN } = CAMPER.windows;
@@ -425,9 +450,9 @@ export async function createShells(count: number): Promise<Shell[]> {
 }
 
 /** 집. 원점은 문이 있는 옆면의 가운데 아래이고, 차는 그 뒤(-z)로 놓인다 */
-export async function createCamper(layout: readonly Seat[] = FIRST_HOME): Promise<Camper> {
+export async function createCamper(): Promise<Camper> {
   const gone = uniform(0);
-  const [{ cover, base }, paint] = await Promise.all([
+  const [{ cover, base, far }, paint] = await Promise.all([
     createHull(gone),
     load(['section', ...INDOOR] as const),
   ]);
@@ -438,12 +463,13 @@ export async function createCamper(layout: readonly Seat[] = FIRST_HOME): Promis
   const inner = new Group();
   object.add(cover, inner, base);
 
-  const shifts: Shift[] = [
+  const stand: Shift = { lamp: outerLamp('front', 2), out: OUTER.front.at, in: undefined, level: 1.7 };
+  const shifts: readonly Shift[] = [
     // 그림자를 드리우는 등: 문 옆에서 천장으로
     { lamp: outerLamp('door', 0), out: OUTER.door.at, in: [X(150), 90 * M, -0.85], level: 1.4 },
-    // 지붕 가의 차폭등은 짐의 앞면을 비추고, 안에서는 침대 위 꼬마전구와 소파 옆 스탠드가 된다
+    // 지붕 가의 차폭등은 짐의 앞면을 비추고, 안에서는 침대 위 꼬마전구와 놓아 둔 스탠드가 된다
     { lamp: outerLamp('rear', 1), out: OUTER.rear.at, in: [X(46), 84 * M, -1.9], level: 1.8 },
-    { lamp: outerLamp('front', 2), out: OUTER.front.at, in: [X(228), 62 * M, -1.9], level: 1.25 },
+    stand,
     // 부엌 창으로 새던 빛은 운전석의 작은 등이 된다
     { lamp: outerLamp('kitchen', 3), out: OUTER.kitchen.at, in: [X(256), 66 * M, -0.7], level: 0.32 },
   ];
@@ -462,7 +488,9 @@ export async function createCamper(layout: readonly Seat[] = FIRST_HOME): Promis
   const ends = shell(true);
   put(inner, ends.tail, paint['tail-in']);
   put(inner, ends.nose, paint['nose-in']);
-  put(inner, furnish(layout), paint.furniture, [X(0), 0, 0]);
+  const cut = attribute<'vec3'>(CUT, 'vec3');
+  stepAside(paint.furniture, modelWorldMatrix.mul(vec4(cut.x, 0, cut.y, 1)).xyz, cut.z);
+  const furniture = put(inner, furnish(FIRST_HOME), paint.furniture, [X(0), 0, 0]);
   for (const x of CAMPER.wheels) put(inner, box(40 * M, M, 0.44), paint.floor, [X(x), 32.5 * M, -0.24]);
   // 천장에 매단 등
   const shine = new MeshStandardNodeMaterial({ color: 0x000000, emissive: 0xffd08a });
@@ -487,20 +515,36 @@ export async function createCamper(layout: readonly Seat[] = FIRST_HOME): Promis
     shown.value = 1 - amount;
     cover.visible = amount < 1;
     inner.visible = amount > 0;
+    for (const wheel of far) wheel.visible = amount === 0;
     // 자리를 옮기는 순간에는 꺼져 있어 튀지 않는다
     const swing = Math.abs(1 - amount * 2);
     for (const { lamp, out, in: within, level } of shifts) {
-      lamp.position.fromArray(amount < 0.5 ? out : within);
-      lamp.level = amount < 0.5 ? swing : swing * level;
+      const inside = amount >= 0.5;
+      lamp.position.fromArray(inside && within ? within : out);
+      lamp.level = inside ? (within ? swing * level : 0) : swing;
     }
     leak.level = 1 - amount;
     yard.level = amount;
+  };
+  let drawn: readonly Seat[] = FIRST_HOME;
+  stand.in = lampSpot(drawn);
+  const arrange = (layout: readonly Seat[]): void => {
+    if (layout === drawn) return;
+    drawn = layout;
+    furniture.geometry.dispose();
+    furniture.geometry = furnish(layout);
+    stand.in = lampSpot(layout);
   };
   open(0);
   const room = new Box3(new Vector3(X(0), 0, -DEPTH), new Vector3(X(W), ROOF, 0));
   const wire = (sources: readonly Light[]): void => {
     const inside = lights([...sources]);
     for (const name of INDOOR) paint[name].lightsNode = inside;
+    // 등을 등진 면도 바닥과 벽에서 튄 빛을 조금 받는다. 가구만 비추므로 장면에는 넣지 않는다
+    const bounce = new DirectionalLight(0xffb070, 0.8);
+    bounce.position.set(-0.3, 0.2, 1);
+    bounce.updateMatrixWorld();
+    paint.furniture.lightsNode = lights([...sources, bounce]);
   };
-  return { object, open, wire, lamps, shown, gone, room };
+  return { object, open, furnish: arrange, wire, lamps, shown, gone, room };
 }

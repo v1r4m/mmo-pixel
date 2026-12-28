@@ -1,8 +1,10 @@
+import { FIRST_HOME } from '@caravan/shared';
 import { expect, test } from 'vitest';
 import { parseParams } from '../src/engine/params.ts';
 
 test('기본값', () => {
   expect(parseParams('')).toEqual({
+    layout: FIRST_HOME,
     scene: 'studio',
     seed: 1,
     hour: 22,
@@ -48,4 +50,13 @@ test.each([
   '?inside=2',
 ])('틀린 값은 거절한다: %s', (q) => {
   expect(() => parseParams(q)).toThrow();
+});
+
+test('주소에 적은 배치를 읽고, 놓을 수 없는 배치는 거절한다', () => {
+  expect(parseParams('?layout=1.bed.0.0.1').layout).toEqual([
+    { id: 1, kind: 'bed', column: 0, row: 0, turn: 1 },
+  ]);
+  expect(parseParams('').layout.length).toBeGreaterThan(1);
+  for (const code of ['1.bed.26.0.0', '1.throne.0.0.0', '1.tea.3.3.0'])
+    expect(() => parseParams(`?layout=${code}`), code).toThrow('layout');
 });

@@ -14,11 +14,20 @@ export interface ShotScene {
   crowd?: number;
   /** 시장에 선 차의 수 */
   camps?: number;
+  /** 내 차에 놓인 가구. `layoutCode`로 적는다 */
+  layout?: string;
   /** 앞벽이 사라진 정도, 0..1 */
   inside?: number;
   /** 멈출 순간, 초 */
   t: number;
 }
+
+/** 저마다의 배치. turned는 가구를 옆으로, back은 뒤로 돌려 방을 나눈다 */
+const LAYOUTS = {
+  turned:
+    '1.bed.0.0.1 2.shelf.8.0.1 3.stove.13.0.0 4.fridge.20.0.0 5.sofa.24.2.1 6.table.20.4.1 7.chest.9.8.2 8.lamp.7.0.0 9.globe.8.1.1 10.radio.20.1.0 11.tea.20.4.1 12.cards.18.8.0',
+  back: '1.bed.0.0.0 2.stove.11.0.0 3.fridge.18.0.0 4.shelf.9.4.2 5.sofa.21.6.2 6.table.22.1.0 7.chest.13.9.2 8.lamp.27.5.0 9.globe.9.5.0 10.radio.19.2.0 11.tea.23.2.0 12.cards.18.8.0',
+} as const;
 
 export const SHOTS: readonly ShotScene[] = [
   { id: 'lights-night', scene: 'lights', hour: 22, weather: 'clear', seed: 1, t: 2 },
@@ -75,6 +84,36 @@ export const SHOTS: readonly ShotScene[] = [
     focus: { x: -1, z: -1.5 },
     inside: 1,
     hour: 13,
+    weather: 'clear',
+    seed: 1,
+    t: 2,
+  },
+  ...(['turned', 'back'] as const).flatMap((name) =>
+    (
+      [
+        ['night', 22],
+        ['day', 13],
+      ] as const
+    ).map(([when, hour]) => ({
+      id: `home-${name}-${when}`,
+      scene: 'camper',
+      layout: LAYOUTS[name],
+      focus: { x: -1, z: -1.5 },
+      inside: 1,
+      hour,
+      weather: 'clear' as const,
+      seed: 1,
+      t: 2,
+    })),
+  ),
+  // 책장 뒤에 선 사람
+  {
+    id: 'home-behind',
+    scene: 'camper',
+    layout: LAYOUTS.back,
+    hero: '-2.35,-2.5,2,idle',
+    inside: 1,
+    hour: 22,
     weather: 'clear',
     seed: 1,
     t: 2,

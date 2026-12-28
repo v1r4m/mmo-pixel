@@ -1,3 +1,5 @@
+import type { Seat } from '@caravan/shared';
+import { FIRST_HOME, layoutFrom, trouble } from '@caravan/shared';
 import { TIERS } from './quality.ts';
 
 export const VIEWS = ['final', 'albedo', 'normal', 'light'] as const;
@@ -25,6 +27,14 @@ function heroSpot(text: string | null): HeroSpot | null {
   return { x: spot[0], z: spot[1], way: spot[2], clip };
 }
 
+function layoutOf(code: string | null): readonly Seat[] {
+  if (code === null) return FIRST_HOME;
+  const layout = layoutFrom(code);
+  const wrong = layout.length < code.split(' ').length ? 'kind' : trouble(layout);
+  if (wrong) throw new Error(`layout: 놓을 수 없는 배치다 (${wrong})`);
+  return layout;
+}
+
 /** 장면을 정하는 모든 조건. 같으면 같은 그림이 나와야 한다. */
 export interface Params {
   readonly scene: string;
@@ -48,6 +58,8 @@ export interface Params {
   readonly crowd: number;
   /** 혼자 걷는 시장에 서 있는 차의 수 */
   readonly camps: number;
+  /** 혼자일 때 내 차에 놓인 가구. `layoutCode`로 적는다 */
+  readonly layout: readonly Seat[];
   /** 서버에 잇지 않고 혼자 걷는다 */
   readonly alone: boolean;
 }
@@ -85,6 +97,7 @@ export function parseParams(search: string): Params {
   return {
     crowd,
     camps,
+    layout: layoutOf(query.get('layout')),
     alone: query.has('alone'),
     scene: query.get('scene') ?? 'studio',
     seed: number('seed') ?? 1,

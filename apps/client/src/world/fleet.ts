@@ -1,3 +1,4 @@
+import type { Seat } from '@caravan/shared';
 import type { Object3D, UniformNode, Vector3 } from 'three/webgpu';
 import { LIT } from '../engine/lamps.ts';
 import type { Camper, Shell } from './camper.ts';
@@ -63,6 +64,12 @@ export function posts(sites: readonly number[], shells: number, at: number): (nu
   );
 }
 
+/** 주인공이 드나드는 차 */
+export interface Visit {
+  readonly x: number;
+  readonly layout: readonly Seat[];
+}
+
 /** 길에 선 차들 */
 export class Fleet {
   readonly camper: Camper;
@@ -98,10 +105,11 @@ export class Fleet {
     dress(object, livery);
   }
 
-  /** at은 주인공의 x. home은 주인공이 드나드는 차의 x이고, 밖이면 비운다 */
-  show(at: number, within: number, home?: number): void {
-    const focus = home === undefined ? nearest([...this.#vans.keys()], at) : { x: home, share: 1 };
+  /** at은 주인공의 x. home은 밖이면 비운다: 닫힌 차의 가구는 보이지 않는다 */
+  show(at: number, within: number, home?: Visit): void {
+    const focus = home === undefined ? nearest([...this.#vans.keys()], at) : { x: home.x, share: 1 };
     const { camper } = this;
+    if (home) camper.furnish(home.layout);
     camper.object.visible = focus !== undefined;
     camper.object.position.x = focus?.x ?? 0;
     for (const lamp of camper.lamps) lamp.share = focus?.share ?? 0;

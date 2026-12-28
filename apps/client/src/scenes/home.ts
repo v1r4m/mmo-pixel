@@ -1,4 +1,4 @@
-import type { Place } from '@caravan/shared';
+import type { Place, Seat } from '@caravan/shared';
 import { FIRST_HOME, floorplan, ONLY_HOME } from '@caravan/shared';
 import { uniform } from 'three/tsl';
 import { Vector3 } from 'three/webgpu';
@@ -47,6 +47,8 @@ interface Walkabout {
   readonly start: Hero;
   /** 이 열쇠의 차가 선 x */
   siteOf(key: string): number;
+  /** 이 열쇠의 차에 놓인 가구. 바뀌지 않는 동안은 같은 배열이다 */
+  layoutOf(key: string): readonly Seat[];
   /** 주인공의 자세를 그림에 옮긴다 */
   show(hero: Hero): void;
 }
@@ -91,7 +93,12 @@ export function tourFrom(fleet: Fleet, params: Params, about: Walkabout): Tour {
       toward: { x: about.siteOf(home) - 0.3, pull: 0.75 },
     }),
     show(hero) {
-      fleet.show(hero.x, hero.within, hero.home ? about.siteOf(hero.home) : undefined);
+      const { home } = hero;
+      fleet.show(
+        hero.x,
+        hero.within,
+        home ? { x: about.siteOf(home), layout: about.layoutOf(home) } : undefined,
+      );
       about.show(hero);
     },
   };
