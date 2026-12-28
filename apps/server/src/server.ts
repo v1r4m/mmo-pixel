@@ -12,6 +12,7 @@ import { arrive } from './services/characters.ts';
 import { arrange, layoutOf, outsideOf } from './services/home.ts';
 import { boxOf, holdingsOf, share, stow } from './services/items.ts';
 import { claimLease, savePlace, setCamper } from './services/leases.ts';
+import { Parties } from './services/session.ts';
 import { fileReport, setBlocked } from './services/social.ts';
 
 export interface Running {
@@ -35,6 +36,7 @@ export async function startServer({ databaseUrl, port }: Config, room: Zone = Zo
     },
   });
   const zone = staffed(room, {
+    parties: new Parties(),
     arrive: (token) => arrive(db, token),
     setBlocked: (...who) => setBlocked(db, ...who),
     claimLease: (...who) => claimLease(db, ...who),

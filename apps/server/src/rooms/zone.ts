@@ -12,6 +12,7 @@ import type {
   ItemReply,
   Mover,
   Paint,
+  PartyReply,
   PersonReply,
   Piece,
   RestReply,
@@ -43,6 +44,7 @@ import {
   moverOf,
   OWNER,
   Player,
+  partyCode,
   REPORT_REASONS,
   reaches,
   STORES,
@@ -62,6 +64,7 @@ import type { Arrival, Passport } from '../services/characters.ts';
 import type { Arranged, Arranging, Outside } from '../services/home.ts';
 import type { Actor, Applied, Sharing, Stowing } from '../services/items.ts';
 import type { Lease, Place } from '../services/leases.ts';
+import type { Asked, Parties, Post } from '../services/session.ts';
 import type { Report } from '../services/social.ts';
 import { Campground, TIDY } from '../systems/campground.ts';
 import { clean, mask, Pace } from '../systems/chat.ts';
@@ -74,7 +77,10 @@ const CATCH_UP = 10;
 const REFILL = 1.02;
 
 /** 다듬기 전의 글. 풀어 쓴 한글과 섞인 군더더기를 봐줄 만큼만 길다 */
-const ChatMessage = z.object({ text: z.string().max(CHAT.length * 4) });
+const ChatMessage = z.object({
+  text: z.string().max(CHAT.length * 4),
+  channel: z.enum(['near', 'party']).default('near'),
+});
 const EmoteMessage = z.object({
   kind: z
     .int()
@@ -83,6 +89,7 @@ const EmoteMessage = z.object({
 });
 const AboutMessage = z.object({ id: z.string().max(64) });
 const BlockMessage = AboutMessage.extend({ on: z.boolean() });
+const AnswerMessage = AboutMessage.extend({ yes: z.boolean() });
 const KickMessage = AboutMessage;
 const RestMessage = z.object({ at: z.string().max(40) });
 const AccessMessage = z.object({ to: z.enum(ACCESS) });
@@ -154,6 +161,7 @@ interface Seat {
 
 /** 방이 저장소에 부탁하는 일 */
 export interface Desk {
+  readonly parties: Parties;
   arrive(token: string): Promise<Arrival>;
   setBlocked(characterId: string, targetId: string, on: boolean): Promise<void>;
   fileReport(report: Report): Promise<void>;
@@ -242,6 +250,9 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     access: ({ sessionId }: Client, message: unknown) => this.#access(sessionId, message),
     paint: ({ sessionId }: Client, message: unknown) => this.#paint(sessionId, message),
     outfit: ({ sessionId }: Client, message: unknown) => this.#outfit(sessionId, message),
+    invite: ({ sessionId }: Client, message: unknown) => this.#invite(sessionId, message),
+    answer: ({ sessionId }: Client, message: unknown) => this.#answer(sessionId, message),
+    part: ({ sessionId }: Client) => this.#part(sessionId),
     kick: ({ sessionId }: Client, message: unknown) => this.#kick(sessionId, message),
     rest: ({ sessionId }: Client, message: unknown) => this.#rest(sessionId, message),
   };
@@ -343,6 +354,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     });
     client.view = new StateView();
     client.view.add(player, OWNER);
+    this.desk.parties.arrive(id, name, this.#post);
     this.#makeRoom(this.#camp);
   }
 
@@ -398,6 +410,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     for (const { sight } of this.#seats.values()) sight.forget(seat.player);
     this.#left.set(sessionId, seat);
     this.#camp?.leave(seat.id, performance.now());
+    this.desk?.parties.leave(seat.id, this.#post, performance.now());
     this.clock.setTimeout(() => this.#left.delete(sessionId), LINGER);
   }
 
@@ -424,6 +437,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
 
   /** 1초마다: 주인이 오래전에 떠난 차를 치우고, 난 자리를 주차장의 차에게 준다 */
   #tidy(camp: Campground): void {
+    this.desk?.parties.tidy(performance.now(), this.tidyAfter);
     for (const key of camp.overdue(performance.now(), this.tidyAfter)) this.#clear(camp, key);
     const occupied = new Set(Array.from(this.#seats.values(), ({ player }) => player.home));
     if (camp.promote((key) => occupied.has(key))) this.#makeRoom(camp);
@@ -497,10 +511,81 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     if (!seat || !text) return BAD;
     const now = performance.now();
     if (!seat.paces.talk.take(now)) return FAST;
-    const said: Said = { from: sessionId, text: mask(text) };
-    const heard = this.#tell(seat, 'chat', said);
+    const heard =
+      parsed.data?.channel === 'party'
+        ? this.desk?.parties.tell(seat.id, mask(text))
+        : this.#tell(seat, 'chat', { from: sessionId, text: mask(text) });
+    if (!heard) return BAD;
     seat.said = [...seat.said, { at: now, text, heard }].slice(-RECALL.lines);
     return { ok: true };
+  }
+
+  /** 다른 방의 일행에게서 오는 소식도 이리로 온다 */
+  readonly #post: Post = {
+    hear: (id, speaker, said) => {
+      const seat = this.#seatOf(id);
+      if (!seat || seat.blocked.has(speaker)) return false;
+      // 끊겨서 몸만 남은 사람은 듣지 못한다
+      if (!this.clients.includes(seat.client)) return false;
+      seat.client.send('party', said);
+      return true;
+    },
+    changed: (ids) => {
+      for (const seat of this.#seats.values()) if (ids.has(seat.id)) this.#gather(seat);
+    },
+  };
+
+  #seatOf(id: string): Seat | undefined {
+    return [...this.#seats.values()].find((seat) => seat.id === id);
+  }
+
+  /** 이 사람의 일행과, 들어갈 수 있는 일행의 차를 상태에 적는다 */
+  #gather({ id, player }: Seat): void {
+    const mates = this.desk?.parties.matesOf(id) ?? [];
+    player.party = partyCode(
+      mates.map(({ id, name, post }) => {
+        const here = post === this.#post ? this.#seatOf(id)?.client.sessionId : undefined;
+        return { where: here ? 'here' : post ? 'away' : 'off', id: here ?? '', name };
+      }),
+    );
+    player.mates = mates.flatMap((mate) => this.#camp?.keyOf(mate.id) ?? []).join(' ');
+  }
+
+  /** 함께 다니자고 부른다 */
+  #invite(sessionId: string, message: unknown): PartyReply {
+    const seat = this.#seats.get(sessionId);
+    const parsed = AboutMessage.safeParse(message);
+    const target = parsed.success ? this.#seats.get(parsed.data.id) : undefined;
+    if (!seat || !target || !this.desk) return BAD;
+    const now = performance.now();
+    if (!seat.paces.ask.take(now)) return FAST;
+    // 가렸다는 것을 알리지 않는다
+    if (target.blocked.has(seat.id)) return { ok: true };
+    const { parties } = this.desk;
+    const asked = parties.invite(seat.id, target.id, now);
+    const joined = parties.matesOf(seat.id).some(({ id }) => id === target.id);
+    if (asked === 'ok' && !joined && this.clients.includes(target.client))
+      target.client.send('invited', { from: sessionId, name: seat.player.name });
+    return answered(asked);
+  }
+
+  #answer(sessionId: string, message: unknown): PartyReply {
+    const seat = this.#seats.get(sessionId);
+    const parsed = AnswerMessage.safeParse(message);
+    // 부른 사람이 그사이 새로 고쳤어도 옛 접속 번호로 찾는다
+    const host = parsed.success ? this.#target(seat, parsed.data.id) : undefined;
+    if (!seat || !parsed.success || !this.desk) return BAD;
+    if (!seat.paces.ask.take(performance.now())) return FAST;
+    if (!host) return answered('late');
+    if (parsed.data.yes) return answered(this.desk.parties.accept(seat.id, host.id, performance.now()));
+    this.desk.parties.decline(seat.id, host.id);
+    return { ok: true };
+  }
+
+  /** 일행을 떠난다 */
+  #part(sessionId: string): PartyReply {
+    const seat = this.#seats.get(sessionId);
+    return seat && this.desk?.parties.quit(seat.id) ? { ok: true } : BAD;
   }
 
   /** 말과 같은 몫을 쓴다: 감정표현으로도 도배할 수 없다 */
@@ -867,6 +952,8 @@ function arrangingOf(act: Arranging['act'], message: unknown): Arranging | undef
   }[act]();
   return what.data;
 }
+
+const answered = (asked: Asked): PartyReply => (asked === 'ok' ? { ok: true } : { ok: false, reason: asked });
 
 const actorOf = ({ id, camperId, epoch }: Seat): Actor => ({ characterId: id, camperId, epoch });
 

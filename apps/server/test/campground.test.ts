@@ -60,15 +60,20 @@ test('자리가 나면 먼저 온 차부터 옮기되, 사람이 탄 차와 주�
   expect([SPOTS, SPOTS + 1, SPOTS + 2, SPOTS + 3].map(spotOf)).toEqual([LOT, LOT, 3, LOT]);
 });
 
-test('혼자와 일행은 주인만, 누구나는 모두 들어온다. 주차장의 차는 주인만 들어간다', () => {
+test('혼자는 주인만, 일행은 일행까지, 누구나는 모두 들어온다. 주차장의 차는 주인만 들어간다', () => {
   const { camp, keys } = made(SPOTS + 1);
   const [mine, parked] = [keys[0] as string, keys[SPOTS] as string];
-  const opens = (own: string, barred = '') =>
-    camp.placeFor({ home: '', own, barred }).homes?.map(({ id }) => id) ?? [];
+  const opens = (own: string, barred = '', mates = '') =>
+    camp.placeFor({ home: '', own, barred, mates }).homes?.map(({ id }) => id) ?? [];
   const other = keys[1] as string;
   for (const access of ['solo', 'party'] as const) {
     camp.setAccess(mine, access);
     expect(opens(other)).toEqual([other]);
+    // 주차장의 차에는 일행도 들어가지 못한다
+    camp.setAccess(parked, access);
+    const both = [other, ...(access === 'party' ? [mine] : [])].sort();
+    expect(opens(other, '', `${parked} ${mine}`).sort()).toEqual(both);
+    expect(opens(other, mine, mine)).toEqual([other]);
   }
   camp.setAccess(mine, 'anyone');
   camp.setAccess(parked, 'anyone');
@@ -79,7 +84,9 @@ test('혼자와 일행은 주인만, 누구나는 모두 들어온다. 주차장
   expect(camp.barredFrom('p1')).toBe(mine);
   expect(opens(other, camp.barredFrom('p1'))).toEqual([other]);
   // 들어가 있던 차에서는 권한이 없어져도 나올 수 있다
-  expect(camp.placeFor({ home: mine, own: other, barred: mine }).homes?.map(({ id }) => id)).toContain(mine);
+  expect(
+    camp.placeFor({ home: mine, own: other, barred: mine, mates: '' }).homes?.map(({ id }) => id),
+  ).toContain(mine);
   camp.setAccess(mine, 'anyone');
   expect(camp.barredFrom('p1')).toBe('');
 });

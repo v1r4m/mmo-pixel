@@ -30,9 +30,12 @@ export const Player = schema(
     rollLeft: t.float64().view(OWNER),
     rest: t.float64().view(OWNER),
     held: t.boolean().view(OWNER),
-    /** 내 차와, 나를 내보낸 차들(빈칸으로 잇는다) */
+    /** 내 차와, 나를 내보낸 차들, 일행의 차들(빈칸으로 잇는다) */
     own: t.string().view(OWNER),
     barred: t.string().view(OWNER),
+    mates: t.string().view(OWNER),
+    /** `partyCode`로 적은 나의 일행 */
+    party: t.string().view(OWNER),
   },
   'Player',
 );

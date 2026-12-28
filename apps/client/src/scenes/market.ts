@@ -243,7 +243,7 @@ export async function createMarket(params: Params): Promise<Stage> {
     );
   const walk = tourFrom(fleet, params, {
     home: HOME_X,
-    place: camp.placeFor({ home: '', own: ONLY_HOME, barred: '' }),
+    place: camp.placeFor({ home: '', own: ONLY_HOME, barred: '', mates: '' }),
     siteOf: (key) => camp.xOf(spots.get(key)?.spot ?? 0),
     layoutOf,
     perches: (key) => camp.perches(key),

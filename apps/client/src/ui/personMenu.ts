@@ -1,5 +1,5 @@
-import type { CamperReply, PersonReply, ReportReason } from '@caravan/shared';
-import { TEXELS_PER_METER } from '@caravan/shared';
+import type { CamperReply, PartyReply, PersonReply, ReportReason } from '@caravan/shared';
+import { PARTY_SIZE, TEXELS_PER_METER } from '@caravan/shared';
 import type { Lens } from '../engine/lens.ts';
 import { onScreen } from '../engine/lens.ts';
 import type { ZoneLink } from '../net/zone.ts';
@@ -14,6 +14,14 @@ const REASONS: readonly (readonly [ReportReason, string])[] = [
   ['spam', '도배'],
   ['name', '이름이 불쾌해요'],
 ];
+
+const NOT_NOW = {
+  fast: '잠시 뒤에 다시 해 주세요',
+  bad: '지금은 할 수 없어요',
+  late: '지금은 할 수 없어요',
+  full: '일행의 자리가 없어요',
+  busy: '이미 다른 일행이 있어요',
+} as const;
 
 /** 화면의 한 점(물리 픽셀)에 선 사람. 겹치면 앞사람 */
 export function pick(
@@ -33,9 +41,9 @@ export function pick(
     .sort((a, b) => b.z - a.z)[0];
 }
 
-type Link = Pick<ZoneLink, 'about' | 'block' | 'report' | 'kick' | 'own'>;
+type Link = Pick<ZoneLink, 'about' | 'block' | 'report' | 'kick' | 'own' | 'party' | 'invite'>;
 
-/** 사람을 누르면 뜨는 작은 창: 말 가리기와 신고, 내 차에서는 내보내기 */
+/** 사람을 누르면 뜨는 작은 창: 일행으로 부르기, 말 가리기와 신고, 내 차에서는 내보내기 */
 export class PersonMenu {
   readonly #panel = document.createElement('div');
   readonly #link: () => Link;
@@ -103,6 +111,7 @@ export class PersonMenu {
 
   #home(id: string, name: string, blocked: boolean, note = ''): void {
     this.#fill(name, note, [
+      ...(this.#lone(id) ? [['일행으로 부르기', () => this.#invite(id, name, blocked)] as const] : []),
       ...(this.#hosting(id) ? [['내보내기', () => this.#kick(id, name, blocked)] as const] : []),
       [
         blocked ? '다시 듣기' : '말 가리기',
@@ -129,6 +138,23 @@ export class PersonMenu {
           ]),
       ],
     ]);
+  }
+
+  /** 내가 부를 수 있는 사람인지: 아직 일행이 아니고 자리가 남았다 */
+  #lone(id: string): boolean {
+    const { party } = this.#link();
+    return party.length + 1 < PARTY_SIZE && !party.some((mate) => mate.id === id);
+  }
+
+  async #invite(id: string, name: string, blocked: boolean): Promise<void> {
+    const turn = this.#turn;
+    this.#fill(name, '…', []);
+    const reply = await this.#link()
+      .invite(id)
+      .catch((): PartyReply => ({ ok: false, reason: 'bad' }));
+    if (turn !== this.#turn) return;
+    if (reply.ok) this.#fill(name, '함께 다니자고 했어요', []);
+    else this.#home(id, name, blocked, NOT_NOW[reply.reason]);
   }
 
   /** 내 차 안에서 내 손님을 보고 있는지 */

@@ -9,10 +9,14 @@ import type {
   ChatReply,
   Emoted,
   Exterior,
+  Invited,
   ItemReply,
   Look,
+  Mate,
   Mover,
   Paint,
+  PartyReply,
+  PartySaid,
   Perch,
   PersonReply,
   Player,
@@ -36,6 +40,7 @@ import {
   lookFrom,
   MoveInput,
   moverOf,
+  partyFrom,
   standing,
 } from '@caravan/shared';
 import type { Room } from '@colyseus/sdk';
@@ -147,6 +152,16 @@ export interface ZoneLink {
   outfit(to: Exterior): Promise<CamperReply>;
   /** 내 차에서 내보낸다. id는 접속 번호 */
   kick(id: string): Promise<CamperReply>;
+  /** 나 아닌 일행. 바뀌지 않는 동안은 같은 배열이다 */
+  readonly party: readonly Mate[];
+  /** 함께 다니자고 부르고, 답하고, 떠난다. id는 접속 번호 */
+  invite(id: string): Promise<PartyReply>;
+  answer(from: string, yes: boolean): Promise<PartyReply>;
+  part(): Promise<PartyReply>;
+  onInvited(listener: (invited: Invited) => void): void;
+  /** 일행에게만 말한다. 다른 채널에 있어도 닿는다 */
+  sayToParty(text: string): Promise<ChatReply>;
+  onPartySaid(listener: (said: PartySaid) => void): void;
   /** kind는 EMOTES의 번호 */
   emote(kind: number): Promise<ChatReply>;
   onEmoted(listener: (emoted: Emoted) => void): void;
@@ -200,8 +215,8 @@ export async function enterZone({ url, token, zone, land = LANDS[zone] }: Entran
       world: { body },
       step: ({ dt }, world, command) => {
         camp.update(room.state.campers.entries());
-        const { own, barred } = player;
-        advance(world.body, command, dt, camp.placeFor({ home: world.body.home, own, barred }));
+        const { own, barred, mates } = player;
+        advance(world.body, command, dt, camp.placeFor({ home: world.body.home, own, barred, mates }));
       },
       adopt: (world) => {
         before.x = world.body.x;
@@ -220,6 +235,11 @@ export async function enterZone({ url, token, zone, land = LANDS[zone] }: Entran
   room.onMessage('chat', (said: Said) => heard(said));
   let felt: (emoted: Emoted) => void = () => {};
   room.onMessage('emote', (emoted: Emoted) => felt(emoted));
+  let called: (invited: Invited) => void = () => {};
+  room.onMessage('invited', (invited: Invited) => called(invited));
+  let told: (said: PartySaid) => void = () => {};
+  room.onMessage('party', (said: PartySaid) => told(said));
+  let mates: { readonly code: string; readonly party: readonly Mate[] } = { code: '', party: [] };
   const look = new Promise<Look | undefined>((done) => {
     const check = (): void => {
       const mine = room.state?.players?.get(room.sessionId);
@@ -299,12 +319,12 @@ export async function enterZone({ url, token, zone, land = LANDS[zone] }: Entran
       const me = room.state?.players?.get(room.sessionId);
       if (!me) return;
       camp.update(room.state.campers.entries());
-      const { own, barred } = me;
+      const { own, barred, mates } = me;
       for (const [key, { owner, access, spot }] of room.state.campers) {
         const parked = spot === LOT;
         const home = camp.home(key);
         if (!home || (parked && key !== own)) continue;
-        const opens = camp.opens(key, { home: '', own, barred });
+        const opens = camp.opens(key, { home: '', own, barred, mates });
         yield { key, x: home.door.x, owner, mine: key === own, opens, access, parked };
       }
     },
@@ -344,6 +364,21 @@ export async function enterZone({ url, token, zone, land = LANDS[zone] }: Entran
     place: (what) => room.request('place', what, { timeout: ANSWER }),
     move: (what) => room.request('move', what, { timeout: ANSWER }),
     remove: (what) => room.request('remove', what, { timeout: ANSWER }),
+    get party() {
+      const code = room.state?.players?.get(room.sessionId)?.party ?? '';
+      if (code !== mates.code) mates = { code, party: partyFrom(code) };
+      return mates.party;
+    },
+    invite: (id) => room.request('invite', { id }),
+    answer: (id, yes) => room.request('answer', { id, yes }),
+    part: () => room.request('part'),
+    onInvited(next) {
+      called = next;
+    },
+    sayToParty: (text) => room.request('chat', { text, channel: 'party' }),
+    onPartySaid(next) {
+      told = next;
+    },
     say: (text) => room.request('chat', { text }),
     onSaid(next) {
       heard = next;

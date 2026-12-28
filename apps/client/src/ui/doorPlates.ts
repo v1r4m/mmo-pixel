@@ -12,13 +12,11 @@ const HIGH = 3.15;
 /** 화면 가장자리에서 띄우는 틈, 글자 픽셀 */
 const MARGIN = 8;
 
+const WELCOME = { solo: '', party: '일행이 들어올 수 있어요', anyone: '누구나 들어올 수 있어요' } as const;
+
 /** 문패의 두 줄 */
 export function plate({ owner, mine, opens, access, parked }: Doorway): readonly [string, string] {
-  if (mine)
-    return [
-      parked ? '내 차 (주차장)' : '내 차',
-      ACCESS[access] === 'anyone' && !parked ? '누구나 들어올 수 있어요' : '',
-    ];
+  if (mine) return [parked ? '내 차 (주차장)' : '내 차', parked ? '' : WELCOME[ACCESS[access] ?? 'solo']];
   return [`${owner}의 차`, opens ? '열려 있어요' : '잠겨 있어요'];
 }
 

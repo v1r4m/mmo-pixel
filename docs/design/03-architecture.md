@@ -119,7 +119,7 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 
 ### 5.4 상태와 메시지
 
-동기화 상태: `Player{name, look, x, y, z, heading, gait, within, home, hp}`(본인에게만: 다음 틱을 셈하는 값, `own` 내 차, `barred` 나를 내보낸 차들) · `Enemy{id, kind, x, z, facing, anim, hp}` · `Camper{owner(이름), spot(-1은 주차장), access, paint, exterior, lightsOn}`(열쇠는 방이 붙인 번호. DB의 번호는 내보내지 않는다) · `Furniture{id, kind, gx, gy, layer, rot, tint}`(안에 있거나 6m 안일 때만)
+동기화 상태: `Player{name, look, x, y, z, heading, gait, within, home, hp}`(본인에게만: 다음 틱을 셈하는 값, `own` 내 차, `barred` 나를 내보낸 차들, `party` 일행의 이름과 있는 곳, `mates` 일행의 차들) · `Enemy{id, kind, x, z, facing, anim, hp}` · `Camper{owner(이름), spot(-1은 주차장), access, paint, exterior, lightsOn}`(열쇠는 방이 붙인 번호. DB의 번호는 내보내지 않는다) · `Furniture{id, kind, gx, gy, layer, rot, tint}`(안에 있거나 6m 안일 때만)
 
 개인에게만 가는 것: 인벤토리, 전리품, 채집 지점 상태. 상태에 넣지 않고 메시지로 보낸다.
 
@@ -138,8 +138,9 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 | `outfit {to}` | 자기 차만. `Exterior{roof[5], awning, yard[2], lights}`의 번호가 고를 수 있는 것인지 본다. `paint`와 같은 길로 적고 반영하며 몫도 함께 쓴다. 마당의 의자와 상은 길을 막으므로, 그 자리에 서 있던 사람은 옆으로 비켜 세운다 |
 | `kick {id}` | 자기 차 안의 남. 문밖으로 걸어 나가고, 주인이 출입을 다시 정할 때까지 그 차에 들어오지 못한다 |
 | `rest {at}` | 앉기·눕기·기대기. `at`은 자리의 이름이고, 자리는 가구의 배치와 마당에서 셈한다(`shared/rest.ts`, 저장하지 않음). 있는 곳의 자리인지, 손이 닿는지, 남이 있는지 본다. 먼저 부탁한 한 사람만 앉는다. 5초 10번. 일어서는 것은 부탁이 아니라 이동이다: 걷거나 구르면 `step`이 앉기 전에 섰던 자리로 옮긴다. 앉은 가구가 치워지면 서버가 그 자리에 세운다 |
+| `invite {id}`, `answer {id, yes}`, `part` | 일행으로 부르고, 답하고, 떠난다. 같은 채널에 있는 사람만 부른다. 이미 일행이 있으면 `busy`, 넷이 찼으면 `full`, 1분이 지난 부름은 `late`. 나를 가린 사람을 부르면 전하지 않고 받은 척한다. `block`과 같은 몫(`part`는 제한 없음) |
 | `travel.request / ready / skip` | 권한 |
-| `chat {text}`(일행을 만들 때 `channel`을 더한다), `emote`, `report`, `block` | 200자, 5초 5개, 금칙어는 별표로 가림. 서로 보이고 집 안팎이 같고 가리지 않은 사람에게만 전함. 감정표현은 말과 같은 몫을 쓴다. `block`은 10초 10번, `report`는 1분 3번이며 신고한 사람이 들은 직전의 말 10개까지 함께 저장 |
+| `chat {text, channel}`(`channel`은 `near`나 `party`. 일행의 말은 벽과 채널을 넘어 `party` 메시지로 일행에게만 간다), `emote`, `report`, `block` | 200자, 5초 5개, 금칙어는 별표로 가림. 서로 보이고 집 안팎이 같고 가리지 않은 사람에게만 전함. 감정표현은 말과 같은 몫을 쓴다. `block`은 10초 10번, `report`는 1분 3번이며 신고한 사람이 들은 직전의 말 10개까지 함께 저장 |
 
 모든 메시지는 zod로 검사하고 실패는 무시하고 센다. 아이템을 바꾸는 요청에는 `opId`(UUID)가 붙어 재전송해도 한 번만 처리된다. 아이템은 `services/items.ts`의 `applyItems` 하나로만 바꾼다: 사람을 잠그고 임대를 확인 → 장부에 적기(이미 있는 번호면 여기서 끝) → 가진 것 고치기. 거절된 부탁은 장부에 남지 않으므로 같은 번호로 다시 할 수 있고, 쓰인 번호로 다른 부탁을 하면 거절한다.
 
@@ -184,7 +185,7 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 2. 방 프로세스와 HTTP/인증 분리, 임대가 DB에 있으므로 이동 절차는 그대로
 3. 리전 분리
 
-지금 지킬 조건: 방 사이 전역 변수 공유 금지, 정원과 주소는 설정값, 일행 상태는 `services/session`을 통해서만 접근.
+지금 지킬 조건: 방 사이 전역 변수 공유 금지, 정원과 주소는 설정값, 일행 상태는 `services/session`을 통해서만 접근. 일행은 메모리에만 있어 서버가 다시 켜지면 흩어지고, 끊긴 지 5분이 지난 사람은 빠진다.
 
 ## 8. 위험
 

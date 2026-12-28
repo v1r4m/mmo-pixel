@@ -11,20 +11,22 @@ export class ChatBox {
   readonly #box = document.createElement('div');
   readonly #note = document.createElement('div');
   readonly #input = document.createElement('input');
-  readonly #say: (text: string) => Promise<ChatReply>;
+  readonly #say: (text: string, party: boolean) => Promise<ChatReply>;
+  /** 일행이 있는지와, 지금 쓰는 말이 일행에게 가는지 */
+  #partied = false;
+  #toParty = false;
   #height = 0;
   #ratio = 0;
   #hint: ReturnType<typeof setTimeout>;
   /** 다른 알림이 없는 동안 떠 있는 글 */
   #steady = '';
 
-  constructor(host: HTMLElement, say: (text: string) => Promise<ChatReply>) {
+  constructor(host: HTMLElement, say: (text: string, party: boolean) => Promise<ChatReply>) {
     this.#say = say;
     this.#input.type = 'text';
     this.#input.maxLength = CHAT.length;
     this.#input.autocomplete = 'off';
     this.#input.spellcheck = false;
-    this.#input.setAttribute('aria-label', '가까운 사람에게 말하기');
     this.#note.setAttribute('role', 'status');
     this.#box.append(this.#note, this.#input);
     host.append(this.#box);
@@ -60,26 +62,40 @@ export class ChatBox {
     // 한글을 조합하는 중의 Enter는 글자를 맺는 것이지 보내는 것이 아니다
     if (e.isComposing || e.repeat || e.target instanceof HTMLButtonElement) return;
     if (e.code === 'Escape' && this.#open) this.#show(false, '');
+    if (e.code === 'Tab' && this.#open && this.#partied) {
+      e.preventDefault();
+      this.#toParty = !this.#toParty;
+      this.#show(true, '');
+    }
     // 감정표현 줄이 같은 자리에 뜬다
     if (e.code === 'KeyQ' && !this.#open) this.#show(false, '');
     if (e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
     e.preventDefault();
     if (!this.#open) {
+      // 쓰는 도중에 일행이 흩어져도 그 말이 모두에게 새지 않게, 새로 열 때만 바꾼다
+      this.#toParty &&= this.#partied;
       this.#show(true, '');
       return;
     }
     const text = this.#input.value.trim();
     this.#input.value = '';
     this.#show(false, '');
-    if (text) void this.#send(text);
+    if (text) void this.#send(text, this.#toParty);
   };
 
-  async #send(text: string): Promise<void> {
-    const reply = await this.#say(text).catch(() => ({ ok: false, reason: 'lost' }) as const);
+  async #send(text: string, party: boolean): Promise<void> {
+    const reply = await this.#say(text, party).catch(() => ({ ok: false, reason: 'lost' }) as const);
     if (reply.ok) return;
     // 그 사이에 새로 쓰기 시작했으면 덮지 않는다
     if (!this.#input.value) this.#input.value = text;
     this.#show(true, WHY[reply.reason]);
+  }
+
+  /** 일행이 있으면 Tab으로 일행에게만 말할 수 있다 */
+  gather(partied: boolean): void {
+    if (partied === this.#partied) return;
+    this.#partied = partied;
+    if (this.#open) this.#show(true, '');
   }
 
   /** 바뀔 때까지 알린다. 비우면 거둔다 */
@@ -97,7 +113,10 @@ export class ChatBox {
 
   #show(open: boolean, note: string): void {
     clearTimeout(this.#hint);
-    this.#note.textContent = note || this.#steady;
+    const toward = this.#toParty ? '일행에게만   Tab 가까운 사람에게' : '가까운 사람에게   Tab 일행에게만';
+    const usual = open && (this.#partied || this.#toParty) ? toward : '';
+    this.#note.textContent = note || this.#steady || usual;
+    this.#input.setAttribute('aria-label', this.#toParty ? '일행에게 말하기' : '가까운 사람에게 말하기');
     this.#input.style.opacity = open ? '1' : '0';
     if (open) this.#input.focus();
     else this.#input.blur();

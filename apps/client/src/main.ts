@@ -46,6 +46,8 @@ import { EmoteBar } from './ui/emotes.ts';
 import type { Outside } from './ui/outside.tsx';
 import { OutsidePanel } from './ui/outside.tsx';
 import { Overheads } from './ui/overheads.ts';
+import { PartyPanel } from './ui/party.tsx';
+import { PartyModel } from './ui/partyModel.ts';
 import { PersonMenu } from './ui/personMenu.ts';
 import { PhotoPanel } from './ui/photo.tsx';
 import { PhotoModel } from './ui/photoModel.ts';
@@ -157,11 +159,17 @@ async function start(host: HTMLElement): Promise<void> {
   const { walk: tour } = stage;
   let hero = tour?.start;
   const speech = new Speech();
-  const session =
+  const party = new PartyModel(() => {
+    if (!session) throw new Error('서버와 이어지지 않았다');
+    return session.link;
+  });
+  const session: Session | undefined =
     tour &&
     (await link(tour, params, (link) => {
       link.onSaid(({ from, text }) => speech.hear(from, text, performance.now()));
       link.onEmoted(({ from, kind }) => speech.hear(from, kind, performance.now()));
+      link.onInvited((invited) => party.invited(invited, performance.now()));
+      link.onPartySaid((said) => party.hear(said, performance.now()));
     }));
   const look = await session?.link.look;
   // 옷을 굽지 못해도 걷는 데는 지장이 없다. 까닭은 옷장이 적는다
@@ -172,7 +180,12 @@ async function start(host: HTMLElement): Promise<void> {
   host.append(panels);
   const plates = session && new DoorPlates(panels);
   const heads = session && new Overheads(panels, speech);
-  const chat = session && new ChatBox(panels, (text) => session.link.say(text));
+  const chat =
+    session &&
+    new ChatBox(panels, (text, toParty) =>
+      toParty ? session.link.sayToParty(text) : session.link.say(text),
+    );
+  const mates = session && new PartyPanel(panels, party);
   const emotes =
     session &&
     new EmoteBar(panels, (kind) => {
@@ -336,8 +349,14 @@ async function start(host: HTMLElement): Promise<void> {
       if (barred && before && barred.split(' ').some((key) => !before.includes(key)))
         chat?.tell('차 주인이 내보냈어요');
       // 다른 차 안의 사람은 창에만 비친다. 이름도 메뉴도 뜨지 않는다
-      const them = others.flatMap(([id, who]) => (veiled(who, home) ? [] : [{ ...who, id }]));
+      const company = party.mates.value;
+      const them = others.flatMap(([id, who]) =>
+        veiled(who, home) ? [] : [{ ...who, id, mate: company.some((mate) => mate.id === id) }],
+      );
       heads?.update(me, them, lens, size.height, now);
+      if (session.link.alive) party.update(session.link.party, now);
+      mates?.fit(size.height);
+      chat?.gather(company.length > 0);
       chat?.fit(size.height);
       emotes?.fit(size.height);
       if (bag) bag.home.value = hero.within > 0.5 && hero.home === session.link.own;

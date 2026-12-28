@@ -9,9 +9,9 @@ import { EM, FAMILY, INK, LINE, letterScale, loadFont } from './font.ts';
 
 /** 문에서 이만큼 안에 서면 뜬다, m */
 const NEAR = 1.3;
-/** 고를 수 있는 것. '일행'은 일행이 생길 때 넣는다(ROADMAP M3-7) */
 const CHOICES: readonly (readonly [Access, string])[] = [
   ['solo', '나만'],
+  ['party', '일행'],
   ['anyone', '누구나'],
 ];
 const css = (size: number): string => `${size}px`;
@@ -34,7 +34,7 @@ export class DoorPanel {
     addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
       if (e.code === 'KeyF' && this.#shown.value)
-        void this.#choose(this.#access.value === 'anyone' ? 'solo' : 'anyone');
+        void this.#choose(ACCESS[(ACCESS.indexOf(this.#access.value) + 1) % ACCESS.length] ?? 'solo');
     });
     const Panel = () => {
       if (!this.#shown.value) return null;
@@ -106,7 +106,7 @@ export class DoorPanel {
       this.#note.value = '';
       return;
     }
-    this.#access.value = ACCESS[mine.access] === 'anyone' ? 'anyone' : 'solo';
+    this.#access.value = ACCESS[mine.access] ?? 'solo';
     this.#px.value = letterScale(height) / devicePixelRatio;
     // 문턱 아래: 안에 선 사람을 가리지 않는다
     const [x, y] = onScreen(lens, { x: mine.x, y: -0.12, z: 0 });

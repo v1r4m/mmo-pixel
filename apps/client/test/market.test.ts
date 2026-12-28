@@ -16,7 +16,7 @@ const full = (spot: number) => {
     ),
     ...(spot < 0 ? [[ONLY_HOME, { spot, access: 0 }] as const] : []),
   ]);
-  return { camp, place: camp.placeFor({ home: '', own: ONLY_HOME, barred: '' }) };
+  return { camp, place: camp.placeFor({ home: '', own: ONLY_HOME, barred: '', mates: '' }) };
 };
 const { camp, place } = full(0);
 const home = camp.home(ONLY_HOME);

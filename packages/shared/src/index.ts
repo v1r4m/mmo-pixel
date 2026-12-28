@@ -11,6 +11,7 @@ export * from './layout.ts';
 export * from './look.ts';
 export * from './math/rng.ts';
 export * from './paint.ts';
+export * from './party.ts';
 export * from './rest.ts';
 export * from './sim/body.ts';
 export * from './sim/ground.ts';

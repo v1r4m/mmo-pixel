@@ -1,4 +1,4 @@
-import type { MoveInput as Input, ItemReply, Steer, ZoneState } from '@caravan/shared';
+import type { MoveInput as Input, Invited, ItemReply, PartyReply, Steer, ZoneState } from '@caravan/shared';
 import { commandOf, createRng, EMOTES, layoutFrom, MoveInput, ROOM, TICK_RATE } from '@caravan/shared';
 import type { Room } from '@colyseus/sdk';
 import { Client } from '@colyseus/sdk';
@@ -13,6 +13,9 @@ export interface Tally {
   /** 옮긴 물건. 같은 부탁을 여럿 보낸 것은 한 번으로 센다 */
   stowed: number;
   shared: number;
+  /** 일행에 들어간 수와, 일행의 말이 닿은 수 */
+  joined: number;
+  whispered: number;
   /** 놓거나 옮기거나 치운 가구 */
   arranged: number;
   /** 새로 고침이나 끊김을 흉내 내어 다시 들어간 횟수 */
@@ -32,6 +35,8 @@ export const newTally = (): Tally => ({
   hushed: 0,
   stowed: 0,
   shared: 0,
+  joined: 0,
+  whispered: 0,
   arranged: 0,
   rejoined: 0,
   gaps: [],
@@ -102,6 +107,12 @@ export class Bot {
     room.reconnection.enabled = false;
     room.onMessage('chat', () => this.#tally.heard++);
     room.onMessage('emote', () => this.#tally.heard++);
+    room.onMessage('party', () => this.#tally.whispered++);
+    room.onMessage('invited', ({ from }: Invited) => {
+      void this.#together(room, 'answer', { id: from, yes: true }).then((ok) => {
+        if (ok) this.#tally.joined++;
+      });
+    });
     let last: number | undefined;
     room.onStateChange(() => {
       const now = performance.now();
@@ -126,6 +137,7 @@ export class Bot {
     let ping = this.#within(5);
     let stow = this.#within(5);
     let share = this.#within(5);
+    let gather = this.#within(5);
     let arrange = this.#within(5);
     let quit = this.#within(this.#churn);
     const began = performance.now();
@@ -154,6 +166,10 @@ export class Bot {
       if (t >= share) {
         share = t + this.#within(5);
         void this.#share(room);
+      }
+      if (t >= gather) {
+        gather = t + this.#within(5);
+        void this.#gather(room);
       }
       if (t >= arrange) {
         arrange = t + this.#within(5);
@@ -212,6 +228,27 @@ export class Bot {
       else if (replies[0]?.ok) this.#tally.stowed++;
     } catch (error) {
       if (this.#room === room && !this.#leaving) this.#tally.troubles.push(`옮기기에 답이 없다: ${error}`);
+    }
+  }
+
+  /** 아무나 부르고, 일행이 있으면 말을 걸다가 가끔 떠난다 */
+  async #gather(room: Room<unknown, ZoneState>): Promise<void> {
+    const rng = this.#rng;
+    const near = [...room.state.players.keys()].filter((id) => id !== room.sessionId);
+    const partied = room.state.players.get(room.sessionId)?.party;
+    if (partied && rng() < 0.3) await this.#together(room, 'part', undefined);
+    else if (partied && rng() < 0.5)
+      await this.#together(room, 'chat', { text: '어디예요?', channel: 'party' });
+    else if (near.length) await this.#together(room, 'invite', { id: near[Math.floor(rng() * near.length)] });
+  }
+
+  /** 그사이 사람이 떠나거나 일행이 차는 것은 탈이 아니다. 답이 없는 것만 탈이다 */
+  async #together(room: Room<unknown, ZoneState>, type: string, message: unknown): Promise<boolean> {
+    try {
+      return ((await room.request(type, message)) as PartyReply).ok;
+    } catch (error) {
+      if (this.#room === room && !this.#leaving) this.#tally.troubles.push(`일행에 답이 없다: ${error}`);
+      return false;
     }
   }
 

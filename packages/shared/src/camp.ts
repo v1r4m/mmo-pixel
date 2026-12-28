@@ -7,7 +7,7 @@ import { perchesBy, perchesIn } from './rest.ts';
 import type { Block, Ground } from './sim/ground.ts';
 import type { Home, Place } from './sim/move.ts';
 
-/** 차에 들어올 수 있는 사람. 일행이 생기기 전까지(ROADMAP M3-7) party는 solo와 같다 */
+/** 차에 들어올 수 있는 사람. party는 주인의 일행까지다 */
 export const ACCESS = ['solo', 'party', 'anyone'] as const;
 export type Access = (typeof ACCESS)[number];
 
@@ -48,9 +48,11 @@ export interface Visitor {
   readonly own: string;
   /** 나를 내보낸 차들. 빈칸으로 잇는다 */
   readonly barred: string;
+  /** 일행의 차들. 빈칸으로 잇는다 */
+  readonly mates: string;
 }
 
-const NOWHERE: Visitor = { home: '', own: '', barred: '' };
+const NOWHERE: Visitor = { home: '', own: '', barred: '', mates: '' };
 
 /** 지금 서 있는 차들과 그 사이의 길. 서버의 판정과 클라이언트의 예측이 함께 쓴다 */
 export class Camp {
@@ -137,14 +139,11 @@ export class Camp {
     return { street: this.#street, homes };
   }
 
-  opens(key: string, { own, barred }: Visitor): boolean {
+  opens(key: string, { own, barred, mates }: Visitor): boolean {
     if (key === own) return true;
     const camper = this.#parked.get(key);
-    return (
-      camper !== undefined &&
-      camper.spot !== LOT &&
-      ACCESS[camper.access] === 'anyone' &&
-      !barred.split(' ').includes(key)
-    );
+    if (!camper || camper.spot === LOT || barred.split(' ').includes(key)) return false;
+    const access = ACCESS[camper.access];
+    return access === 'anyone' || (access === 'party' && mates.split(' ').includes(key));
   }
 }

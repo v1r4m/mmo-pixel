@@ -33,6 +33,8 @@ test('느리거나 탈이 나면 통과시키지 않는다', () => {
       hushed: 0,
       stowed: 0,
       shared: 0,
+      joined: 0,
+      whispered: 0,
       arranged: 0,
       rejoined: 0,
       gaps: [],

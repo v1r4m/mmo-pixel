@@ -30,6 +30,8 @@ export interface Head {
   readonly gait: Gait;
   /** 들어가 있는 차 */
   readonly home: string;
+  /** 나의 일행. 이름이 따뜻한 색이다 */
+  readonly mate?: boolean;
 }
 
 interface Label {
@@ -107,7 +109,7 @@ export class Overheads {
       }
   }
 
-  #label({ id, name }: Head, lines: readonly Line[], scale: number): Label {
+  #label({ id, name, mate = false }: Head, lines: readonly Line[], scale: number): Label {
     let label = this.#labels.get(id);
     if (!label) {
       const element = document.createElement('div');
@@ -115,7 +117,7 @@ export class Overheads {
       label = { element, drawn: '', w: 0, h: 0 };
       this.#labels.set(id, label);
     }
-    const drawn = JSON.stringify([name, lines, scale, devicePixelRatio, this.#font]);
+    const drawn = JSON.stringify([name, mate, lines, scale, devicePixelRatio, this.#font]);
     if (label.drawn === drawn) return label;
     const { element } = label;
     const px = scale / devicePixelRatio;
@@ -124,7 +126,7 @@ export class Overheads {
     element.replaceChildren(
       // 말할 때는 이름이 말풍선 안으로 들어간다. 밖에 두면 여럿이 말할 때 누구의 것인지 헷갈린다
       ...lines.map((line, i) => bubble(i === 0 ? name : '', line, px, i === lines.length - 1)),
-      ...(name && !lines.length ? [nameTag(name, px)] : []),
+      ...(name && !lines.length ? [nameTag(name, px, mate)] : []),
     );
     const box = element.getBoundingClientRect();
     return Object.assign(label, {
@@ -135,10 +137,10 @@ export class Overheads {
   }
 }
 
-function nameTag(name: string, px: number): HTMLElement {
+function nameTag(name: string, px: number, mate: boolean): HTMLElement {
   const element = document.createElement('div');
   element.textContent = name;
-  element.style.cssText = `padding:0 ${2 * px}px;white-space:pre;text-shadow:${outlined(px)}`;
+  element.style.cssText = `padding:0 ${2 * px}px;white-space:pre;text-shadow:${outlined(px)};color:${mate ? INK.warm : INK.text}`;
   return element;
 }
 
