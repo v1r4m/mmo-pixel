@@ -1,11 +1,17 @@
 import type { Scene } from 'three/webgpu';
+import type { FogSource } from '../engine/fog.ts';
+import type { LampPool } from '../engine/lamps.ts';
 import type { Point } from '../engine/lens.ts';
 import type { Params } from '../engine/params.ts';
+import type { Air } from '../world/air.ts';
 
 export interface Stage {
   readonly scene: Scene;
   /** 처음 보는 곳 */
   readonly focus: Point;
+  readonly air?: Air;
+  readonly lamps?: LampPool;
+  readonly fog?: FogSource;
   /** t는 초. 그림은 t와 Params만으로 정해져야 한다(누적 금지) */
   update?(t: number): void;
 }

@@ -13,6 +13,10 @@ export interface ShotScene {
 }
 
 export const SHOTS: readonly ShotScene[] = [
+  { id: 'lights-night', scene: 'lights', hour: 22, weather: 'clear', seed: 1, t: 2 },
+  { id: 'lights-dusk', scene: 'lights', hour: 18.5, weather: 'clear', seed: 1, t: 2 },
+  { id: 'lights-day', scene: 'lights', hour: 13, weather: 'clear', seed: 1, t: 2 },
+  { id: 'lights-fog', scene: 'lights', hour: 22, weather: 'fog', seed: 1, t: 2 },
   { id: 'materials-night', scene: 'materials', hour: 22, weather: 'clear', seed: 1, t: 2 },
   { id: 'materials-day', scene: 'materials', hour: 13, weather: 'clear', seed: 1, t: 2 },
   { id: 'people-night', scene: 'people', hour: 22, weather: 'clear', seed: 1, t: 2 },

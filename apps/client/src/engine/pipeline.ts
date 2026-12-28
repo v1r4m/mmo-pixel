@@ -1,7 +1,41 @@
-import { diffuseColor, emissive, max, mrt, normalWorld, output, pass, renderOutput, vec4 } from 'three/tsl';
-import type { PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
+import {
+  diffuseColor,
+  emissive,
+  Fn,
+  float,
+  max,
+  mix,
+  mrt,
+  normalWorld,
+  output,
+  pass,
+  renderOutput,
+  select,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import type { Node, PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
 import { NoToneMapping, RenderPipeline, SRGBColorSpace } from 'three/webgpu';
+import type { FogSource } from './fog.ts';
+import { throughFog } from './fog.ts';
 import type { View } from './params.ts';
+
+/** 이 밝기부터 누른다 */
+const KNEE = 0.7;
+/**
+ * 넘치는 밝기를 1 아래로 부드럽게 눌러 담는다. 채널마다 따로 누르면 호박색 창이 레몬색이 되고,
+ * 함께 누르면 무늬 없는 주황 판이 된다. 둘의 가운데를 쓴다.
+ */
+const softClip = (color: Node<'vec4'>): Node<'vec4'> =>
+  Fn(() => {
+    const c = color.toVar();
+    const room = 1 - KNEE;
+    const hold = (v: Node<'float'>): Node<'float'> =>
+      select(v.lessThan(KNEE), v, float(KNEE).add(v.sub(KNEE).div(-room).exp().oneMinus().mul(room)));
+    const peak = max(max(c.r, c.g), max(c.b, 1e-4)).toVar();
+    const together = c.rgb.mul(hold(peak).div(peak));
+    return vec4(mix(together, vec3(hold(c.r), hold(c.g), hold(c.b)), 0.5), c.a);
+  })() as Node<'vec4'>;
 
 /**
  * 장면을 버퍼로 나눠 그리고 마지막 그림을 만든다.
@@ -12,12 +46,17 @@ export function createPipeline(
   scene: Scene,
   camera: PerspectiveCamera,
   view: View,
+  fog?: FogSource,
 ): RenderPipeline {
   const pipeline = new RenderPipeline(renderer);
   const scenePass = pass(scene, camera);
   if (view === 'final') {
     scenePass.setMRT(mrt({ output, emissive }));
-    pipeline.outputNode = scenePass.getTextureNode('output');
+    const seen = scenePass.getTextureNode('output');
+    // 공기가 없는 장면(텍셀 배율 검사)은 텍스처의 값을 그대로 내보낸다
+    pipeline.outputNode = fog
+      ? softClip(throughFog(seen, scenePass.getTextureNode('depth'), camera, fog))
+      : seen;
     return pipeline;
   }
 

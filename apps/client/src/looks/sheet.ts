@@ -308,7 +308,9 @@ export function bakeSheet(look: Look): Uint8Array<ArrayBuffer> {
             const nx = empty(x + 1, y) - empty(x - 1, y);
             const ny = empty(x, y + 1) - empty(x, y - 1);
             const way = nx || ny ? (ny + 1) * 3 + nx + 1 : bits & 15;
-            sheet[at(x, y) + 1] = (bits & ~15) | way | RIM_BIT;
+            // 다리 사이처럼 좁은 틈은 윤곽이 아니다: 빛이 들면 자글거리는 줄이 된다
+            const open = nx === 0 || [2, 3, 4, 5, 6].every((d) => empty(x + nx * d, y));
+            sheet[at(x, y) + 1] = (bits & ~15) | way | (open ? RIM_BIT : 0);
           }
         }
       }

@@ -1,3 +1,4 @@
+import { createLights } from './lights.ts';
 import { createMaterials } from './materials.ts';
 import { createPeople } from './people.ts';
 import { createSigns } from './signs.ts';
@@ -6,6 +7,7 @@ import { createStudio } from './studio.ts';
 import { createTexelTest } from './texelTest.ts';
 
 export const STAGES: Readonly<Record<string, StageFactory>> = {
+  lights: createLights,
   materials: createMaterials,
   people: createPeople,
   signs: createSigns,

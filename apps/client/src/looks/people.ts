@@ -1,6 +1,9 @@
 import { TEXELS_PER_METER } from '@caravan/shared';
 import {
+  atan,
+  cameraPosition,
   clamp,
+  cos,
   float,
   floor,
   fwidth,
@@ -12,6 +15,7 @@ import {
   mrt,
   positionLocal,
   select,
+  sin,
   textureLoad,
   transformNormalToView,
   uv,
@@ -92,14 +96,27 @@ function peopleMaterial(bank: LookBank, place: Node<'vec4'>, cell: Node<'vec4'>)
     .mul(flip);
   const ny = float(1).sub(float(way.div(int(3))));
   // 윤곽의 바깥 1텍셀은 조금 뒤를 본다: 뒤쪽 빛은 여기에만 닿는다
-  const normal = vec3(nx, ny, select(rim, float(-0.3), float(1.1))).normalize();
+  const normal = vec3(nx, ny, select(rim, float(-0.8), float(1.1))).normalize();
   const glow = color.mul(float(bits.shiftRight(int(GLOW_SHIFT)))).mul(GLOW);
 
   const material = new MeshPhysicalNodeMaterial({ metalness: 0 });
   // 판은 뒷면이 없다. 어느 쪽 빛에도 그림자를 드리운다
   material.shadowSide = DoubleSide;
+  // 옆에서 오는 빛에도 그림자가 실처럼 가늘어지지 않게, 그림자를 만들 때만 빛 쪽으로 반쯤 돌아선다.
+  // 끝까지 돌리면 그림자가 발에서 떨어진다
+  const toLight = cameraPosition.xz.sub(place.xz);
+  const side = select(toLight.y.lessThan(0), float(-1), float(1));
+  const turn = atan(toLight.x.mul(side), toLight.y.abs().add(0.001)).mul(0.5);
+  material.castShadowPositionNode = vec3(
+    positionLocal.x.mul(cos(turn)),
+    positionLocal.y,
+    positionLocal.x.mul(sin(turn)).negate(),
+  ).add(place.xyz);
+  // 몸 전체가 발밑 한 점의 그림자를 받는다. 텍셀마다 재면 자기 판의 그림자가 줄무늬로 앉는다
+  material.receivedShadowPositionNode = varying(place.xyz.add(vec3(0, 0.03, 0)));
   material.positionNode = positionLocal.add(place.xyz);
-  material.colorNode = color;
+  // 윤곽의 바깥 텍셀은 어두운 옷에서도 뒤쪽 빛의 색을 띤다
+  material.colorNode = select(rim, mix(color, vec3(1), 0.5), color);
   material.roughnessNode = surface.a;
   // 젖은 비닐은 마른 천보다 세게 비친다
   material.iorNode = select(surface.a.lessThan(0.3), float(2.4), float(1.5));
@@ -151,7 +168,7 @@ export class People {
     const place = instancedDynamicBufferAttribute<'vec4'>(this.#place, 'vec4');
     const material = peopleMaterial(bank, place, instancedDynamicBufferAttribute<'vec4'>(this.#cell, 'vec4'));
     const mesh = new Mesh(geometry, material);
-    mesh.castShadow = true;
+    mesh.castShadow = mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     this.#meshes = [mesh, contactShadow(place)];
     this.object.add(...this.#meshes);

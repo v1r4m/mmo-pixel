@@ -1,16 +1,9 @@
 import { TEXELS_PER_METER } from '@caravan/shared';
 import { lights, uniform } from 'three/tsl';
 import type { Light, Object3D } from 'three/webgpu';
-import {
-  Group,
-  InstancedMesh,
-  Matrix4,
-  Mesh,
-  MeshStandardNodeMaterial,
-  PlaneGeometry,
-  PointLight,
-} from 'three/webgpu';
+import { Group, InstancedMesh, Matrix4, Mesh, MeshStandardNodeMaterial, PlaneGeometry } from 'three/webgpu';
 import { box, plane } from '../engine/geometry.ts';
+import { Lamp } from '../engine/lamps.ts';
 import { bakedMaterial, loadBakedMaps, texels } from '../engine/textures.ts';
 
 /** 관 묶음이 켜지는 방식. 값은 0(꺼짐)..1. 시각만으로 정해진다 */
@@ -73,10 +66,10 @@ const [PINK, CYAN, WARM] = [0xff2d86, 0x2fe0ff, 0xffb35c];
 export const SIGNS = {
   inn: { pulses: [faulty], bright: 0.9, light: PINK, power: 11, back: 'none', lights: [0.3, -0.3] },
   noodle: { pulses: [breathe], bright: 1, light: WARM, power: 16, back: 'box', lights: [-0.3] },
-  pharmacy: { pulses: [], bright: 0.65, light: CYAN, power: 4, back: 'none' },
+  pharmacy: { pulses: [], bright: 0.65, light: CYAN, power: 7, back: 'none' },
   radio: { pulses: [build(1, 3), build(2, 3), faulty], bright: 0.6, light: CYAN, power: 4, back: 'box' },
   whale: { pulses: [breathe], bright: 0.7, light: CYAN, power: 5, back: 'rails', rails: [0.2, -0.34] },
-  repair: { pulses: [], bright: 0.85, light: CYAN, power: 7, back: 'none' },
+  repair: { pulses: [], bright: 0.85, light: CYAN, power: 10, back: 'none' },
   rest: {
     pulses: [build(0, 3), build(1, 3), build(2, 3)],
     bright: 0.8,
@@ -93,7 +86,7 @@ export const SIGNS = {
     back: 'rails',
   },
   moon: { pulses: [breathe], bright: 0.75, light: WARM, power: 3, back: 'none' },
-  open: { pulses: [dim], bright: 1, light: WARM, power: 2, back: 'box' },
+  open: { pulses: [dim], bright: 1, light: CYAN, power: 3, back: 'box' },
 } as const satisfies Record<string, SignSpec>;
 export type SignId = keyof typeof SIGNS;
 
@@ -172,11 +165,11 @@ export async function createSign(id: SignId, seed: number, ambient: readonly Lig
   }
 
   const spots = (spec.lights ?? [-0.1]).map((y, _, all) => {
-    const light = new PointLight(spec.light, 0, 8);
+    const light = new Lamp(spec.light, spec.power / all.length, 8);
     // 간판 가까이에 두어 빛이 간판 자리에서부터 번진다
     light.position.set(0, h * y, REACH);
     object.add(light);
-    return { light, power: spec.power / all.length };
+    return light;
   });
 
   return {
@@ -190,7 +183,7 @@ export async function createSign(id: SignId, seed: number, ambient: readonly Lig
         sum += lit - 1;
       });
       // 묶음 하나가 꺼져도 간판 전체 빛은 조금만 줄어든다
-      for (const { light, power } of spots) light.intensity = power * Math.max(0.6, 1 + (sum - 1) * 0.12);
+      for (const light of spots) light.level = Math.max(0.6, 1 + (sum - 1) * 0.12);
     },
   };
 }

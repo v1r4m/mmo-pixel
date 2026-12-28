@@ -15,9 +15,24 @@
 - three r188 GPU 시간: `trackTimestamp`와 `resolveTimestampsAsync`는 제거됨. `GPUTimer`(`begin()` / `await end()`)를 쓴다
 - three r188 `renderer.info.render`: 그리기 횟수는 `drawCalls`(`calls`는 누적). 매 화면 갱신 때 0이 되므로 그린 직후에 읽는다
 - three r188: `DataArrayTexture.addLayerUpdate(layer)`로 한 층만 올린다(두 백엔드). 한 면짜리 판은 `shadowSide = DoubleSide`라야 그림자가 진다. `material.mrtNode = mrt({ emissive })`로 재질마다 발광 출력을 바꾼다
+- three r188 그림자: `material.receivedShadowPositionNode`(받는 자리), `castShadowPositionNode`(드리우는 모양), `light.shadow.filterNode`(거르는 법)를 갈아 끼울 수 있다. 점광원의 빛 계산 자리는 `material.contextNode = context({ positionView })`로 바꾼다
 - Colyseus 0.18: `defineInput`, `setFixedTimestep`, `allowRewindState` 내장. 스키마는 `schema()`와 `t.*`
 
 ---
+
+## 2026-12-28 M1-5 완료
+- 만든 것: `engine/lamps.ts`(`Lamp` 후보, `LampPool`이 12개를 골라 켬, `crispShadow`), `engine/fog.ts`(후처리 안개 + 등 둘레의 빛무리), `world/air.ts`(시각·날씨별 하늘빛, 해와 달, 안개색), `engine/textures.ts`의 `texelLit`(빛과 그림자를 텍셀마다 한 번만 잼), `pipeline.ts`의 `softClip`(넘치는 밝기 누르기), 장면 도구 `scenes/set.ts`, 장면 `lights-night/dusk/day/fog`
+- **독립 채점 1차 11/14(시선 N/A, 미통과) → 2차 13/16, 0점 없음, 통과.** 2차 채점자는 "턱걸이이고, 5번을 엄하게 보면 12점"이라고 적었다. 1점: 시선, 텍셀 고름, 상자·반복
+- 등을 놓는 법: `new Lamp(색, 세기, 거리)`를 물건에 붙이고 장면을 다 지은 뒤 `set.finish()`. 점광원을 직접 만들지 않는다. 그림자를 드리우는 등은 장면에 하나(`casts`)
+- 고르기는 시간을 쓰지 않는다. 자리를 다투는 둘은 중요도가 같아지는 순간 둘 다 0이 되어 튀지 않고, 같은 자리에서는 늘 같은 그림이다(테스트로 확인). 등이 12개를 넘으면 약한 것(비옷 밑단 등)부터 꺼진다
+- `light` 보기에 안개가 섞이지 않는다. `softClip`은 `fog`가 있는 장면에만 걸린다: 텍셀 배율 검사는 원본 값을 그대로 대조한다(처음엔 모두 걸어서 검사가 실패했다)
+- 인물: 발밑 한 점에서 그림자를 받고, 그림자를 만들 때만 빛 쪽으로 반쯤 돈다. 윤곽 빛은 뒤쪽 빛에만. 다리 사이 좁은 틈은 윤곽에서 뺐다(테스트를 새 규칙으로 바꾸고 시트 스냅샷 갱신)
+- 간판 견본도 새 조명으로 옮겼고 약국·수리점·열림의 빛을 조정했다. `docs/art/approved/`의 간판 그림 두 장을 새로 찍은 것으로 바꿨다. **새 조명에서 다시 채점받지는 않았다.** 재질·견본실 장면은 아직 옛 조명이다
+- 확인: `pnpm check`(테스트 105개), 모든 장면 콘솔 오류 없음(두 백엔드, 낮 재질·낮 견본실·늦은 간판은 WebGPU만), 텍셀 배율 20개 조합 0픽셀, lights·people·signs 밤 장면을 WebGPU에서 두 번 찍어 동일
+- GPU(1080p, WebGPU, 단독): lights-night 중앙값 5.9ms, p95 8.7ms, 그리기 304회. 채점과 겹쳐 잴 때는 8.3~8.9ms였다. 예산은 10ms이고 반사·심도·블룸이 남았다. 그때 잰 비중은 안개 약 1.6ms, 창 그림자 약 1ms. 모자라면 빛무리를 절반 해상도로
+- 확인하지 않음: 실제로 걸을 때 빛이 바뀌는 모습과 바닥·그림자 자글거림을 눈으로 본 적이 없다
+- 넘길 것: M1-7 — 넘치는 밝기 누르기를 LUT와 합치기, 안개가 발광 버퍼도 가리게 / M1-11 — 주인공으로 시선 모으기, 별전파사·물고기 간판이 가려짐, 낮에 간판 빛 줄이기 / 인물 — 망토 인물 다리의 끊긴 윤곽 빛, 발치 그림자의 가로 가시
+- 다음은 M1-6. M1-4(`people-night`)는 새 조명에서 다시 채점할 수 있게 됐다(5회를 다 써서 사용자의 답을 기다림). M1-2도 답을 기다린다
 
 ## 2026-12-28 M1-4 막힘 (아트 게이트 5회 미통과, 기능은 완성)
 - 만든 것: `shared/look.ts`(`Look`, `isLook`), 클라이언트 `looks/`(`wardrobe` 체형·머리·옷 6종·색, `sheet` 굽기, `worker` + IndexedDB, `bank` 시트 배열과 팔레트, `people` 인스턴스 빌보드와 접지 그림자), 장면 `people-night`

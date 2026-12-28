@@ -106,8 +106,12 @@ describe('인물 시트', () => {
     sheets.forEach((sheet, i) => {
       const texels = [...solid(sheet, 0, 0)];
       for (const { x, y, bits } of texels) {
-        const open = [at(0, 0, x - 1, y), at(0, 0, x + 1, y), at(0, 0, x, y - 1), at(0, 0, x, y + 1)];
-        expect((bits & RIM_BIT) !== 0).toBe(open.some((k) => !sheet[k]));
+        const gone = (dx: number, dy: number): boolean => !sheet[at(0, 0, x + dx, y + dy)];
+        const sides = Number(gone(1, 0)) - Number(gone(-1, 0));
+        const edge = gone(1, 0) || gone(-1, 0) || gone(0, 1) || gone(0, -1);
+        // 옆으로 5텍셀 안에 몸이 또 있으면 다리 사이 같은 틈이다
+        const gap = sides !== 0 && [2, 3, 4, 5, 6].some((d) => !gone(sides * d, 0));
+        expect((bits & RIM_BIT) !== 0).toBe(edge && !gap);
         expect(bits & 15).toBeLessThan(9);
       }
       const glows = texels.some(({ bits }) => bits >> GLOW_SHIFT > 0);
@@ -130,7 +134,7 @@ describe('인물 시트', () => {
     for (const sheet of sheets) hash.update(sheet);
     // 이 값이 달라졌으면 BAKE_VERSION을 올리고 새 값을 적는다. 그래야 브라우저의 옛 시트가 버려진다
     expect(`${BAKE_VERSION}:${hash.digest('hex').slice(0, 16)}`).toMatchInlineSnapshot(
-      `"1:4f9cc2d18f4f9801"`,
+      `"1:e9828fa18131ef6c"`,
     );
   });
 });

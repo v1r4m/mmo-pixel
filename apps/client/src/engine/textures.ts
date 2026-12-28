@@ -1,6 +1,7 @@
 import { TEXELS_PER_METER } from '@caravan/shared';
 import {
   clamp,
+  context,
   dFdx,
   dFdy,
   float,
@@ -8,13 +9,16 @@ import {
   fwidth,
   max,
   normalMap,
+  positionView,
+  positionWorld,
+  select,
   sqrt,
   texture,
   uv,
   vec2,
   vec3,
 } from 'three/tsl';
-import type { Node, Texture, UniformNode } from 'three/webgpu';
+import type { Node, NodeMaterial, Texture, UniformNode } from 'three/webgpu';
 import {
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -51,6 +55,26 @@ export function texels(map: Texture, at: Node<'vec2'> = uv()) {
   return texture(map, sharp.div(size)).grad(dFdx(at), dFdy(at));
 }
 
+/**
+ * 빛과 그림자를 텍셀 가운데에서 한 번만 잰다. 텍셀 하나는 한 밝기를 갖고, 그림자는 텍셀 크기로 끊긴다.
+ * @param at 미터 단위 uv
+ */
+export function texelLit(material: NodeMaterial, at: Node<'vec2'> = uv()): void {
+  const p = at.mul(TEXELS_PER_METER);
+  const toCenter = floor(p).add(0.5).sub(p);
+  // 텍셀 가운데까지 몇 화면 픽셀인지 구해 그만큼 자리를 옮긴다. 기울어진 면에서도 맞다
+  const [dx, dy] = [dFdx(p), dFdy(p)];
+  const det = dx.x.mul(dy.y).sub(dx.y.mul(dy.x));
+  const safe = select(det.abs().lessThan(1e-6), float(1e6), det);
+  const step = vec2(
+    toCenter.x.mul(dy.y).sub(toCenter.y.mul(dy.x)),
+    toCenter.y.mul(dx.x).sub(toCenter.x.mul(dx.y)),
+  ).div(safe);
+  const move = (v: Node<'vec3'>): Node<'vec3'> => v.add(dFdx(v).mul(step.x)).add(dFdy(v).mul(step.y));
+  material.receivedShadowPositionNode = move(positionWorld);
+  material.contextNode = context({ positionView: move(positionView) }) as NodeMaterial['contextNode'];
+}
+
 export interface BakedMaps {
   readonly a: Texture;
   readonly n: Texture;
@@ -78,5 +102,6 @@ export function bakedMaterial(
   material.normalNode = normalMap(vec3(surface.rg, z.mul(0.5).add(0.5)));
   material.roughnessNode = surface.b;
   material.emissiveNode = texels(maps.e, at).rgb.mul(options.glow ?? 1);
+  texelLit(material);
   return material;
 }

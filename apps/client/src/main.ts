@@ -28,7 +28,7 @@ async function start(host: HTMLElement): Promise<void> {
   renderer.shadowMap.enabled = true;
   const stage = await factory(params);
   const view = new TexelCamera();
-  const pipeline = createPipeline(renderer, stage.scene, view.camera, params.view);
+  const pipeline = createPipeline(renderer, stage.scene, view.camera, params.view, stage.fog);
   const focus = { ...stage.focus, ...params.focus };
 
   const held = new Set<string>();
@@ -48,6 +48,8 @@ async function start(host: HTMLElement): Promise<void> {
     const t = params.frozenAt ?? (now - began) / 1000;
     clock.value = t;
     stage.update?.(t);
+    stage.air?.update(focus);
+    stage.lamps?.update(focus);
     const lens = view.aim(focus, size.width, size.height);
     pipeline.render();
     return lens;
