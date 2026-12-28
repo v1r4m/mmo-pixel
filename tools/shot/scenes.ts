@@ -1,0 +1,18 @@
+/** 기준 장면. 카메라, 시각, 날씨, 시드, 순간을 고정한다. (docs/design/02-art-bible.md §9) */
+export interface ShotScene {
+  /** 파일 이름이 된다 */
+  id: string;
+  /** 클라이언트의 장면 이름 */
+  scene: string;
+  focus?: { x?: number; y?: number; z?: number };
+  hour: number;
+  weather: 'clear' | 'rain' | 'fog' | 'dust';
+  seed: number;
+  /** 멈출 순간, 초 */
+  t: number;
+}
+
+export const SHOTS: readonly ShotScene[] = [
+  { id: 'studio-night', scene: 'studio', hour: 22, weather: 'clear', seed: 1, t: 2 },
+  { id: 'studio-day', scene: 'studio', hour: 13, weather: 'clear', seed: 1, t: 2 },
+];

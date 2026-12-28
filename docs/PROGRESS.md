@@ -12,9 +12,21 @@
 (실제 타입 정의에서 확인한, 기억과 다른 API를 여기에 모은다)
 
 - three r188: `PostProcessing`은 `RenderPipeline`을 상속한 옛 이름. `reflector`는 `three/tsl`, `bloom`·`dof`는 `three/addons/tsl/display/`
+- three r188 GPU 시간: `trackTimestamp`와 `resolveTimestampsAsync`는 제거됨. `GPUTimer`(`begin()` / `await end()`)를 쓴다
+- three r188 `renderer.info.render`: 그리기 횟수는 `drawCalls`(`calls`는 누적). 매 화면 갱신 때 0이 되므로 그린 직후에 읽는다
 - Colyseus 0.18: `defineInput`, `setFixedTimestep`, `allowRewindState` 내장. 스키마는 `schema()`와 `t.*`
 
 ---
+
+## 2026-12-28 M0-5 완료
+- `pnpm shot <id|all> [--view final,albedo,normal,light] [--size 1920x1080] [--webgl2] [--measure 120] [--twice]`. 결과는 `shots/`. 기준 장면 목록은 `tools/shot/scenes.ts`
+- 확인: 견본 장면 2개 × 보기 4종 × 두 백엔드를 각각 2회 캡처해 다른 픽셀 0. 콘솔 오류·경고가 있으면 실패함(three 중복 로드 경고로 실제 확인)
+- 장면은 `scenes/index.ts`에 등록한다. 그림은 `Params`(장면, 시드, 시각, 날씨, 멈춘 순간)만으로 정해져야 한다
+- 움직임은 `engine/clock.ts`의 `clock`이나 `Stage.update(t)`만 쓴다. TSL `time`은 Biome이 막는다. 난수는 `shared`의 `createRng`
+- `light` 보기 = (출력 − 발광) ÷ 알베도. 안개가 들어오면(M1-5) 안개색이 섞이므로 그때 분리할 것
+- 날씨 값은 전달만 되고 아직 화면에 영향이 없다(M1-8)
+- 참고 측정(견본 장면, 1080p, 이 컴퓨터): GPU 중앙값 WebGPU 1.5ms, WebGL2 2.0ms. 측정은 다른 작업과 동시에 돌리지 말 것
+- 승인본과의 회귀 비교는 아직 없다. 첫 승인본이 생기는 M1-11에서 추가
 
 ## 2026-12-28 M0-4 완료
 - `apps/client/src/engine/`: `renderer`(WebGPU, WebGL2 폴백, `?webgl2`로 강제), `lens`(순수 계산), `camera`, `textures`. `pnpm dev`에서 WASD로 이동

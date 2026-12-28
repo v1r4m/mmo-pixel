@@ -34,7 +34,7 @@ await withPage(async (page) => {
   for (const backend of BACKENDS) {
     for (const view of VIEWS) {
       for (const [n, focus] of FOCI.entries()) {
-        await page.open(`/?${focus}${backend === 'webgl2' ? '&webgl2' : ''}`, view);
+        await page.open(`/?scene=texel&${focus}${backend === 'webgl2' ? '&webgl2' : ''}`, view);
         const state = await page.evaluate<State>('window.__caravan');
         const png = await page.screenshot();
         const shot = decodePng(png);

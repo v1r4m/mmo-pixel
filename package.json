@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "pnpm bake && pnpm --filter @caravan/client dev",
     "bake": "node tools/bake/main.ts",
+    "shot": "node tools/shot/main.ts",
     "check:texel": "pnpm bake && node tools/shot/texel-check.ts",
     "typecheck": "pnpm -r --parallel typecheck",
     "lint": "biome check --error-on-warnings .",

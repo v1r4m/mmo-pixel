@@ -1,29 +1,35 @@
 import { TexelCamera } from './engine/camera.ts';
+import { clock } from './engine/clock.ts';
 import type { Lens } from './engine/lens.ts';
+import type { Measurement } from './engine/measure.ts';
+import { measure } from './engine/measure.ts';
+import { parseParams } from './engine/params.ts';
+import { createPipeline } from './engine/pipeline.ts';
 import type { Backend } from './engine/renderer.ts';
 import { createSurface } from './engine/renderer.ts';
-import { createTexelTest } from './scenes/texelTest.ts';
+import { STAGES } from './scenes/index.ts';
 
 declare global {
   interface Window {
     /** 캡처 도구가 읽는 상태 */
-    __caravan?: { backend: Backend; lens: Lens; frames: number } | { error: string };
+    __caravan?:
+      | { backend: Backend; lens: Lens; frames: number; measure(frames: number): Promise<Measurement> }
+      | { error: string };
   }
 }
 
 const SPEED = 3;
 
 async function start(host: HTMLElement): Promise<void> {
-  // ?webgl2 로 폴백 강제, ?x=&y=&z= 로 시작 초점 지정
-  const query = new URLSearchParams(location.search);
-  const { renderer, backend, size } = await createSurface(host, query.has('webgl2'));
-  const scene = await createTexelTest();
+  const params = parseParams(location.search);
+  const factory = STAGES[params.scene];
+  if (!factory) throw new Error(`장면 없음: ${params.scene}. 가능한 값: ${Object.keys(STAGES).join(', ')}`);
+  const { renderer, backend, size } = await createSurface(host, params.forceWebGL);
+  renderer.shadowMap.enabled = true;
+  const stage = await factory(params);
   const view = new TexelCamera();
-  const focus = {
-    x: Number(query.get('x') ?? 1),
-    y: Number(query.get('y') ?? 1.25),
-    z: Number(query.get('z') ?? 0),
-  };
+  const pipeline = createPipeline(renderer, stage.scene, view.camera, params.view);
+  const focus = { ...stage.focus, ...params.focus };
 
   const held = new Set<string>();
   addEventListener('keydown', (e) => held.add(e.code));
@@ -31,18 +37,36 @@ async function start(host: HTMLElement): Promise<void> {
   addEventListener('blur', () => held.clear());
   const axis = (minus: string, plus: string): number => Number(held.has(plus)) - Number(held.has(minus));
 
-  let last = performance.now();
-  let frames = 0;
-  renderer.setAnimationLoop(() => {
+  const began = performance.now();
+  let last = began;
+  const renderFrame = (): Lens => {
     const now = performance.now();
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     focus.x += axis('KeyA', 'KeyD') * SPEED * dt;
     focus.z += axis('KeyW', 'KeyS') * SPEED * dt;
+    const t = params.frozenAt ?? (now - began) / 1000;
+    clock.value = t;
+    stage.update?.(t);
     const lens = view.aim(focus, size.width, size.height);
-    renderer.render(scene, view.camera);
-    window.__caravan = { backend, lens, frames: ++frames };
-  });
+    pipeline.render();
+    return lens;
+  };
+
+  let frames = 0;
+  const loop = (): void => {
+    const lens = renderFrame();
+    window.__caravan = { backend, lens, frames: ++frames, measure: measureAlone };
+  };
+  const measureAlone = async (count: number): Promise<Measurement> => {
+    await renderer.setAnimationLoop(null);
+    try {
+      return await measure(renderer, renderFrame, count);
+    } finally {
+      await renderer.setAnimationLoop(loop);
+    }
+  };
+  await renderer.setAnimationLoop(loop);
 }
 
 const app = document.querySelector<HTMLElement>('#app');

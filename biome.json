@@ -3,5 +3,22 @@
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": { "includes": ["**", "!vendor", "!docs", "!pnpm-lock.yaml"] },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 110 },
-  "javascript": { "formatter": { "quoteStyle": "single" } }
+  "javascript": { "formatter": { "quoteStyle": "single" } },
+  "linter": {
+    "rules": {
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "three/tsl": {
+                "importNames": ["time", "deltaTime", "frameId"],
+                "message": "캡처할 때 멈출 수 없다. engine/clock.ts의 clock을 쓴다."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 }

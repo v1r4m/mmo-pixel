@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -34,14 +35,17 @@ interface Reply {
 /** 클라이언트 개발 서버와 헤드리스 Chrome을 띄워 일을 시키고 둘 다 닫는다. */
 export async function withPage<T>(run: (page: Page) => Promise<T>): Promise<T> {
   if (!CHROME) throw new Error('Chrome을 찾지 못했다. CHROME 환경 변수에 경로를 지정한다');
+  const temp = mkdtempSync(join(tmpdir(), 'caravan-shot-'));
+  const profile = join(temp, 'chrome');
   const server = await createServer({
+    // 여러 캡처를 동시에 돌려도 서로의 캐시를 건드리지 않는다
+    cacheDir: join(temp, 'vite'),
     root: join(import.meta.dirname, '../../apps/client'),
     server: { port: 0, host: '127.0.0.1', hmr: false },
     logLevel: 'error',
   });
   await server.listen();
   const base = server.resolvedUrls?.local[0] ?? '';
-  const profile = mkdtempSync(join(tmpdir(), 'caravan-chrome-'));
   const chrome = spawn(
     CHROME,
     [
@@ -63,7 +67,8 @@ export async function withPage<T>(run: (page: Page) => Promise<T>): Promise<T> {
     chrome.kill();
     await exited;
     await server.close();
-    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    // Chrome의 자식 프로세스가 잠깐 더 쓸 수 있다. 임시 폴더라 끝내 못 지워도 결과와는 무관하다
+    await rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
   }
 }
 

@@ -1,11 +1,12 @@
 import { TEXELS_PER_METER } from '@caravan/shared';
 import { Color, Mesh, MeshBasicNodeMaterial, PlaneGeometry, Scene } from 'three/webgpu';
 import { loadBaked } from '../engine/textures.ts';
+import type { Stage } from './stage.ts';
 
 const GRID_TEXELS = 64;
 
 /** 텍셀 배율 점검 장면. z = 0에 세운 2 × 2m 격자판의 왼쪽 아래가 원점이다. */
-export async function createTexelTest(): Promise<Scene> {
+export async function createTexelTest(): Promise<Stage> {
   const scene = new Scene();
   scene.background = new Color(0x141a33);
   const size = GRID_TEXELS / TEXELS_PER_METER;
@@ -25,5 +26,5 @@ export async function createTexelTest(): Promise<Scene> {
   ground.rotation.x = -Math.PI / 2;
 
   scene.add(ground, panel);
-  return scene;
+  return { scene, focus: { x: 1, y: 1.25, z: 0 } };
 }
