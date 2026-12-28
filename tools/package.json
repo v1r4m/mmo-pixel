@@ -1,0 +1,17 @@
+{
+  "name": "@caravan/tools",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@caravan/content": "workspace:*",
+    "@caravan/shared": "workspace:*",
+    "@colyseus/sdk": "~0.18.11"
+  },
+  "devDependencies": {
+    "vite": "8.4.6"
+  }
+}

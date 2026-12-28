@@ -1,0 +1,217 @@
+/** 캠핑카의 실내와 가구의 치수. 단위는 텍셀. 굽기, 화면, 뒤의 배치와 충돌이 함께 쓴다 */
+
+/** 배치하는 방. 한 칸은 8텍셀(0.25m)이고 28 × 12칸이다. x는 `CAMPER`의 옆면 자리, back은 옆면에서 뒷벽까지 */
+export const ROOM = { x: 10, floor: 17, back: 98, cell: 8, columns: 28, rows: 12 } as const;
+
+/** 뒷벽의 창. 뚫려 있어 바깥 풍경이 그대로 보인다 */
+export const BACK_WINDOWS = {
+  bed: { x: 26, y: 58, w: 46, h: 24 },
+  kitchen: { x: 110, y: 60, w: 42, h: 18 },
+  sofa: { x: 184, y: 54, w: 36, h: 24 },
+  cab: { x: 230, y: 50, w: 15, h: 16 },
+} as const;
+
+/** 상자 하나. at은 차지한 자리의 왼쪽, 바닥, 뒤에서 잰다. d가 0이면 세워 둔 그림 한 장이다 */
+export interface Part {
+  readonly at: readonly [x: number, y: number, z: number];
+  readonly size: readonly [w: number, h: number, d: number];
+}
+
+export interface Furniture {
+  /** 놓는 곳: 바닥, 뒷벽, 다른 가구의 위 */
+  readonly on: 'floor' | 'wall' | 'top';
+  /** 바닥에서 차지하는 칸. 벽에 거는 것은 폭과 높이다 */
+  readonly cells: readonly [w: number, d: number];
+  /** 위에 물건을 올릴 수 있으면 그 높이 */
+  readonly top?: number;
+  readonly parts: Readonly<Record<string, Part>>;
+}
+
+export const FURNITURE = {
+  bed: {
+    on: 'floor',
+    cells: [9, 5],
+    parts: {
+      head: { at: [0, 0, 0], size: [4, 30, 40] },
+      frame: { at: [4, 0, 0], size: [68, 11, 39] },
+      quilt: { at: [4, 11, 0], size: [67, 8, 40] },
+      cat: { at: [46, 18, 22], size: [20, 12, 0] },
+    },
+  },
+  shelf: {
+    on: 'floor',
+    cells: [3, 2],
+    top: 58,
+    parts: {
+      case: { at: [0, 0, 0], size: [24, 58, 14] },
+    },
+  },
+  stove: {
+    on: 'floor',
+    cells: [7, 3],
+    parts: {
+      base: { at: [0, 0, 0], size: [56, 26, 22] },
+      worktop: { at: [0, 26, 0], size: [56, 3, 24] },
+      kettle: { at: [5, 29, 13], size: [16, 14, 0] },
+      jars: { at: [36, 29, 6], size: [18, 14, 0] },
+    },
+  },
+  fridge: {
+    on: 'floor',
+    cells: [3, 3],
+    top: 50,
+    parts: {
+      body: { at: [1, 0, 0], size: [22, 50, 22] },
+    },
+  },
+  lamp: {
+    on: 'floor',
+    cells: [1, 1],
+    parts: {
+      pole: { at: [3, 0, 3], size: [2, 38, 2] },
+      shade: { at: [-1, 36, 0], size: [10, 10, 8] },
+    },
+  },
+  sofa: {
+    on: 'floor',
+    cells: [5, 3],
+    parts: {
+      rest: { at: [0, 0, 0], size: [40, 29, 8] },
+      seat: { at: [4, 0, 8], size: [32, 13, 15] },
+      left: { at: [0, 0, 8], size: [5, 19, 16] },
+      right: { at: [35, 0, 8], size: [5, 19, 16] },
+      cushion: { at: [22, 13, 11], size: [13, 12, 0] },
+    },
+  },
+  table: {
+    on: 'floor',
+    cells: [4, 2],
+    top: 15,
+    parts: {
+      behind: { at: [2, 0, 2], size: [28, 13, 0] },
+      legs: { at: [2, 0, 14], size: [28, 13, 0] },
+      board: { at: [0, 13, 0], size: [32, 2, 16] },
+    },
+  },
+  chest: {
+    on: 'floor',
+    cells: [3, 2],
+    top: 13,
+    parts: {
+      box: { at: [0, 0, 1], size: [24, 13, 14] },
+    },
+  },
+  globe: {
+    on: 'top',
+    cells: [2, 1],
+    parts: {
+      ball: { at: [0, 0, 0], size: [16, 14, 0] },
+    },
+  },
+  radio: {
+    on: 'top',
+    cells: [2, 1],
+    parts: {
+      box: { at: [0, 0, 4], size: [16, 14, 0] },
+    },
+  },
+  tea: {
+    on: 'top',
+    cells: [3, 1],
+    parts: {
+      set: { at: [0, 0, 0], size: [20, 11, 0] },
+    },
+  },
+  cards: {
+    on: 'wall',
+    cells: [4, 2],
+    parts: {
+      three: { at: [4, 1, 1], size: [27, 11, 0] },
+    },
+  },
+} as const satisfies Record<string, Furniture>;
+export type FurnitureKind = keyof typeof FURNITURE;
+/** 좁은 형 대신 `Furniture`로 읽는다 */
+export const furnitureOf = (kind: FurnitureKind): Furniture => FURNITURE[kind];
+
+/** 차에 붙어 있어 옮길 수 없는 것 */
+export const FIXTURES = {
+  cab: {
+    on: 'floor',
+    cells: [6, 12],
+    parts: {
+      dash: { at: [22, 0, 0], size: [14, 27, 92] },
+      pedestal: { at: [2, 0, 56], size: [14, 11, 20] },
+      chair: { at: [0, 11, 55], size: [5, 32, 22] },
+      cushion: { at: [5, 11, 55], size: [13, 5, 22] },
+      wheel: { at: [14, 18, 66], size: [12, 16, 0] },
+    },
+  },
+  loft: {
+    on: 'floor',
+    cells: [3, 12],
+    parts: {
+      board: { at: [0, 0, 0], size: [27, 3, 54] },
+      bag: { at: [1, 3, 3], size: [21, 6, 48] },
+    },
+  },
+} as const satisfies Record<string, Furniture>;
+
+const ALL: Readonly<Record<string, Furniture>> = { ...FURNITURE, ...FIXTURES };
+
+export interface Seat {
+  readonly kind: FurnitureKind;
+  /** 왼쪽 뒤 칸. 벽에 거는 것의 row는 바닥에서 위로 센다 */
+  readonly column: number;
+  readonly row: number;
+  /** 위에서 보아 시계 방향으로 돌린 횟수. 없으면 0이고 앞을 본다 */
+  readonly turn?: Turn;
+}
+export type Turn = 0 | 1 | 2 | 3;
+
+/** 처음 받는 차의 배치 */
+export const FIRST_HOME: readonly Seat[] = [
+  { kind: 'bed', column: 0, row: 0 },
+  { kind: 'shelf', column: 9, row: 0 },
+  { kind: 'stove', column: 12, row: 0 },
+  { kind: 'fridge', column: 19, row: 0 },
+  { kind: 'lamp', column: 27, row: 1 },
+  { kind: 'sofa', column: 22, row: 0 },
+  { kind: 'table', column: 22, row: 5 },
+  { kind: 'chest', column: 9, row: 4 },
+  { kind: 'globe', column: 9, row: 1 },
+  { kind: 'radio', column: 20, row: 1 },
+  { kind: 'tea', column: 23, row: 6 },
+  { kind: 'cards', column: 18, row: 8 },
+];
+
+export interface Placed extends Part {
+  /** `bed.quilt`처럼 가구와 부분의 이름 */
+  readonly id: string;
+  /** 모음 그림에서 왼쪽 아래 */
+  readonly sheet: readonly [x: number, y: number];
+}
+
+export const FURNITURE_SHEET_WIDTH = 256;
+
+/** 부분마다 앞면, 그 위에 윗면, 오른쪽에 옆면을 붙여 한 장에 줄지어 놓는다 */
+function pack(): { parts: readonly Placed[]; height: number } {
+  const parts: Placed[] = [];
+  const all = Object.entries(ALL).flatMap(([kind, { parts: own }]) =>
+    Object.entries(own).map(([name, part]) => ({ ...part, id: `${kind}.${name}` })),
+  );
+  // 키가 비슷한 것끼리 놓아 빈 자리를 줄인다
+  all.sort((a, b) => b.size[1] + b.size[2] - (a.size[1] + a.size[2]));
+  let [x, y, row] = [0, 0, 0];
+  for (const part of all) {
+    const [w, h, d] = part.size;
+    if (x + w + d > FURNITURE_SHEET_WIDTH) [x, y, row] = [0, y + row, 0];
+    parts.push({ ...part, sheet: [x, y] });
+    x += w + d;
+    row = Math.max(row, h + d);
+  }
+  return { parts, height: y + row };
+}
+const packed = pack();
+export const FURNITURE_PARTS = packed.parts;
+export const FURNITURE_SHEET_HEIGHT = Math.ceil(packed.height / 16) * 16;

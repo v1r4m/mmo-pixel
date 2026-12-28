@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**", "!vendor", "!docs", "!pnpm-lock.yaml", "!apps/server/src/db/migrations"] },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 110 },
+  "javascript": { "formatter": { "quoteStyle": "single" } },
+  "linter": {
+    "rules": {
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "three/tsl": {
+                "importNames": ["time", "deltaTime", "frameId"],
+                "message": "캡처할 때 멈출 수 없다. engine/clock.ts의 clock을 쓴다."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,271 @@
+import { TexelCamera } from './engine/camera.ts';
+import { clock } from './engine/clock.ts';
+import { heroAt } from './engine/dither.ts';
+import type { View } from './engine/framing.ts';
+import { blend, framed, viewAt } from './engine/framing.ts';
+import type { Lens } from './engine/lens.ts';
+import { onTexels, PITCH_DEG } from './engine/lens.ts';
+import type { Measurement, Pace } from './engine/measure.ts';
+import { measure } from './engine/measure.ts';
+import type { Params } from './engine/params.ts';
+import { parseParams } from './engine/params.ts';
+import { createPicture } from './engine/pipeline.ts';
+import type { Tier } from './engine/quality.ts';
+import { QUALITY, TierPicker } from './engine/quality.ts';
+import type { Backend } from './engine/renderer.ts';
+import { createSurface } from './engine/renderer.ts';
+import type { Hero } from './entities/hero.ts';
+import { follow, walk } from './entities/hero.ts';
+import { watchKeys } from './input/keys.ts';
+import type { Session, Standing } from './net/session.ts';
+import type { Neighbor, ZoneLink } from './net/zone.ts';
+import { STAGES } from './scenes/index.ts';
+import type { Tour } from './scenes/stage.ts';
+import { BagPanel } from './ui/bag.tsx';
+import { BagModel } from './ui/bagModel.ts';
+import { ChatBox } from './ui/chatBox.ts';
+import { DoorPanel } from './ui/door.tsx';
+import { DoorPlates } from './ui/doorPlates.ts';
+import { EmoteBar } from './ui/emotes.ts';
+import { Overheads } from './ui/overheads.ts';
+import { PersonMenu } from './ui/personMenu.ts';
+import { Speech } from './ui/speech.ts';
+
+declare global {
+  interface Window {
+    /** 캡처 도구가 읽는 상태 */
+    __caravan?:
+      | {
+          backend: Backend;
+          lens: Lens;
+          frames: number;
+          tier: Tier;
+          hero: Hero | undefined;
+          /** 서버와 이어졌는지, 화면에 보일 남들 */
+          online: boolean;
+          others(): (readonly [id: string, x: number, z: number])[];
+          measure(frames: number, pace?: Pace): Promise<Measurement>;
+        }
+      | { error: string };
+  }
+}
+
+/** 걷지 않는 견본 장면을 둘러보는 속도, m/s */
+const PAN = 3;
+const ease = (v: number): number => v * v * (3 - 2 * v);
+
+/** 서버를 기다리는 시간, ms. 넘으면 혼자 걷는다 */
+const PATIENCE = 4000;
+const SERVER: string =
+  import.meta.env.VITE_SERVER ?? (import.meta.env.DEV ? `http://${location.hostname}:2567` : location.origin);
+
+/** 함께 걷는 지역이면 서버에 잇는다. 자리를 정해 둔 견본과 캡처는 혼자다 */
+async function link(
+  { zone }: Tour,
+  params: Params,
+  greet: (link: ZoneLink) => void,
+): Promise<Session | undefined> {
+  if (!zone || params.alone || params.frozenAt !== null || params.hero || params.inside > 0) return undefined;
+  try {
+    const [{ joinZone, within }, { Session }] = await Promise.all([
+      import('./net/join.ts'),
+      import('./net/session.ts'),
+    ]);
+    const join = () => joinZone(SERVER, zone, localStorage);
+    return new Session(await within(PATIENCE, join()), join, greet);
+  } catch (error) {
+    console.info('서버에 잇지 못해 혼자 걷는다:', error instanceof Error ? error.message : error);
+    return undefined;
+  }
+}
+
+/** 이어지지 않은 동안 알리는 글 */
+const NEWS: Readonly<Record<Standing, string>> = {
+  on: '',
+  lost: '다시 잇는 중이에요…',
+  taken: '다른 창에서 들어와 이 창은 쉬고 있어요. 새로 고치면 여기로 옮겨요',
+  alone: '서버와 끊겨 혼자 걷고 있어요. 새로 고치면 다시 이어요',
+};
+
+async function start(host: HTMLElement): Promise<void> {
+  const params = parseParams(location.search);
+  const factory = STAGES[params.scene];
+  if (!factory) throw new Error(`장면 없음: ${params.scene}. 가능한 값: ${Object.keys(STAGES).join(', ')}`);
+  const { renderer, backend, size } = await createSurface(host, params.forceWebGL);
+  renderer.shadowMap.enabled = true;
+  const stage = await factory(params);
+  const view = new TexelCamera();
+  const around = stage.fog && stage.air && { fog: stage.fog, air: stage.air };
+  const paint = (tier: Tier) => {
+    stage.mirror?.resolution(QUALITY[tier].mirror, view.camera);
+    return createPicture(renderer, stage.scene, view.camera, params.view, QUALITY[tier], around);
+  };
+  const picker = params.quality === 'auto' ? new TierPicker() : undefined;
+  let tier: Tier = params.quality === 'auto' ? 'high' : params.quality;
+  let picture = paint(tier);
+  const steer = watchKeys();
+  const { walk: tour } = stage;
+  let hero = tour?.start;
+  const speech = new Speech();
+  const session =
+    tour &&
+    (await link(tour, params, (link) => {
+      link.onSaid(({ from, text }) => speech.hear(from, text, performance.now()));
+      link.onEmoted(({ from, kind }) => speech.hear(from, kind, performance.now()));
+    }));
+  const look = await session?.link.look;
+  // 옷을 굽지 못해도 걷는 데는 지장이 없다. 까닭은 옷장이 적는다
+  if (look) await tour?.dress?.(look).catch(() => {});
+  const plates = session && new DoorPlates(host);
+  const heads = session && new Overheads(host, speech);
+  const chat = session && new ChatBox(host, (text) => session.link.say(text));
+  const emotes =
+    session &&
+    new EmoteBar(host, (kind) => {
+      session.link.emote(kind).then(
+        (reply) => {
+          if (!reply.ok && reply.reason === 'fast') chat?.tell('조금 천천히 해 주세요');
+        },
+        () => {},
+      );
+    });
+  const menu = session && new PersonMenu(host, renderer.domElement, () => session.link);
+  const bag = session && new BagModel(() => session.link);
+  const door = session && new DoorPanel(host, (to) => session.link.allow(to));
+  let barred: string | undefined;
+  const panel = bag && new BagPanel(host, bag);
+  let others: (readonly [id: string, who: Neighbor])[] = [];
+  const pan = { ...stage.focus, ...params.focus };
+  /** 지금 볼 곳과 다가간 정도 */
+  const watch = (now: number, dt: number, t: number): View & { near: number } => {
+    const keys = steer();
+    if (!tour || !hero) {
+      pan.x += keys.x * PAN * dt;
+      pan.z += keys.z * PAN * dt;
+      return { focus: pan, pitch: stage.pitch ?? PITCH_DEG, near: 0 };
+    }
+    const standing = session?.standing ?? 'alone';
+    if (session?.link.alive) {
+      const next = session.link.frame(now, keys);
+      if (next) hero = follow(hero, next, dt);
+    } else if (standing === 'alone') {
+      if (params.frozenAt === null) hero = walk(hero, keys, dt, tour.place);
+    } else hero = follow(hero, { ...hero, gait: 'idle' }, dt); // 여기서 걸어도 서버의 자리로 되돌아간다
+    if (session?.link.alive) tour.park?.(session.link.campers);
+    if (session) {
+      // 다시 잇는 동안에는 남들이 본 자리에 서 있는다. 포기하면 떠난 것으로 본다: 허깨비를 남기지 않는다
+      if (session.link.alive) others = [...session.link.others()];
+      else if (standing === 'lost') others = others.map(([id, who]) => [id, { ...who, gait: 'idle' }]);
+      else others = [];
+      tour.meet?.(others, dt, t);
+      chat?.keep(NEWS[standing]);
+    }
+    heroAt.value.set(hero.x, hero.y + 0.95, hero.z);
+    tour.show(hero.clip === 'idle' ? { ...hero, phase: t / 3.6 } : hero);
+    const near = ease(hero.within);
+    const outside = viewAt(tour.usual, tour.zones, hero);
+    const view = tour.indoors ? blend(outside, framed(tour.indoors(hero), hero), near) : outside;
+    return { focus: { ...view.focus, ...params.focus }, pitch: view.pitch, near };
+  };
+
+  const began = performance.now();
+  let last = began;
+  let drawn = 0;
+  const renderFrame = (): Lens => {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    const t = params.frozenAt ?? (now - began) / 1000;
+    clock.value = t;
+    const { focus, pitch, near } = watch(now, dt, t);
+    stage.update?.(t);
+    // 첫 두 프레임은 둘 다 그려야 빈 그림자 지도가 보이지 않는다
+    const all = drawn < 2 || !QUALITY[tier].shareShadows;
+    stage.air?.update(focus, all || drawn % 2 === 0);
+    stage.lamps?.update(focus, all || drawn % 2 === 1);
+    drawn++;
+    const lens = view.aim(
+      QUALITY[tier].tiny ? onTexels(focus) : focus,
+      size.width,
+      size.height,
+      // 작은 그림을 늘리는 단계에서는 배율이 정수여야 한다
+      QUALITY[tier].tiny ? Math.round(near) : near,
+      pitch,
+    );
+    picture.render(lens, size.width, size.height);
+    if (hero && session) {
+      const me = { ...hero, id: session.link.room.sessionId, name: '', look };
+      const doors = session.link.alive ? [...session.link.doors()] : [];
+      plates?.update(me, doors, lens, size);
+      door?.update(
+        me,
+        doors.find(({ mine }) => mine),
+        lens,
+        size.height,
+      );
+      const before = barred?.split(' ');
+      barred = session.link.barred;
+      if (barred && before && barred.split(' ').some((key) => !before.includes(key)))
+        chat?.tell('차 주인이 내보냈어요');
+      const them = others.map(([id, who]) => ({ ...who, id }));
+      heads?.update(me, them, lens, size.height, now);
+      chat?.fit(size.height);
+      emotes?.fit(size.height);
+      if (bag) bag.home.value = hero.within > 0.5 && hero.home === session.link.own;
+      panel?.fit(size.height);
+      menu?.update(me, them, lens, size.height);
+    }
+    return lens;
+  };
+
+  let frames = 0;
+  const loop = (): void => {
+    const before = last;
+    const lens = renderFrame();
+    if (picker?.push(last - before)) {
+      tier = picker.tier;
+      picture.dispose();
+      picture = paint(tier);
+      console.info(`품질을 ${tier}로 낮춘다`);
+    }
+    window.__caravan = {
+      backend,
+      lens,
+      frames: ++frames,
+      tier,
+      hero,
+      online: session?.link.alive ?? false,
+      others: () => others.map(([id, { x, z }]) => [id, x, z] as const),
+      measure: measureAlone,
+    };
+  };
+  const measureAlone = async (count: number, pace?: Pace): Promise<Measurement> => {
+    await renderer.setAnimationLoop(null);
+    try {
+      return await measure(renderer, renderFrame, count, pace);
+    } finally {
+      await renderer.setAnimationLoop(loop);
+    }
+  };
+  if (tour?.indoors && hero) {
+    // 실내 재질은 처음 그릴 때 만들어져 문 앞에서 한 번 멈칫한다. 시작할 때 미리 그려 둔다
+    const start = hero;
+    // 프레임 번호를 넘기지 않으면 three는 두 번째부터 장면을 그리지 않는다
+    for (const within of [0.5, 1]) {
+      hero = { ...start, within };
+      renderer.updateFrame();
+      renderFrame();
+    }
+    hero = start;
+    drawn = 0;
+  }
+  await renderer.setAnimationLoop(loop);
+}
+
+const app = document.querySelector<HTMLElement>('#app');
+if (!app) throw new Error('#app이 없다');
+start(app).catch((cause: unknown) => {
+  console.error(cause);
+  window.__caravan = { error: String(cause) };
+  app.textContent = '화면을 시작하지 못했습니다. WebGPU나 WebGL2를 지원하는 최신 브라우저가 필요합니다.';
+});

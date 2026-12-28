@@ -1,0 +1,110 @@
+import { FIRST_HOME } from './furniture.ts';
+import { floorplan, homeBlocks } from './home.ts';
+import { layoutFrom } from './layout.ts';
+import type { Block, Ground } from './sim/ground.ts';
+import type { Home, Place } from './sim/move.ts';
+
+/** 차에 들어올 수 있는 사람. 일행이 생기기 전까지(ROADMAP M3-7) party는 solo와 같다 */
+export const ACCESS = ['solo', 'party', 'anyone'] as const;
+export type Access = (typeof ACCESS)[number];
+
+/** 차에 관한 부탁의 답. bad: 들어줄 수 없는 부탁, fast: 너무 빠르다 */
+export type CamperReply = { readonly ok: true } | { readonly ok: false; readonly reason: 'bad' | 'fast' };
+
+/** 차를 세우는 곳 */
+export interface Campsite {
+  readonly street: Ground;
+  /** 캠프 자리마다 차의 원점이 놓이는 x */
+  readonly camps: readonly number[];
+  /** 외곽 주차장의 문이 달린 차의 x. 자리가 없는 사람은 모두 이 문으로 저마다 자기 차에 들어간다 */
+  readonly lot: number;
+}
+
+/** 자리를 얻지 못해 주차장에 있는 차의 spot */
+export const LOT = -1;
+
+/** 세워 둔 차 한 대 */
+export interface Parked {
+  readonly spot: number;
+  /** `ACCESS`의 번호 */
+  readonly access: number;
+  /** `layoutCode`로 적은 가구. 없으면 처음 받는 배치다 */
+  readonly layout?: string;
+}
+
+/** 문 앞에 선 사람. 값은 모두 차의 열쇠이고, 비면 없는 것이다 */
+export interface Visitor {
+  /** 지금 있는 차 */
+  readonly home: string;
+  /** 내 차 */
+  readonly own: string;
+  /** 나를 내보낸 차들. 빈칸으로 잇는다 */
+  readonly barred: string;
+}
+
+const NOWHERE: Visitor = { home: '', own: '', barred: '' };
+
+/** 지금 서 있는 차들과 그 사이의 길. 서버의 판정과 클라이언트의 예측이 함께 쓴다 */
+export class Camp {
+  readonly #site: Campsite;
+  #parked: ReadonlyMap<string, Parked> = new Map();
+  /** 자리나 가구가 바뀌었는지 견주는 글 */
+  #drawn = '';
+  #street: Ground;
+  readonly #homes = new Map<string, Home>();
+
+  constructor(site: Campsite) {
+    this.#site = site;
+    this.#street = site.street;
+  }
+
+  get street(): Ground {
+    return this.#street;
+  }
+
+  /** 차가 서 있는 x */
+  xOf(spot: number): number {
+    return this.#site.camps[spot] ?? this.#site.lot;
+  }
+
+  home(key: string): Home | undefined {
+    return this.#homes.get(key);
+  }
+
+  /** 차들이 바뀌었을 때, 또는 틱마다 부른다. 자리와 가구가 그대로면 아무 일도 하지 않는다 */
+  update(parked: Iterable<readonly [key: string, camper: Parked]>): void {
+    this.#parked = new Map(parked);
+    const drawn = Array.from(this.#parked, ([key, { spot, layout }]) => `${key}:${spot}:${layout}`).join('|');
+    if (drawn === this.#drawn) return;
+    this.#drawn = drawn;
+    this.#homes.clear();
+    const blocks: Block[] = [...this.#site.street.blocks];
+    for (const [key, { spot, layout }] of this.#parked) {
+      const x = this.xOf(spot);
+      this.#homes.set(key, {
+        id: key,
+        ...floorplan(layout === undefined ? FIRST_HOME : layoutFrom(layout), x),
+      });
+      if (spot !== LOT) blocks.push(...homeBlocks(x));
+    }
+    this.#street = { ...this.#site.street, blocks };
+  }
+
+  /** 이 사람이 걸을 수 있는 곳. 들어갈 수 없는 차는 벽일 뿐이다. 들어가 있는 차에서는 언제든 나올 수 있다 */
+  placeFor(who: Visitor = NOWHERE): Place {
+    const homes: Home[] = [];
+    for (const [key, home] of this.#homes) if (key === who.home || this.opens(key, who)) homes.push(home);
+    return { street: this.#street, homes };
+  }
+
+  opens(key: string, { own, barred }: Visitor): boolean {
+    if (key === own) return true;
+    const camper = this.#parked.get(key);
+    return (
+      camper !== undefined &&
+      camper.spot !== LOT &&
+      ACCESS[camper.access] === 'anyone' &&
+      !barred.split(' ').includes(key)
+    );
+  }
+}

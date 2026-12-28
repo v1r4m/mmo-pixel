@@ -1,0 +1,33 @@
+{
+  "name": "caravan",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.19.0",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "pnpm bake && pnpm --filter @caravan/client dev",
+    "dev:server": "pnpm db:up && pnpm --filter @caravan/server start",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:migrate": "pnpm --filter @caravan/server migrate",
+    "db:generate": "pnpm --filter @caravan/server exec drizzle-kit generate",
+    "bake": "node tools/bake/main.ts",
+    "shot": "node tools/shot/main.ts",
+    "bots": "node tools/bots/main.ts",
+    "check:texel": "pnpm bake && node tools/shot/texel-check.ts",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "lint": "biome check --error-on-warnings .",
+    "fix": "biome check --write .",
+    "test": "vitest run",
+    "check": "pnpm typecheck && pnpm lint && pnpm test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

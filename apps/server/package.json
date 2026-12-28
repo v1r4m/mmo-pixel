@@ -1,0 +1,26 @@
+{
+  "name": "@caravan/server",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=../../.env src/index.ts",
+    "migrate": "node --env-file-if-exists=../../.env src/db/migrate.ts",
+    "zone-server": "node test/zone-server.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@caravan/content": "workspace:*",
+    "@caravan/shared": "workspace:*",
+    "@colyseus/core": "~0.18.31",
+    "@colyseus/schema": "^5.0.53",
+    "@colyseus/ws-transport": "~0.18.5",
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11"
+  }
+}

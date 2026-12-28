@@ -1,0 +1,41 @@
+<!doctype html><style>body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.webgpu.js","three/webgpu":"./node_modules/three/build/three.webgpu.js","three/tsl":"./node_modules/three/build/three.tsl.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as T from 'three/webgpu';import {texture,pass,mrt,output,emissive,float,uniform,color,mix,smoothstep,positionWorld,mx_noise_float,vec3,time,fog,densityFogFactor} from 'three/tsl';
+import {bloom} from 'three/addons/tsl/display/BloomNode.js';import {dof} from 'three/addons/tsl/display/DepthOfFieldNode.js';import {reflector} from 'three/tsl';
+const Q=new URLSearchParams(location.search);window.__log=[];
+try{
+const r=new T.WebGPURenderer({antialias:false,forceWebGL:Q.has('gl')});await r.init();const lo=Q.has('lo');r.setSize(lo?640:1280,lo?360:720,false);r.domElement.style.cssText='width:1280px;height:720px;image-rendering:pixelated';document.body.append(r.domElement);
+r.shadowMap.enabled=true;r.shadowMap.type=T.BasicShadowMap;r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=1.25;
+const L=new T.TextureLoader();const tex=async(n,srgb,rx=1,ry=1)=>{const t=await L.loadAsync('out/'+n+'.png');t.magFilter=T.NearestFilter;t.minFilter=T.LinearMipmapLinearFilter;t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rx,ry);if(srgb)t.colorSpace=T.SRGBColorSpace;return t};
+const mat=async(n,rx,ry,o={})=>new T.MeshStandardNodeMaterial({map:await tex(n+'_a',1,rx,ry),normalMap:await tex(n+'_n',0,rx,ry),emissiveMap:await tex(n+'_e',1,rx,ry),emissive:0xffffff,emissiveIntensity:2.2,roughness:.85,...o});
+const s=new T.Scene();s.background=new T.Color(0x141a33);s.fogNode=fog(color(0x26305c),densityFogFactor(float(.028)));
+const cam=new T.PerspectiveCamera(28,16/9,.1,120);{const d=11.25/2/Math.tan(14*Math.PI/180);const v=new T.Vector3(.16,.36,1).normalize().multiplyScalar(d);cam.position.set(.3,1.3,.8).add(v);cam.lookAt(.3,1.3,.8);window.D0=d}
+s.add(new T.HemisphereLight(0x6078c8,0x3a2840,1.8));
+const moon=new T.DirectionalLight(0x8aa0ff,1.5);moon.position.set(-9,14,7);moon.castShadow=true;moon.shadow.mapSize.set(2048,2048);Object.assign(moon.shadow.camera,{left:-18,right:18,top:18,bottom:-18});s.add(moon);
+const D=32;// texel per metre
+const gm=await mat('asphalt',5,5,{roughness:.5});const refl=reflector({resolutionScale:.5});refl.target.rotateX(-Math.PI/2);s.add(refl.target);
+const wet=smoothstep(float(.0),float(.25),mx_noise_float(positionWorld.xz.mul(.32)));gm.emissiveNode=refl.rgb.mul(wet).mul(.55);gm.roughnessNode=mix(float(.9),float(.25),wet);
+const g=new T.Mesh(new T.PlaneGeometry(40,40),gm);g.rotation.x=-Math.PI/2;g.receiveShadow=true;s.add(g);
+const box=(w,h,d,m,x,y,z,ry=0)=>{const b=new T.Mesh(new T.BoxGeometry(w,h,d),m);b.position.set(x,y+h/2,z);b.rotation.y=ry;b.castShadow=b.receiveShadow=true;s.add(b);return b};
+const bl=async(w,h,x,z,d=5)=>box(w,h,d,await mat('concrete',w/8,h/6),x,0,z);
+await bl(8,12,-9,-9);await bl(8,6,-1,-10);await bl(8,18,7.5,-12);await bl(8,12,15,-8);await bl(8,24,-17,-15);await bl(8,24,2,-22);
+// camper
+const cm=await mat('camper',1,1),plain=new T.MeshStandardNodeMaterial({color:0xb09a78,roughness:.8}),dk=new T.MeshStandardNodeMaterial({color:0x14141a});
+const body=new T.Mesh(new T.BoxGeometry(6,2.75,2.4),[plain,plain,plain,dk,cm,cm]);const van=new T.Group();body.position.y=1.95;body.castShadow=body.receiveShadow=true;van.add(body);
+for(const x of[-2,1.9]){const w=new T.Mesh(new T.CylinderGeometry(.5,.5,.3,10),dk);w.rotation.x=Math.PI/2;w.position.set(x,.5,1.15);w.castShadow=true;van.add(w)}
+const aw=new T.Mesh(new T.BoxGeometry(4,.08,1.7),new T.MeshStandardNodeMaterial({color:0xc2553a}));aw.position.set(-.6,3,2);aw.rotation.x=.16;aw.castShadow=true;van.add(aw);
+const ac=new T.Mesh(new T.BoxGeometry(1.2,.45,1),dk);ac.position.set(1.5,3.5,0);van.add(ac);van.position.set(-1.6,0,-1.6);van.rotation.y=.22;s.add(van);
+const pl=(c,i,x,y,z,d=9)=>{const l=new T.PointLight(c,i,d,1.8);l.position.set(x,y,z);s.add(l);return l};
+pl(0xffa050,26,-2,2.3,1.4);pl(0xff3a8c,60,6.6,4,-5,14);pl(0x35e0ff,55,-7,4,-4.5,14);
+const neon=(c,x,y,z,w,h)=>{const m=new T.Mesh(new T.BoxGeometry(w,h,.12),new T.MeshStandardNodeMaterial({color:0,emissive:c,emissiveIntensity:5}));m.position.set(x,y,z);s.add(m)};
+neon(0xff2d86,6.4,5,-9.4,.35,4);neon(0xff2d86,7.4,6.2,-9.4,1.6,.3);neon(0x2fe0ff,-7,5.4,-6.4,3,.3);neon(0x2fe0ff,-8.4,4.3,-6.4,.3,2);neon(0xffb040,-1,4.6,-7.4,2.4,.25);
+// sprites
+const spr=async(col,row,x,z)=>{const m=await mat('chars',1,1,{alphaTest:.5,side:T.DoubleSide,roughness:.9});for(const k of['map','normalMap','emissiveMap']){m[k].repeat.set(.1,1/3);m[k].offset.set(col*.1,1-(row+1)/3)}
+ const q=new T.Mesh(new T.PlaneGeometry(64/D,80/D),m);q.position.set(x,80/D/2-6/D,z);q.rotation.y=Math.atan2(cam.position.x-x,cam.position.z-z)*.6;q.castShadow=true;m.emissiveNode=texture(m.map).rgb.mul(.35);s.add(q)};
+await spr(0,0,-1.2,2.4);await spr(1,1,-3.1,1.9);await spr(6,2,3.2,2.3);await spr(8,1,5.6,.2);await spr(3,0,1.6,.9);await spr(2,2,-6,1);
+const p=new T.RenderPipeline(r);const sp=pass(s,cam);sp.setMRT(mrt({output,emissive}));const c=sp.getTextureNode('output'),vz=sp.getViewZNode();
+let o=Q.has('raw')?c:dof(c,vz,float(window.D0),float(9),float(lo?1.2:2));if(!Q.has('raw'))o=o.add(bloom(sp.getTextureNode('emissive'),.75,.65,.05));p.outputNode=o;
+let n=0,t0;const f=()=>{p.render();n++;if(n==20)t0=performance.now();if(n==140){document.title=JSON.stringify({ms:(performance.now()-t0)/120,backend:r.backend.isWebGPUBackend?'webgpu':'webgl2',calls:r.info.render.calls})}requestAnimationFrame(f)};f();
+}catch(e){document.title='ERR '+e.stack}
+</script>

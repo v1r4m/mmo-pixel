@@ -1,0 +1,18 @@
+# 로컬 개발용 DB. 이 컴퓨터에서만 접속된다. 비밀번호는 개발용이며 배포에 쓰지 않는다
+name: caravan
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: caravan
+      POSTGRES_PASSWORD: caravan
+      POSTGRES_DB: caravan
+    ports: ["127.0.0.1:5442:5432"]
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U caravan -d caravan"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+volumes:
+  db:

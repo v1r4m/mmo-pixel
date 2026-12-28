@@ -1,0 +1,52 @@
+import type { ZoneId } from '@caravan/content';
+import type { Look } from '@caravan/shared';
+import type { Scene } from 'three/webgpu';
+import type { FogSource } from '../engine/fog.ts';
+import type { Framing, Zone } from '../engine/framing.ts';
+import type { LampPool } from '../engine/lamps.ts';
+import type { Point } from '../engine/lens.ts';
+import type { Params } from '../engine/params.ts';
+import type { Mirror } from '../engine/wet.ts';
+import type { Hero, Place } from '../entities/hero.ts';
+import type { Neighbor } from '../net/zone.ts';
+import type { Air } from '../world/air.ts';
+
+/** 주인공이 걸어 다니는 장면 */
+export interface Tour {
+  readonly start: Hero;
+  readonly place: Place;
+  /** 함께 걷는 지역. 비우면 혼자 걷는 견본이다 */
+  readonly zone?: ZoneId;
+  readonly usual: Framing;
+  /** 뒤의 구역이 앞의 구역을 덮는다 */
+  readonly zones: readonly Zone[];
+  /** 들어가 있는 집의 구도 */
+  readonly indoors?: (hero: Hero) => Framing;
+  /** 서 있는 차들을 그림에 옮긴다. show보다 먼저 부른다 */
+  park?(
+    campers: Iterable<readonly [key: string, camper: { readonly spot: number; readonly owner: string }]>,
+  ): void;
+  /** 주인공의 자세와 문이 열린 정도를 그림에 옮긴다. update보다 먼저 부른다 */
+  show(hero: Hero): void;
+  /** 주인공을 갈아입힌다. 다 입으면 끝난다 */
+  dress?(look: Look): Promise<void>;
+  /** 함께 있는 남들을 그림에 옮긴다. update보다 먼저 부른다 */
+  meet?(others: Iterable<readonly [id: string, who: Neighbor]>, dt: number, t: number): void;
+}
+
+export interface Stage {
+  readonly scene: Scene;
+  /** 처음 보는 곳 */
+  readonly focus: Point;
+  /** 내려보는 각, 도. 구역마다 다르다. 비우면 20 */
+  readonly pitch?: number;
+  readonly air?: Air;
+  readonly lamps?: LampPool;
+  readonly fog?: FogSource;
+  readonly mirror?: Mirror;
+  readonly walk?: Tour;
+  /** t는 초. 그림은 t와 Params만으로 정해져야 한다(누적 금지) */
+  update?(t: number): void;
+}
+
+export type StageFactory = (params: Params) => Promise<Stage>;
