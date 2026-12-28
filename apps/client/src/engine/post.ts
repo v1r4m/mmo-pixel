@@ -67,6 +67,8 @@ export function blurred(node: Node<'vec4'>, scale: number, step: number): Textur
 /** 초점에서 이만큼 떨어진 곳부터, 이만큼에서 다 흐려진다, m */
 const FAR = [8, 24] as const;
 const NEAR = [2.6, 4.2] as const;
+/** 이 z보다 앞에 선 것만 앞쪽으로 흐려진다. 주인공이 집 뒤로 멀어져도 집은 또렷하다 */
+const FRONT = [2.6, 3.6] as const;
 
 /**
  * 심도. 초점은 늘 주인공이다. 흐린 층은 자기 색만 모아서 흐린다:
@@ -76,7 +78,9 @@ export function focusOn({ there }: Sightline, focusZ: Node<'float'>) {
   const away = focusZ.sub(there.z);
   const behind = smoothstep(FAR[0], FAR[1], away).mul(backdrop(there.z, 0));
   // 발밑에서 이어지는 바닥은 또렷하게 둔다. 흐려지는 것은 앞에 선 기둥과 전선이다
-  const before = smoothstep(NEAR[0], NEAR[1], away.negate()).mul(smoothstep(0.3, 1.2, there.y));
+  const before = smoothstep(NEAR[0], NEAR[1], away.negate())
+    .mul(smoothstep(FRONT[0], FRONT[1], there.z))
+    .mul(smoothstep(0.3, 1.2, there.y));
   return { behind, before };
 }
 
@@ -124,7 +128,7 @@ export class Rays {
   }
 
   /** 눈길이 지나는 공기 가운데 빛이 드는 만큼, 0..1쯤 */
-  along({ eye, far, way }: Sightline, { density, from }: FogSource): Node<'vec4'> {
+  along({ eye, far, way }: Sightline, { density, from, rays = 1 }: FogSource): Node<'vec4'> {
     const start = float(from).sub(eye.z).div(way.z).max(0).toVar();
     const length = far.sub(start).clamp(0, 34).toVar();
     const noise = interleavedGradientNoise(screenCoordinate.xy);
@@ -144,7 +148,7 @@ export class Rays {
     const amount = lit
       .div(STEPS)
       .mul(length)
-      .mul(density * RAYS);
+      .mul(density * RAYS * rays);
     // 원경판 앞의 공기는 끝이 없어 빛이 끝없이 쌓인다. 도시가 지워지지 않게 줄인다
     return vec4(
       vec3(

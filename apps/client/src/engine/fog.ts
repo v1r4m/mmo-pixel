@@ -26,6 +26,8 @@ export interface FogSource {
   readonly lamps: LampPool;
   /** 안개가 시작되는 z. 이보다 앞은 맑다: 주인공이 흐려지지 않는다 */
   readonly from: number;
+  /** 해나 달이 긋는 빛줄기의 세기. 기본 1 */
+  readonly rays?: number;
 }
 
 /** 이 뒤에는 원경판만 있다. 판은 스스로 안개에 잠겨 있고 도트가 보여야 하므로 안개와 심도를 약하게 건다 */

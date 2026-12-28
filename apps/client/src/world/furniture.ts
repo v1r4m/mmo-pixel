@@ -1,7 +1,8 @@
 import type { Furniture, Placed, Seat } from '@caravan/shared';
-import { FIXTURES, FURNITURE, FURNITURE_PARTS, ROOM, TEXELS_PER_METER } from '@caravan/shared';
+import { CAMPER, FIXTURES, FURNITURE, FURNITURE_PARTS, ROOM, TEXELS_PER_METER } from '@caravan/shared';
 import type { BufferGeometry } from 'three/webgpu';
 import { Quads } from '../engine/geometry.ts';
+import type { Door, Ground } from '../entities/hero.ts';
 
 const M = 1 / TEXELS_PER_METER;
 type Spot = readonly [x: number, y: number, z: number];
@@ -80,4 +81,28 @@ export function furnish(layout: readonly Seat[]): BufferGeometry {
   put('cab', FIXTURES.cab, right + 2, floor, -back);
   put('loft', FIXTURES.loft, right, 70, -back);
   return quads.build();
+}
+
+/** 가구 사이로 걸을 수 있는 바닥과 문. at은 차의 원점이 놓인 x */
+export function floorplan(layout: readonly Seat[], at: number): { ground: Ground; door: Door } {
+  const { x, back, cell, columns, floor } = ROOM;
+  const X = (texel: number): number => at + (texel - CAMPER.size[0] / 2) * M;
+  const blocks = layout.map(({ kind, column, row }) => {
+    const [w, d] = FURNITURE[kind].cells;
+    const left = x + column * cell;
+    return {
+      left: X(left),
+      right: X(left + w * cell),
+      back: (row * cell - back) * M,
+      front: ((row + d) * cell - back) * M,
+    };
+  });
+  // 바퀴 덮개
+  for (const wheel of CAMPER.wheels)
+    blocks.push({ left: X(wheel - 20), right: X(wheel + 20), back: -0.48, front: 0 });
+  const { door } = CAMPER;
+  return {
+    ground: { bounds: { left: X(x), right: X(x + columns * cell), back: -back * M, front: -0.2 }, blocks },
+    door: { x: X(door.x + door.w / 2), half: 0.32, outside: 0.5, inside: -0.75, floor: floor * M },
+  };
 }

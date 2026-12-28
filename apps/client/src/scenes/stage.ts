@@ -1,17 +1,23 @@
 import type { Scene } from 'three/webgpu';
 import type { FogSource } from '../engine/fog.ts';
+import type { Framing, Zone } from '../engine/framing.ts';
 import type { LampPool } from '../engine/lamps.ts';
 import type { Point } from '../engine/lens.ts';
 import type { Params } from '../engine/params.ts';
 import type { Mirror } from '../engine/wet.ts';
+import type { Hero, Place } from '../entities/hero.ts';
 import type { Air } from '../world/air.ts';
 
-/** 제자리에서 들여다보는 실내 */
-export interface Room {
-  readonly focus: Point;
-  readonly pitch: number;
-  /** 앞벽과 지붕이 사라진 정도, 0..1. 1이면 다 열렸다 */
-  open(amount: number): void;
+/** 주인공이 걸어 다니는 장면 */
+export interface Tour {
+  readonly start: Hero;
+  readonly place: Place;
+  readonly usual: Framing;
+  /** 뒤의 구역이 앞의 구역을 덮는다 */
+  readonly zones: readonly Zone[];
+  readonly indoors?: Framing;
+  /** 주인공의 자세와 문이 열린 정도를 그림에 옮긴다. update보다 먼저 부른다 */
+  show(hero: Hero): void;
 }
 
 export interface Stage {
@@ -24,7 +30,7 @@ export interface Stage {
   readonly lamps?: LampPool;
   readonly fog?: FogSource;
   readonly mirror?: Mirror;
-  readonly room?: Room;
+  readonly walk?: Tour;
   /** t는 초. 그림은 t와 Params만으로 정해져야 한다(누적 금지) */
   update?(t: number): void;
 }

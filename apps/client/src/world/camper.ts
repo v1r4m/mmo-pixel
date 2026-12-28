@@ -2,20 +2,7 @@ import type { Seat } from '@caravan/shared';
 
 import { CAMPER, FIRST_HOME, loadAt, ROOM, TEXELS_PER_METER } from '@caravan/shared';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import {
-  dot,
-  float,
-  floor,
-  lights,
-  mrt,
-  positionLocal,
-  uniform,
-  uniformArray,
-  uv,
-  vec2,
-  vec3,
-  vec4,
-} from 'three/tsl';
+import { float, lights, mrt, positionLocal, uniform, vec3, vec4 } from 'three/tsl';
 import type { BufferGeometry, Light, Material, Node, Object3D, UniformNode } from 'three/webgpu';
 import {
   Box3,
@@ -30,6 +17,7 @@ import {
   ShapeGeometry,
   Vector3,
 } from 'three/webgpu';
+import { ditherOrder } from '../engine/dither.ts';
 import type { Uv, Vec } from '../engine/geometry.ts';
 import { box, plane, Quads } from '../engine/geometry.ts';
 import { Lamp, SHADOW_ONLY } from '../engine/lamps.ts';
@@ -186,18 +174,13 @@ export interface Camper {
   readonly chimney: Vec;
 }
 
-/** 4 × 4 순서표. 텍셀마다 다른 때에 사라진다 */
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-
 /** 텍셀 단위의 디더로 지운다. gone이 0이면 온전하고 1이면 남지 않는다. haste배 빨리 끝난다 */
 function dissolve(material: MeshStandardNodeMaterial, gone: UniformNode<'float', number>, haste = 1): void {
-  const cell = floor(uv().mul(TEXELS_PER_METER)).mod(4);
-  const order = uniformArray<'float'>(BAYER, 'float').element(dot(cell, vec2(1, 4)).toInt());
   // 문에서 먼저 열려 양 끝으로 번진다
   const door = CAMPER.door.x + CAMPER.door.w / 2;
   const away = positionLocal.x.sub(X(door)).abs().div(5).min(1);
-  const turn = gone.mul(haste).mul(1.6).sub(away.mul(0.6));
-  material.maskNode = turn.lessThanEqual(order.add(0.5).div(16));
+  const turn = gone.mul(haste).mul(3).sub(away.mul(2));
+  material.maskNode = turn.lessThanEqual(ditherOrder());
 }
 
 /** 자리를 둘 가진 등. 들어가면 바깥 등이 꺼지고 안의 등으로 켜진다: 켜 두는 등의 수가 늘지 않는다 */

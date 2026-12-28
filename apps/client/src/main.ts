@@ -1,6 +1,9 @@
 import { TexelCamera } from './engine/camera.ts';
 import { clock } from './engine/clock.ts';
-import type { Lens, Point } from './engine/lens.ts';
+import { heroAt } from './engine/dither.ts';
+import type { View } from './engine/framing.ts';
+import { blend, framed, viewAt } from './engine/framing.ts';
+import type { Lens } from './engine/lens.ts';
 import { onTexels, PITCH_DEG } from './engine/lens.ts';
 import type { Measurement } from './engine/measure.ts';
 import { measure } from './engine/measure.ts';
@@ -10,6 +13,9 @@ import type { Tier } from './engine/quality.ts';
 import { QUALITY, TierPicker } from './engine/quality.ts';
 import type { Backend } from './engine/renderer.ts';
 import { createSurface } from './engine/renderer.ts';
+import type { Hero } from './entities/hero.ts';
+import { walk } from './entities/hero.ts';
+import { watchKeys } from './input/keys.ts';
 import { STAGES } from './scenes/index.ts';
 
 declare global {
@@ -21,23 +27,16 @@ declare global {
           lens: Lens;
           frames: number;
           tier: Tier;
+          hero: Hero | undefined;
           measure(frames: number): Promise<Measurement>;
         }
       | { error: string };
   }
 }
 
-const SPEED = 3;
-/** 실내로 들어가는 데 걸리는 시간, 초 */
-const ENTER = 0.4;
+/** 걷지 않는 견본 장면을 둘러보는 속도, m/s */
+const PAN = 3;
 const ease = (v: number): number => v * v * (3 - 2 * v);
-
-const between1 = (a: number, b: number, f: number): number => a + (b - a) * f;
-const between = (a: Point, b: Point, f: number): Point => ({
-  x: between1(a.x, b.x, f),
-  y: between1(a.y, b.y, f),
-  z: between1(a.z, b.z, f),
-});
 
 async function start(host: HTMLElement): Promise<void> {
   const params = parseParams(location.search);
@@ -55,20 +54,26 @@ async function start(host: HTMLElement): Promise<void> {
   const picker = params.quality === 'auto' ? new TierPicker() : undefined;
   let tier: Tier = params.quality === 'auto' ? 'high' : params.quality;
   let picture = paint(tier);
-  const { room } = stage;
-  const outside = { ...stage.focus, ...params.focus };
-  const within = room && { ...room.focus, ...params.focus };
-  let inside = room ? params.inside : 0;
-  let entering = inside > 0;
-
-  const held = new Set<string>();
-  addEventListener('keydown', (e) => {
-    held.add(e.code);
-    if (e.code === 'KeyE' && room && !e.repeat) entering = !entering;
-  });
-  addEventListener('keyup', (e) => held.delete(e.code));
-  addEventListener('blur', () => held.clear());
-  const axis = (minus: string, plus: string): number => Number(held.has(plus)) - Number(held.has(minus));
+  const steer = watchKeys();
+  const { walk: tour } = stage;
+  let hero = tour?.start;
+  const pan = { ...stage.focus, ...params.focus };
+  /** 지금 볼 곳과 다가간 정도 */
+  const look = (dt: number, t: number): View & { near: number } => {
+    const keys = steer();
+    if (!tour || !hero) {
+      pan.x += keys.x * PAN * dt;
+      pan.z += keys.z * PAN * dt;
+      return { focus: pan, pitch: stage.pitch ?? PITCH_DEG, near: 0 };
+    }
+    if (params.frozenAt === null) hero = walk(hero, keys, dt, tour.place);
+    heroAt.value.set(hero.x, hero.y + 0.95, hero.z);
+    tour.show(hero.clip === 'idle' ? { ...hero, phase: t / 3.6 } : hero);
+    const near = ease(hero.within);
+    const outside = viewAt(tour.usual, tour.zones, hero);
+    const view = tour.indoors ? blend(outside, framed(tour.indoors, hero), near) : outside;
+    return { focus: { ...view.focus, ...params.focus }, pitch: view.pitch, near };
+  };
 
   const began = performance.now();
   let last = began;
@@ -77,16 +82,9 @@ async function start(host: HTMLElement): Promise<void> {
     const now = performance.now();
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    if (params.frozenAt === null)
-      inside = Math.min(1, Math.max(0, inside + (dt / ENTER) * (entering ? 1 : -1)));
-    const near = ease(inside);
-    const walk = (within && entering ? within : outside) as { x: number; z: number };
-    walk.x += axis('KeyA', 'KeyD') * SPEED * dt;
-    walk.z += axis('KeyW', 'KeyS') * SPEED * dt;
-    const focus = between(outside, within ?? outside, near);
-    room?.open(inside);
     const t = params.frozenAt ?? (now - began) / 1000;
     clock.value = t;
+    const { focus, pitch, near } = look(dt, t);
     stage.update?.(t);
     // 첫 두 프레임은 둘 다 그려야 빈 그림자 지도가 보이지 않는다
     const all = drawn < 2 || !QUALITY[tier].shareShadows;
@@ -99,7 +97,7 @@ async function start(host: HTMLElement): Promise<void> {
       size.height,
       // 작은 그림을 늘리는 단계에서는 배율이 정수여야 한다
       QUALITY[tier].tiny ? Math.round(near) : near,
-      between1(stage.pitch ?? PITCH_DEG, room?.pitch ?? 0, near),
+      pitch,
     );
     picture.render(lens, size.width, size.height);
     return lens;
@@ -115,7 +113,7 @@ async function start(host: HTMLElement): Promise<void> {
       picture = paint(tier);
       console.info(`품질을 ${tier}로 낮춘다`);
     }
-    window.__caravan = { backend, lens, frames: ++frames, tier, measure: measureAlone };
+    window.__caravan = { backend, lens, frames: ++frames, tier, hero, measure: measureAlone };
   };
   const measureAlone = async (count: number): Promise<Measurement> => {
     await renderer.setAnimationLoop(null);

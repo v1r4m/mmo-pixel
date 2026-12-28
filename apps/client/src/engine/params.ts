@@ -8,6 +8,23 @@ export const QUALITIES = ['auto', ...TIERS] as const;
 export const WEATHERS = ['clear', 'rain', 'fog', 'dust'] as const;
 export type Weather = (typeof WEATHERS)[number];
 
+export const HERO_CLIPS = ['idle', 'walk', 'run'] as const;
+export interface HeroSpot {
+  readonly x: number;
+  readonly z: number;
+  readonly way: number;
+  readonly clip: (typeof HERO_CLIPS)[number];
+}
+
+function heroSpot(text: string | null): HeroSpot | null {
+  if (text === null) return null;
+  const [x, z, way, name = 'idle'] = text.split(',');
+  const clip = HERO_CLIPS.find((c) => c === name);
+  const spot = [x, z, way].map((v) => (v ? Number(v) : Number.NaN)) as [number, number, number];
+  if (!clip || !spot.every(Number.isFinite)) throw new Error(`hero: x,z,방향,동작 형식이 아니다 (${text})`);
+  return { x: spot[0], z: spot[1], way: spot[2], clip };
+}
+
 /** 장면을 정하는 모든 조건. 같으면 같은 그림이 나와야 한다. */
 export interface Params {
   readonly scene: string;
@@ -23,6 +40,8 @@ export interface Params {
   readonly quality: (typeof QUALITIES)[number];
   /** 지정한 축만 장면의 기본 초점을 대신한다 */
   readonly focus: { x?: number; y?: number; z?: number };
+  /** 주인공을 세울 자리와 방향(0 오른쪽, 2 앞, 6 뒤), 동작. 비우면 장면이 정한다 */
+  readonly hero: HeroSpot | null;
   /** 캠핑카의 앞벽이 사라진 정도, 0..1. 1이면 실내에서 시작한다 */
   readonly inside: number;
 }
@@ -61,6 +80,7 @@ export function parseParams(search: string): Params {
     forceWebGL: query.has('webgl2'),
     quality: oneOf('quality', QUALITIES, 'auto'),
     focus,
+    hero: heroSpot(query.get('hero')),
     inside,
   };
 }

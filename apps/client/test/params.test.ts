@@ -12,6 +12,7 @@ test('기본값', () => {
     forceWebGL: false,
     quality: 'auto',
     focus: {},
+    hero: null,
     inside: 0,
   });
 });
@@ -32,9 +33,16 @@ test('조건을 읽는다', () => {
   });
 });
 
-test.each(['?view=lihgt', '?quality=max', '?hour=24', '?hour=noon', '?t=', '?weather=snow'])(
-  '틀린 값은 거절한다: %s',
-  (q) => {
-    expect(() => parseParams(q)).toThrow();
-  },
-);
+test.each([
+  '?view=lihgt',
+  '?quality=max',
+  '?hour=24',
+  '?hour=noon',
+  '?t=',
+  '?weather=snow',
+  '?hero=1,2',
+  '?hero=1,2,0,fly',
+  '?inside=2',
+])('틀린 값은 거절한다: %s', (q) => {
+  expect(() => parseParams(q)).toThrow();
+});

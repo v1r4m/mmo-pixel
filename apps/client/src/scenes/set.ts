@@ -1,10 +1,12 @@
 import type { Material } from 'three/webgpu';
 import { Light, Mesh, MeshStandardNodeMaterial, Scene } from 'three/webgpu';
+import { seeThrough } from '../engine/dither.ts';
 import { box, plane } from '../engine/geometry.ts';
 import type { Lamp } from '../engine/lamps.ts';
 import { LampPool } from '../engine/lamps.ts';
 import type { Point } from '../engine/lens.ts';
 import type { Params } from '../engine/params.ts';
+import type { BakedMaps } from '../engine/textures.ts';
 import { bakedMaterial, loadBakedMaps } from '../engine/textures.ts';
 import type { Wetness } from '../engine/wet.ts';
 import { Mirror, mirrored } from '../engine/wet.ts';
@@ -27,9 +29,16 @@ export class StageSet<Id extends string> {
   readonly #shelters: Shelter[] = [];
   #wires = 0;
   readonly #materials: Readonly<Record<Id, Material>>;
+  readonly #maps: Readonly<Record<Id, BakedMaps>>;
   readonly #steel = new MeshStandardNodeMaterial({ color: 0x3a3f50, roughness: 0.6 });
 
-  private constructor(materials: Readonly<Record<Id, Material>>, { hour, weather }: Params, mirror?: Mirror) {
+  private constructor(
+    materials: Readonly<Record<Id, Material>>,
+    maps: Readonly<Record<Id, BakedMaps>>,
+    { hour, weather }: Params,
+    mirror?: Mirror,
+  ) {
+    this.#maps = maps;
     this.#mirror = mirror;
     this.#raining = weather === 'rain';
     if (mirror) this.scene.add(mirror.target);
@@ -49,12 +58,18 @@ export class StageSet<Id extends string> {
     const mirror = wet && new Mirror(wet);
     const loaded = await Promise.all(
       ids.map(async (id) => {
-        const material = bakedMaterial(await loadBakedMaps(`street/${id}`));
+        const maps = await loadBakedMaps(`street/${id}`);
+        const material = bakedMaterial(maps);
         if (id === 'asphalt' || id === 'paver') mirror?.soak(material);
-        return [id, material] as const;
+        return { id, material, maps };
       }),
     );
-    return new StageSet(Object.fromEntries(loaded) as unknown as Record<Id, Material>, params, mirror);
+    return new StageSet(
+      Object.fromEntries(loaded.map(({ id, material }) => [id, material])) as unknown as Record<Id, Material>,
+      Object.fromEntries(loaded.map(({ id, maps }) => [id, maps])) as unknown as Record<Id, BakedMaps>,
+      params,
+      mirror,
+    );
   }
 
   put(id: Id, w: number, h: number, d: number, x: number, y: number, z: number): void {
@@ -62,6 +77,13 @@ export class StageSet<Id extends string> {
     // 젖은 바닥은 거울 자신이라 비출 수 없다
     if (id !== 'asphalt' && id !== 'paver') mirrored(mesh);
     else this.#rainedOn(w, d, x, y + h, z);
+  }
+
+  /** 카메라 바로 앞의 실루엣. 주인공을 가리면 그 둘레가 비워진다 */
+  front(id: Id, w: number, h: number, d: number, x: number, y: number, z: number): void {
+    const material = bakedMaterial(this.#maps[id]);
+    seeThrough(material);
+    mirrored(this.#add(new Mesh(box(w, h, d, x), material), [x, y + h / 2, z - d / 2]));
   }
 
   /** 앞 가장자리가 z인 바닥 */
