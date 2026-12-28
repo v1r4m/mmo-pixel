@@ -6,6 +6,7 @@ import type {
   ChatReply,
   Command,
   Emoted,
+  Exterior,
   Holdings,
   ItemReply,
   Paint,
@@ -26,6 +27,7 @@ import {
   floorplan,
   free,
   HOLD,
+  isExterior,
   isPaint,
   lookCode,
   MOST,
@@ -46,7 +48,7 @@ import { ErrorCode, matchMaker, Room, ServerError } from '@colyseus/core';
 import { StateView } from '@colyseus/schema';
 import { z } from 'zod';
 import type { Arrival, Passport } from '../services/characters.ts';
-import type { Arranged, Arranging } from '../services/home.ts';
+import type { Arranged, Arranging, Outside } from '../services/home.ts';
 import type { Actor, Applied, Stowing } from '../services/items.ts';
 import type { Lease, Place } from '../services/leases.ts';
 import type { Report } from '../services/social.ts';
@@ -73,6 +75,7 @@ const BlockMessage = AboutMessage.extend({ on: z.boolean() });
 const KickMessage = AboutMessage;
 const AccessMessage = z.object({ to: z.enum(ACCESS) });
 const PaintMessage = z.object({ to: z.custom<Paint>(isPaint) });
+const OutfitMessage = z.object({ to: z.custom<Exterior>(isExterior) });
 const ReportMessage = AboutMessage.extend({ reason: z.enum(REPORT_REASONS) });
 const StowMessage = z.object({
   opId: z.uuid(),
@@ -121,6 +124,7 @@ interface Seat {
   saving: Promise<void>;
   /** 차례로 줄 선 가구의 일. 앞의 것이 늦게 닿아 새 배치를 덮지 않게 한다 */
   arranging: Promise<unknown>;
+  /** 차례로 줄 선 겉모습의 저장 */
   painting: Promise<unknown>;
   readonly paces: { readonly talk: Pace; readonly ask: Pace; readonly report: Pace; readonly stow: Pace };
   /** 최근에 한 말과 그것을 들은 사람들 */
@@ -135,10 +139,13 @@ export interface Desk {
   holdingsOf(who: Actor): Promise<Holdings>;
   stow(who: Actor, what: Stowing): Promise<Applied>;
   layoutOf(camperId: string): Promise<Piece[]>;
-  paintOf(camperId: string): Promise<Paint>;
+  outsideOf(camperId: string): Promise<Outside>;
   arrange(who: Actor, what: Arranging): Promise<Arranged>;
   /** 권한을 잃었으면 false */
-  setCamper(who: Actor, what: { access: Access } | { paint: Paint }): Promise<boolean>;
+  setCamper(
+    who: Actor,
+    what: { access: Access } | { paint: Paint } | { exterior: Exterior },
+  ): Promise<boolean>;
   claimLease(characterId: string, owner: string): Promise<Lease>;
   /** 권한을 잃었으면 false */
   savePlace(characterId: string, epoch: number, place: Place, leaving?: boolean): Promise<boolean>;
@@ -207,6 +214,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     remove: ({ sessionId }: Client, message: unknown) => this.#arrange(sessionId, 'remove', message),
     access: ({ sessionId }: Client, message: unknown) => this.#access(sessionId, message),
     paint: ({ sessionId }: Client, message: unknown) => this.#paint(sessionId, message),
+    outfit: ({ sessionId }: Client, message: unknown) => this.#outfit(sessionId, message),
     kick: ({ sessionId }: Client, message: unknown) => this.#kick(sessionId, message),
   };
 
@@ -254,7 +262,10 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     const { id, name, look } = character;
     const lease = await this.desk.claimLease(id, this.roomId);
     // 권한을 가져온 뒤에 읽는다. 옛 방이 하던 일은 그 전에 모두 끝나 있다
-    const [layout, paint] = await Promise.all([this.desk.layoutOf(camper.id), this.desk.paintOf(camper.id)]);
+    const [layout, outside] = await Promise.all([
+      this.desk.layoutOf(camper.id),
+      this.desk.outsideOf(camper.id),
+    ]);
     // 기다리는 사이에 더 늦은 접속이 권한을 가져갔다
     if ((this.#news.get(id) ?? 0) > lease.epoch) throw new ServerError(TAKEN, 'taken');
     const player = new Player();
@@ -265,7 +276,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
       this.#evict(...before);
     } else copyBody(player, bodyOf(this.#arrival(this.#land, lease)));
     void this.presence.publish(LEASES, { id, epoch: lease.epoch, room: this.roomId });
-    player.own = this.#camp.arrive({ id, name, access: camper.access, layout, paint });
+    player.own = this.#camp.arrive({ id, name, access: camper.access, layout, ...outside });
     player.barred = this.#camp.barredFrom(id);
     player.name = name;
     player.look = lookCode(look);
@@ -617,24 +628,45 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     return { ok: true };
   }
 
-  /** 내 차를 칠한다. 값이 드는 일이 아니라 어디서 부탁해도 되고, 여러 번 부탁해도 결과가 같다 */
-  async #paint(sessionId: string, message: unknown): Promise<CamperReply> {
-    const seat = this.#seats.get(sessionId);
+  /** 내 차를 칠한다 */
+  #paint(sessionId: string, message: unknown): Promise<CamperReply> {
     const parsed = PaintMessage.safeParse(message);
-    if (!seat || !parsed.success || !this.desk || !this.#camp) return BAD;
-    if (!seat.paces.ask.take(performance.now())) return FAST;
+    if (!parsed.success) return Promise.resolve(BAD);
     const { colors, decals } = parsed.data.to;
     const paint: Paint = { colors, decals };
-    const { desk } = this;
-    // 두 번 잇달아 칠하면 나중 것이 남게 차례로 저장한다
-    const done = seat.painting.then(() => desk.setCamper(actorOf(seat), { paint }));
+    return this.#dress(sessionId, { paint }, (camp, own) => camp.repaint(own, paint));
+  }
+
+  /** 지붕 짐, 어닝, 마당, 전구를 정한다. 의자가 놓일 자리에 선 사람은 옆으로 비킨다 */
+  #outfit(sessionId: string, message: unknown): Promise<CamperReply> {
+    const parsed = OutfitMessage.safeParse(message);
+    if (!parsed.success) return Promise.resolve(BAD);
+    const { roof, awning, yard, lights } = parsed.data.to;
+    const exterior: Exterior = { roof, awning, yard, lights };
+    return this.#dress(sessionId, { exterior }, (camp, own) => {
+      camp.outfit(own, exterior);
+      this.#makeRoom(camp);
+    });
+  }
+
+  /** 겉모습을 저장하고 보인다. 값이 드는 일이 아니라 어디서 부탁해도 되고, 여러 번 부탁해도 결과가 같다 */
+  async #dress(
+    sessionId: string,
+    what: { paint: Paint } | { exterior: Exterior },
+    show: (camp: Campground, own: string) => void,
+  ): Promise<CamperReply> {
+    const seat = this.#seats.get(sessionId);
+    const [camp, { desk }] = [this.#camp, this];
+    if (!seat || !desk || !camp) return BAD;
+    if (!seat.paces.ask.take(performance.now())) return FAST;
+    // 두 번 잇달아 바꾸면 나중 것이 남게 차례로 저장한다
+    const done = seat.painting.then(() => desk.setCamper(actorOf(seat), what));
     seat.painting = done.catch(() => {});
-    const saved = await done;
-    if (!saved) {
+    if (!(await done)) {
       if (this.#seats.get(sessionId) === seat) this.#evict(sessionId, seat);
       return BAD;
     }
-    this.#camp.repaint(seat.player.own, paint);
+    show(camp, seat.player.own);
     return { ok: true };
   }
 

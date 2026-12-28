@@ -29,4 +29,6 @@ test('짐은 그림 안에서 나란히 놓인다', () => {
   expect(loadAt('crate')).toBe(0);
   expect(loadAt('bundle')).toBe(CAMPER.load.crate);
   expect(loadAt('dish') + CAMPER.load.dish).toBe(202);
+  // 구운 그림은 이 차례로 놓인다. 옛 짐의 자리는 옮기지 않는다
+  expect(loadAt('mats') + CAMPER.load.mats).toBe(346);
 });

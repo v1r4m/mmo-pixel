@@ -1,5 +1,5 @@
 import { MARKET } from '@caravan/content';
-import { FIRST_PAINTS, PLAIN } from '@caravan/shared';
+import { BARE, FIRST_EXTERIORS, FIRST_PAINTS, PLAIN } from '@caravan/shared';
 import { Lamp } from '../engine/lamps.ts';
 import { mirrored } from '../engine/wet.ts';
 import { createShells, glimmer } from '../world/camper.ts';
@@ -212,7 +212,8 @@ async function parkRow<Id extends string>(set: StageSet<Id>): Promise<void> {
   const row = await createShells(2);
   row.forEach(({ object, lamps, dress }, i) => {
     object.remove(...lamps);
-    dress({ make: 1, paint: FIRST_PAINTS[i ? 7 : 3] ?? PLAIN });
+    const { roof } = FIRST_EXTERIORS[i ? 3 : 1] ?? BARE;
+    dress({ make: 1, paint: FIRST_PAINTS[i ? 7 : 3] ?? PLAIN, exterior: { ...BARE, roof } });
     glimmer(object, 0.6);
     object.position.set(LOT + (i ? 5.4 : -4.6), 0, -7.4 - i * 0.6);
     set.scene.add(mirrored(object));

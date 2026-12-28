@@ -1,6 +1,6 @@
 import { CAMP_LAND } from '@caravan/content';
 import type { Camper } from '@caravan/shared';
-import { LOT, PLAIN } from '@caravan/shared';
+import { BARE, LOT, PLAIN } from '@caravan/shared';
 import { expect, test } from 'vitest';
 import { Campground, TIDY } from '../src/systems/campground.ts';
 
@@ -9,7 +9,7 @@ const made = (count: number) => {
   const state = new Map<string, Camper>();
   const camp = new Campground(CAMP_LAND, state);
   const keys = Array.from({ length: count }, (_, i) =>
-    camp.arrive({ id: `p${i}`, name: `사람 ${i}`, access: 'solo', layout: [], paint: PLAIN }),
+    camp.arrive({ id: `p${i}`, name: `사람 ${i}`, access: 'solo', layout: [], paint: PLAIN, exterior: BARE }),
   );
   const spotOf = (i: number): number | undefined => state.get(keys[i] ?? '')?.spot;
   return { camp, state, keys, spotOf };
@@ -29,7 +29,9 @@ test('주인이 떠나고 5분 뒤에 치운다. 그 전에 돌아오면 서 있
   camp.leave('p0', 9000); // 두 번 알려도 처음부터 센다
   expect(camp.overdue(1000 + TIDY - 1)).toEqual([]);
   expect(camp.overdue(1000 + TIDY)).toEqual([keys[0]]);
-  expect(camp.arrive({ id: 'p0', name: '사람 0', access: 'solo', layout: [], paint: PLAIN })).toBe(keys[0]);
+  expect(
+    camp.arrive({ id: 'p0', name: '사람 0', access: 'solo', layout: [], paint: PLAIN, exterior: BARE }),
+  ).toBe(keys[0]);
   expect(camp.overdue(1000 + TIDY)).toEqual([]);
 });
 

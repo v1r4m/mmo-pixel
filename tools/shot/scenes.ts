@@ -18,6 +18,8 @@ export interface ShotScene {
   layout?: string;
   /** 내 차의 칠. `paintCode`로 적는다 */
   paint?: string;
+  /** 내 차의 바깥 꾸밈. `exteriorCode`로 적는다 */
+  exterior?: string;
   /** 앞벽이 사라진 정도, 0..1 */
   inside?: number;
   /** 멈출 순간, 초 */
@@ -152,6 +154,26 @@ export const SHOTS: readonly ShotScene[] = [
     id: `van-${name}`,
     scene: 'camper',
     paint,
+    hero: `${hero},idle`,
+    focus: { x: 0, z: 0 },
+    hour,
+    weather: 'clear' as const,
+    seed: 1,
+    t: 2,
+  })),
+  // 지붕 짐, 어닝, 마당, 전구: 지붕 다섯, 어닝, 마당 둘, 전구
+  ...(
+    [
+      ['chairs', '8.9.1.10.11.1.3.1.1', '0.1.2.1.0', '1.9,1.9,3', 22],
+      ['deck', '4.3.5.6.7.4.2.4.2', '5.7.9.7.9', '1.9,1.9,3', 18.5],
+      ['table', '10.2.8.4.9.5.4.5.3', '4.1.9.10.7', '1.9,1.9,3', 22],
+      ['open', '11.0.9.0.8.0.5.3.4', '6.7.10.5.4', '1.9,1.9,3', 22],
+      ['day', '1.8.9.10.11.2.1.5.1', '3.1.5.2.6', '1.9,1.9,3', 13],
+    ] as const
+  ).map(([name, exterior, paint, hero, hour]) => ({
+    id: `yard-${name}`,
+    scene: 'camper',
+    ...{ paint, exterior },
     hero: `${hero},idle`,
     focus: { x: 0, z: 0 },
     hour,

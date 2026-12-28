@@ -1,5 +1,5 @@
-import type { Camper, Paint } from '@caravan/shared';
-import { floorplan, paintCode } from '@caravan/shared';
+import type { Camper } from '@caravan/shared';
+import { exteriorCode, floorplan, paintCode } from '@caravan/shared';
 import { TexelCamera } from './engine/camera.ts';
 import { clock } from './engine/clock.ts';
 import { heroAt } from './engine/dither.ts';
@@ -31,8 +31,9 @@ import { DoorPlates } from './ui/doorPlates.ts';
 import { EditPanel } from './ui/edit.tsx';
 import { EditModel } from './ui/editModel.ts';
 import { EmoteBar } from './ui/emotes.ts';
+import type { Outside } from './ui/outside.tsx';
+import { OutsidePanel } from './ui/outside.tsx';
 import { Overheads } from './ui/overheads.ts';
-import { PaintPanel } from './ui/paint.tsx';
 import { PersonMenu } from './ui/personMenu.ts';
 import { Speech } from './ui/speech.ts';
 
@@ -92,18 +93,24 @@ function homeOf(link: ZoneLink, { within, home }: Hero): { x: number; layout: st
   return door && van && { x: door.x - floorplan([], 0).door.x, layout: van.layout };
 }
 
-/** 길에 선 내 차의 원점과 칠. 주차장에 있으면 없다 */
-function vanOf(link: ZoneLink): { x: number; paint: string } | undefined {
+/** 길에 선 내 차의 원점과 겉모습. 주차장에 있으면 없다 */
+function vanOf(link: ZoneLink): { x: number; paint: string; exterior: string } | undefined {
   const door = link.alive ? [...link.doors()].find(({ mine }) => mine) : undefined;
   const van = door && [...link.campers].find(([key]) => key === door.key)?.[1];
-  return van && !door.parked ? { x: door.x - floorplan([], 0).door.x, paint: van.paint } : undefined;
+  if (!van || door.parked) return undefined;
+  return { x: door.x - floorplan([], 0).door.x, paint: van.paint, exterior: van.exterior };
 }
 
-/** 칠하는 동안에는 내 화면의 내 차만 고른 칠로 보인다 */
-function* repainted(link: ZoneLink, draft: Paint | undefined): Iterable<readonly [string, ParkedVan]> {
+/** 겉모습을 고르는 동안에는 내 화면의 내 차만 고른 대로 보인다 */
+function* repainted(link: ZoneLink, draft: Outside | undefined): Iterable<readonly [string, ParkedVan]> {
   for (const [key, camper] of link.campers) {
-    const { spot, owner, layout }: Camper = camper;
-    yield [key, draft && key === link.own ? { spot, owner, layout, paint: paintCode(draft) } : camper];
+    const { spot, owner, layout, paint, exterior }: Camper = camper;
+    const now = { spot, owner, layout, paint, exterior };
+    const mine = draft && key === link.own;
+    yield [
+      key,
+      mine ? { ...now, paint: paintCode(draft.paint), exterior: exteriorCode(draft.exterior) } : now,
+    ];
   }
 }
 
@@ -162,7 +169,12 @@ async function start(host: HTMLElement): Promise<void> {
   const edit = session && bag && new EditModel(() => session.link, bag);
   const editor = edit && new EditPanel(host, renderer.domElement, edit);
   const door = session && new DoorPanel(host, (to) => session.link.allow(to));
-  const painter = session && new PaintPanel(host, (to) => session.link.paint(to));
+  const painter =
+    session &&
+    new OutsidePanel(host, {
+      paint: (to) => session.link.paint(to),
+      exterior: (to) => session.link.outfit(to),
+    });
   let painting = false;
   let editing = false;
   let barred: string | undefined;
@@ -186,7 +198,7 @@ async function start(host: HTMLElement): Promise<void> {
     } else hero = follow(hero, { ...hero, gait: 'idle' }, dt); // 여기서 걸어도 서버의 자리로 되돌아간다
     if (session && painter) {
       painter.update(hero, vanOf(session.link), size.height);
-      // 가방과 칠하기도 하나만 연다
+      // 가방과 겉모습도 하나만 연다
       if (painter.on.value && bag?.open.value) (painting ? painter : bag).toggle(false);
       if (painter.on.value && !painting) chat?.tell('');
       painting = painter.on.value;

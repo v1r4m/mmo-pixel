@@ -1,4 +1,4 @@
-import { FIRST_HOME, PLAIN } from '@caravan/shared';
+import { BARE, FIRST_HOME, PLAIN } from '@caravan/shared';
 import { expect, test } from 'vitest';
 import { parseParams } from '../src/engine/params.ts';
 
@@ -6,6 +6,7 @@ test('기본값', () => {
   expect(parseParams('')).toEqual({
     layout: FIRST_HOME,
     paint: PLAIN,
+    exterior: BARE,
     scene: 'studio',
     seed: 1,
     hour: 22,
@@ -66,4 +67,13 @@ test('칠할 수 없는 값은 알린다', () => {
   expect(parseParams('?paint=6.7.10.5.4').paint).toEqual({ colors: [6, 7, 10], decals: [5, 4] });
   for (const code of ['', '0.1.2', '0.1.99.0.0'])
     expect(() => parseParams(`?paint=${code}`)).toThrow('paint');
+});
+
+test('없는 바깥 꾸밈은 알린다', () => {
+  expect(parseParams('?exterior=1.2.3.4.5.0.5.4.3').exterior).toEqual({
+    ...{ roof: [1, 2, 3, 4, 5], awning: 0 },
+    ...{ yard: [5, 4], lights: 3 },
+  });
+  for (const code of ['', '1.2.3', '1.2.3.4.5.9.5.4.3'])
+    expect(() => parseParams(`?exterior=${code}`)).toThrow('exterior');
 });

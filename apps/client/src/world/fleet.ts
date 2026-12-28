@@ -1,5 +1,5 @@
 import type { Seat } from '@caravan/shared';
-import { paintCode } from '@caravan/shared';
+import { exteriorCode, paintCode } from '@caravan/shared';
 import type { Object3D, UniformNode, Vector3 } from 'three/webgpu';
 import { LIT } from '../engine/lamps.ts';
 import type { Camper, Dress, Hand, Livery, Shell } from './camper.ts';
@@ -104,7 +104,7 @@ export class Fleet {
   #dress({ dress }: { readonly dress: Dress }, at: number | undefined): void {
     const livery = at === undefined ? undefined : this.#vans.get(at);
     if (!livery) return;
-    const code = `${livery.make}/${paintCode(livery.paint)}`;
+    const code = `${livery.make}/${paintCode(livery.paint)}/${exteriorCode(livery.exterior)}`;
     if (this.#worn.get(dress) === code) return;
     this.#worn.set(dress, code);
     dress(livery);

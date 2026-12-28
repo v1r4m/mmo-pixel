@@ -115,7 +115,8 @@ export class Overheads {
     if (label.drawn === drawn) return label;
     const { element } = label;
     const px = scale / devicePixelRatio;
-    element.style.cssText = `position:absolute;left:0;top:0;width:max-content;display:flex;flex-direction:column;align-items:center;font-size:${EM * px}px;line-height:${LINE * px}px`;
+    // 문패와 마찬가지로 제 층에 올려야 움직인 자리에 자국이 남지 않는다
+    element.style.cssText = `position:absolute;left:0;top:0;will-change:transform;width:max-content;display:flex;flex-direction:column;align-items:center;font-size:${EM * px}px;line-height:${LINE * px}px`;
     element.replaceChildren(
       // 말할 때는 이름이 말풍선 안으로 들어간다. 밖에 두면 여럿이 말할 때 누구의 것인지 헷갈린다
       ...lines.map((line, i) => bubble(i === 0 ? name : '', line, px, i === lines.length - 1)),

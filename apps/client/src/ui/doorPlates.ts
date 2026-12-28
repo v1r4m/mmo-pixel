@@ -78,7 +78,8 @@ export class DoorPlates {
       row.style.color = color;
       return row;
     };
-    element.style.cssText = `position:absolute;left:0;top:0;width:max-content;white-space:pre;font-size:${EM * px}px;line-height:${LINE * px}px;text-shadow:${outlined(px)}`;
+    // 제 층에 올린다. 배경 층에 함께 그리면 걷는 동안 지나간 자리에 테두리 자국이 남는다
+    element.style.cssText = `position:absolute;left:0;top:0;will-change:transform;width:max-content;white-space:pre;font-size:${EM * px}px;line-height:${LINE * px}px;text-shadow:${outlined(px)}`;
     element.replaceChildren(
       line(way < 0 ? `◀ ${name}` : way > 0 ? `${name} ▶` : name, INK.warm),
       // 화면 밖을 가리킬 때는 방향만 알린다

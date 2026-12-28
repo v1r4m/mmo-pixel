@@ -1,7 +1,18 @@
 import { randomInt } from 'node:crypto';
 import type { ItemId } from '@caravan/content';
-import type { Access, FurnitureKind, Paint, Piece, Seat, Store, Turn } from '@caravan/shared';
-import { FIRST_HOME, FIRST_PAINTS, isPaint, lifted, moved, PLAIN, trouble } from '@caravan/shared';
+import type { Access, Exterior, FurnitureKind, Paint, Piece, Seat, Store, Turn } from '@caravan/shared';
+import {
+  BARE,
+  FIRST_EXTERIORS,
+  FIRST_HOME,
+  FIRST_PAINTS,
+  isExterior,
+  isPaint,
+  lifted,
+  moved,
+  PLAIN,
+  trouble,
+} from '@caravan/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { campers, furniture, itemLedger } from '../db/schema.ts';
@@ -36,10 +47,20 @@ export function layoutOf(db: Db | Tx, camperId: string): Promise<Piece[]> {
     .orderBy(asc(id));
 }
 
-/** 차의 칠 */
-export async function paintOf(db: Db, camperId: string): Promise<Paint> {
-  const [camper] = await db.select({ paint: campers.paint }).from(campers).where(eq(campers.id, camperId));
-  return isPaint(camper?.paint) ? camper.paint : PLAIN;
+/** 차의 겉모습: 칠과 바깥에 둔 것 */
+export interface Outside {
+  readonly paint: Paint;
+  readonly exterior: Exterior;
+}
+export async function outsideOf(db: Db, camperId: string): Promise<Outside> {
+  const [camper] = await db
+    .select({ paint: campers.paint, exterior: campers.exterior })
+    .from(campers)
+    .where(eq(campers.id, camperId));
+  return {
+    paint: isPaint(camper?.paint) ? camper.paint : PLAIN,
+    exterior: isExterior(camper?.exterior) ? camper.exterior : BARE,
+  };
 }
 
 /** 가구를 놓고, 옮기고, 치운다. 배치와 가진 것과 장부가 한 트랜잭션이다. 같은 번호의 부탁은 한 번만 한다 */
@@ -112,20 +133,25 @@ function countOf(seats: readonly Seat[]): [FurnitureKind, number][] {
   return [...counts];
 }
 
-/** 이 사람의 차. 없으면 만들고 처음 가구를 놓는다. 칠한 적이 없으면 처음 칠을 하나 뽑아 준다 */
+/** 이미 정한 것은 두고, 빈 것만 새로 뽑은 것으로 채운다 */
+const kept = (column: typeof campers.paint | typeof campers.exterior) =>
+  sql`case when ${column} = '{}'::jsonb then excluded.${sql.identifier(column.name)} else ${column} end`;
+
+/** 이 사람의 차. 없으면 만들고 처음 가구를 놓는다. 칠하거나 바깥을 꾸민 적이 없으면 처음 것을 하나 뽑아 준다 */
 export async function camperOf(
   db: Db,
   characterId: string,
   zoneId: string,
 ): Promise<{ id: string; access: Access }> {
   const paint = FIRST_PAINTS[randomInt(FIRST_PAINTS.length)] ?? PLAIN;
+  const exterior = FIRST_EXTERIORS[randomInt(FIRST_EXTERIORS.length)] ?? BARE;
   await db
     .insert(campers)
-    .values({ characterId, zoneId, paint })
+    .values({ characterId, zoneId, paint, exterior })
     .onConflictDoUpdate({
       target: campers.characterId,
-      set: { paint },
-      setWhere: sql`${campers.paint} = '{}'::jsonb`,
+      set: { paint: kept(campers.paint), exterior: kept(campers.exterior) },
+      setWhere: sql`'{}'::jsonb in (${campers.paint}, ${campers.exterior})`,
     });
   const [camper] = await db
     .select({ id: campers.id, access: campers.access })

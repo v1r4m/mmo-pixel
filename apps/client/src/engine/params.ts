@@ -1,5 +1,5 @@
-import type { Paint, Seat } from '@caravan/shared';
-import { FIRST_HOME, layoutFrom, PLAIN, paintFrom, trouble } from '@caravan/shared';
+import type { Exterior, Paint, Seat } from '@caravan/shared';
+import { BARE, exteriorFrom, FIRST_HOME, layoutFrom, PLAIN, paintFrom, trouble } from '@caravan/shared';
 import { TIERS } from './quality.ts';
 
 export const VIEWS = ['final', 'albedo', 'normal', 'light'] as const;
@@ -41,6 +41,12 @@ function paintOf(code: string | null): Paint {
   return paint;
 }
 
+function exteriorOf(code: string | null): Exterior {
+  const exterior = code === null ? BARE : exteriorFrom(code);
+  if (!exterior) throw new Error(`exterior: 없는 바깥 꾸밈이다 (${code})`);
+  return exterior;
+}
+
 /** 장면을 정하는 모든 조건. 같으면 같은 그림이 나와야 한다. */
 export interface Params {
   readonly scene: string;
@@ -68,6 +74,8 @@ export interface Params {
   readonly layout: readonly Seat[];
   /** 혼자일 때 내 차의 칠. `paintCode`로 적는다 */
   readonly paint: Paint;
+  /** 혼자일 때 내 차의 지붕 짐, 어닝, 마당, 전구. `exteriorCode`로 적는다 */
+  readonly exterior: Exterior;
   /** 서버에 잇지 않고 혼자 걷는다 */
   readonly alone: boolean;
 }
@@ -107,6 +115,7 @@ export function parseParams(search: string): Params {
     camps,
     layout: layoutOf(query.get('layout')),
     paint: paintOf(query.get('paint')),
+    exterior: exteriorOf(query.get('exterior')),
     alone: query.has('alone'),
     scene: query.get('scene') ?? 'studio',
     seed: number('seed') ?? 1,

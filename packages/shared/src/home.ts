@@ -1,5 +1,7 @@
 import { CAMPER } from './camper.ts';
 import { TEXELS_PER_METER } from './constants.ts';
+import type { Exterior } from './exterior.ts';
+import { BARE } from './exterior.ts';
 import type { Seat } from './furniture.ts';
 import { furnitureOf, ROOM } from './furniture.ts';
 import { footprint } from './layout.ts';
@@ -17,13 +19,22 @@ export const post = (x: number, z: number, r = 0.08): Block => ({
 });
 
 /** 세워 둔 집이 길에서 차지하는 자리. x는 차의 원점 */
-export const homeBlocks = (x: number): readonly Block[] => [
+export const homeBlocks = (
+  x: number,
+  { awning, yard }: Pick<Exterior, 'awning' | 'yard'> = BARE,
+): readonly Block[] => [
   // 차체와 앞머리. 뒤로는 돌아가지 못한다: 차에 가려 주인공이 보이지 않는다
   { left: x - 4.5, right: x + 4.75, back: -5.4, front: 0.04 },
-  // 디딤판과 차양 기둥
+  // 디딤판
   { left: x + 0.28, right: x + 1.12, back: 0, front: 0.34 },
-  post(x - 1.81, 1.2),
-  post(x + 1.81, 1.2),
+  // 차양 기둥
+  ...(awning ? [post(x - 1.81, 1.2), post(x + 1.81, 1.2)] : []),
+  // 내놓은 의자와 상
+  ...yard.flatMap((what, i): Block[] => {
+    const { at, w, back, front } = CAMPER.yard;
+    const left = x + ((at[i] ?? 0) - CAMPER.size[0] / 2) * M;
+    return what ? [{ left, right: left + w * M, back, front }] : [];
+  }),
 ];
 
 /** 서버 없이 걷는 장면에 하나뿐인 집의 번호 */

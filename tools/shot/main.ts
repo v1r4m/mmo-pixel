@@ -57,6 +57,7 @@ await withPage(async (page) => {
       if (shot.hero) query.set('hero', shot.hero);
       if (shot.layout) query.set('layout', shot.layout);
       if (shot.paint) query.set('paint', shot.paint);
+      if (shot.exterior) query.set('exterior', shot.exterior);
       if (shot.crowd) query.set('crowd', String(shot.crowd));
       if (shot.camps) query.set('camps', String(shot.camps));
       if (shot.inside !== undefined) query.set('inside', String(shot.inside));

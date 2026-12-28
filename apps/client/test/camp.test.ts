@@ -2,8 +2,19 @@ import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { CAMP_LAND } from '@caravan/content';
-import type { Camper, Mover, Paint, Steer } from '@caravan/shared';
-import { ACCESS, FIRST_HOME, FIRST_PAINTS, floorplan, LOT, layoutFrom, paintFrom } from '@caravan/shared';
+import type { Camper, Exterior, Mover, Paint, Steer } from '@caravan/shared';
+import {
+  ACCESS,
+  exteriorCode,
+  exteriorFrom,
+  FIRST_EXTERIORS,
+  FIRST_HOME,
+  FIRST_PAINTS,
+  floorplan,
+  LOT,
+  layoutFrom,
+  paintFrom,
+} from '@caravan/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { ZoneLink } from '../src/net/zone.ts';
 import { enterZone } from '../src/net/zone.ts';
@@ -364,6 +375,44 @@ test(
     await play(200);
     expect(seen(host.link)).toEqual(last);
     expect(seen(visitor.link)).toEqual(last);
+    await Promise.all(links.map((link) => link.alive && link.leave()));
+    links = [];
+  },
+  PATIENCE,
+);
+
+test(
+  '마당에 의자를 내놓으면 남도 보고, 다시 들어와도 남는다',
+  async () => {
+    const [host, visitor] = [await guest(), await guest()];
+    await until('둘 다 자리를 얻는다', () => {
+      const vans = campers(host.link);
+      return vans.size === 2 && [...vans.values()].every(({ spot }) => spot !== LOT);
+    });
+    const seen = (link: ZoneLink) => exteriorFrom(campers(link).get(host.link.own)?.exterior ?? '');
+    expect(FIRST_EXTERIORS).toContainEqual(seen(host.link));
+    const bare: Exterior = { roof: [0, 0, 0, 0, 0], awning: 1, yard: [0, 0], lights: 0 };
+    expect(await host.link.outfit(bare)).toEqual({ ok: true });
+    await play(200);
+    expect(seen(visitor.link)).toEqual(bare);
+
+    const chairs: Exterior = { roof: [8, 9, 10, 11, 1], awning: 3, yard: [2, 5], lights: 2 };
+    const old: Exterior = { ...chairs, lights: 1 };
+    // 잇달아 부탁하면 나중 것이 남는다
+    await Promise.all([host.link.outfit(old), host.link.outfit(chairs)]);
+    for (const wrong of [{ ...chairs, awning: 99 }, { roof: [] }, null])
+      expect(await host.link.room.request('outfit', { to: wrong })).toEqual({ ok: false, reason: 'bad' });
+    await play(200);
+    expect(seen(visitor.link)).toEqual(chairs);
+
+    host.link = await host.enter();
+    await play(200);
+    expect(exteriorCode(seen(host.link) ?? bare)).toBe(exteriorCode(chairs));
+    await host.link.leave();
+    await until('차가 치워진다', () => campers(visitor.link).size === 1);
+    host.link = await host.enter();
+    await play(200);
+    expect(seen(visitor.link)).toEqual(chairs);
     await Promise.all(links.map((link) => link.alive && link.leave()));
     links = [];
   },

@@ -8,6 +8,7 @@ import type {
   CamperReply,
   ChatReply,
   Emoted,
+  Exterior,
   ItemReply,
   Look,
   Mover,
@@ -121,6 +122,8 @@ export interface ZoneLink {
   allow(to: Access): Promise<CamperReply>;
   /** 내 차를 칠한다. 여러 번 부탁해도 결과가 같다 */
   paint(to: Paint): Promise<CamperReply>;
+  /** 지붕 짐, 어닝, 마당, 전구를 정한다. 여러 번 부탁해도 결과가 같다 */
+  outfit(to: Exterior): Promise<CamperReply>;
   /** 내 차에서 내보낸다. id는 접속 번호 */
   kick(id: string): Promise<CamperReply>;
   /** kind는 EMOTES의 번호 */
@@ -289,6 +292,7 @@ export async function enterZone({ url, token, zone, land = LANDS[zone] }: Entran
     },
     allow: (to) => room.request('access', { to }),
     paint: (to) => room.request('paint', { to }, { timeout: ANSWER }),
+    outfit: (to) => room.request('outfit', { to }, { timeout: ANSWER }),
     kick: (id) => room.request('kick', { id }),
     get alive() {
       return alive;

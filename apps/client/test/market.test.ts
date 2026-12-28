@@ -6,11 +6,14 @@ import { free, standing, walk } from '../src/entities/hero.ts';
 import { CAST } from '../src/scenes/market.ts';
 
 const { street: STREET, camps, lot } = MARKET;
-/** 자리가 모두 찬 길. 내 차는 spot에 있다 */
+/** 자리가 모두 차고 마당마다 의자를 내놓은 길. 내 차는 spot에 있다 */
+const YARDS = '1.1.1.1.1.1.1.1.1';
 const full = (spot: number) => {
   const camp = new Camp(MARKET);
   camp.update([
-    ...camps.map((_, i) => [i === spot ? ONLY_HOME : `c${i}`, { spot: i, access: 0 }] as const),
+    ...camps.map(
+      (_, i) => [i === spot ? ONLY_HOME : `c${i}`, { spot: i, access: 0, exterior: YARDS }] as const,
+    ),
     ...(spot < 0 ? [[ONLY_HOME, { spot, access: 0 }] as const] : []),
   ]);
   return { camp, place: camp.placeFor({ home: '', own: ONLY_HOME, barred: '' }) };

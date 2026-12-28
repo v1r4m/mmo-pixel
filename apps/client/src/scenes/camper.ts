@@ -19,16 +19,16 @@ const CAST = [{ look: 2, x: -1.15, y: 0, z: 1.95, way: 2, clip: 'idle' }] as con
 
 /** 차의 원점이 놓인 x */
 const HOME_X = -0.7;
-const STREET: Ground = {
+const street = (params: Params): Ground => ({
   bounds: { left: -12, right: 9, back: -4.9, front: 4.8 },
   blocks: [
-    ...homeBlocks(HOME_X),
+    ...homeBlocks(HOME_X, params.exterior),
     // 여관과 간판 기둥, 가로등
     { left: 6.9, right: 12, back: -6.2, front: -1.9 },
     post(7.5, -2.2),
     post(-7.3, -3),
   ],
-};
+});
 /** 난간 앞. 시선을 들어 도시를 크게 보여 준다 */
 const EDGE: Zone = {
   left: -12,
@@ -101,7 +101,7 @@ export async function createCamp(params: Params): Promise<Stage> {
   set.wire(48, [-1, 8, 2.4], 1.45);
 
   const fleet = await parkFleet(set, [HOME_X]);
-  fleet.park([{ x: HOME_X, livery: { make: 0, paint: params.paint } }]);
+  fleet.park([{ x: HOME_X, livery: { make: 0, paint: params.paint, exterior: params.exterior } }]);
   set.scene.add(mirrored(await createSkyline(set.air.now)));
 
   const bank = new LookBank(8 + params.crowd);
@@ -111,7 +111,7 @@ export async function createCamp(params: Params): Promise<Stage> {
     const seat = worn[look]?.worn;
     return seat ? [{ worn: seat, x, y, z, heading: way * EIGHTH, clip, phase: 0 }] : [];
   });
-  const crowd = new Crowd(bank, strangers(params.crowd, params.seed), STREET, params.seed);
+  const crowd = new Crowd(bank, strangers(params.crowd, params.seed), street(params), params.seed);
   await crowd.ready;
   const everyone = [...cast, ...crowd.people];
   const people = new People(bank, everyone.length);
@@ -125,7 +125,7 @@ export async function createCamp(params: Params): Promise<Stage> {
   const [resident] = cast;
   const tour = tourFrom(fleet, params, {
     home: HOME_X,
-    place: { street: STREET, homes: [{ id: ONLY_HOME, ...floorplan(params.layout, HOME_X) }] },
+    place: { street: street(params), homes: [{ id: ONLY_HOME, ...floorplan(params.layout, HOME_X) }] },
     siteOf: () => HOME_X,
     layoutOf: () => params.layout,
     usual: { pitch: 10, lift: 3.1, toward: { x: 0, pull: 0.6 } },

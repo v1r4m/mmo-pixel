@@ -1,9 +1,13 @@
 import { MARKET } from '@caravan/content';
 import type { Seat } from '@caravan/shared';
 import {
+  BARE,
   Camp,
   CHANNEL_SIZE,
   DEFAULT_LOOKS,
+  exteriorCode,
+  exteriorFrom,
+  FIRST_EXTERIORS,
   FIRST_PAINTS,
   layoutCode,
   layoutFrom,
@@ -62,15 +66,16 @@ const ALLEY: Zone = {
   toward: { x: 3.7, pull: 0.7 },
 };
 
-/** 칠 말고 짐과 살림은 주인의 이름이 정한다: 다시 들어와도 같은 차다. 이름이 없으면 첫 차 */
+/** 녹과 창 안의 살림은 주인의 이름이 정한다: 다시 들어와도 같은 차다. 이름이 없으면 첫 차 */
 const makeOf = (owner: string): number =>
   [...owner].reduce((sum, letter) => (sum * 31 + (letter.codePointAt(0) ?? 0)) % 9973, 0) % MAKES;
-const liveryOf = ({ owner, paint }: ParkedVan): Livery => ({
+const liveryOf = ({ owner, paint, exterior }: ParkedVan): Livery => ({
   make: makeOf(owner),
   paint: paintFrom(paint) ?? PLAIN,
+  exterior: exteriorFrom(exterior) ?? BARE,
 });
-/** 주차장의 문이 달린 차 */
-const LOT_VAN: Livery = { make: 2, paint: FIRST_PAINTS[2] ?? PLAIN };
+/** 주차장의 문이 달린 차. 누구의 것도 아니라 마당은 비어 있다 */
+const LOT_VAN: Livery = { make: 2, paint: FIRST_PAINTS[2] ?? PLAIN, exterior: BARE };
 
 /** 캠프가 늘어선 길: 카메라가 시장을 놓아주고 주인공을 따라간다 */
 const outside = (left: number, right: number): Zone => ({
@@ -196,6 +201,9 @@ export async function createMarket(params: Params): Promise<Stage> {
           owner: spot ? `${spot}` : '',
           layout: mine,
           paint: paintCode(spot ? (FIRST_PAINTS[spot % FIRST_PAINTS.length] ?? PLAIN) : params.paint),
+          exterior: exteriorCode(
+            spot ? (FIRST_EXTERIORS[spot % FIRST_EXTERIORS.length] ?? BARE) : params.exterior,
+          ),
         },
       ] as const,
   );

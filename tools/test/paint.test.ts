@@ -13,7 +13,18 @@ const read = (name: string): Sheet => {
   const { w, h, data } = paintAsset(asset).albedo;
   return { width: w, height: h, data: new Uint8ClampedArray(data) };
 };
-const SKINS = ['side', 'side-2', 'side-3', 'tail', 'nose', 'awning'];
+const SKINS = [
+  'side',
+  'side-2',
+  'side-3',
+  'tail',
+  'nose',
+  'awning',
+  'awning-2',
+  'awning-3',
+  'awning-4',
+  'awning-5',
+];
 const skins = new Map(SKINS.map((name) => [name, { base: read(name), coat: read(`${name}-coat`) }]));
 const skin = (name: string) => skins.get(name) as NonNullable<ReturnType<typeof skins.get>>;
 const stock = { coats: read('coats'), decals: read('decals') };

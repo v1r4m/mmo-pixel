@@ -2,6 +2,7 @@ export * from './camp.ts';
 export * from './camper.ts';
 export * from './chat.ts';
 export * from './constants.ts';
+export * from './exterior.ts';
 export * from './fittings.ts';
 export * from './furniture.ts';
 export * from './home.ts';

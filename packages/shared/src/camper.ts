@@ -47,8 +47,23 @@ export const CAMPER = {
   } satisfies Record<string, Area>,
   awning: { x: 84, y: 98, w: 120 },
   /** 지붕 짐 그림에서 물건마다 차지하는 폭 */
-  load: { crate: 28, bundle: 40, tire: 24, can: 16, plant: 28, trunk: 24, cooler: 26, dish: 16 },
+  load: {
+    crate: 28,
+    bundle: 40,
+    tire: 24,
+    can: 16,
+    plant: 28,
+    trunk: 24,
+    cooler: 26,
+    dish: 16,
+    solar: 40,
+    bike: 40,
+    drum: 36,
+    mats: 28,
+  },
   loadHeight: 32,
+  /** 마당에 내놓는 자리의 왼쪽 끝과 폭, 그리고 깊이(m). 차례는 `Exterior.yard` */
+  yard: { at: [18, 90], w: 56, back: 0.3, front: 0.86 },
 } as const;
 
 /** 짐 그림에서 물건의 왼쪽 끝 */
@@ -60,6 +75,41 @@ export function loadAt(item: keyof typeof CAMPER.load): number {
   }
   return x;
 }
+
+type Patch = readonly [u: number, v: number, w: number, h: number];
+/** 야외 가구와 전구 그림에서 조각마다의 자리. 아래에서 잰다 */
+export const YARD_SHEET = {
+  chairBack: [0, 0, 22, 30],
+  chairFront: [22, 0, 22, 20],
+  chairSeat: [44, 0, 22, 14],
+  chairArm: [44, 14, 3, 14],
+  redBack: [0, 32, 22, 30],
+  redFront: [22, 32, 22, 20],
+  redSeat: [44, 32, 22, 14],
+  redArm: [44, 46, 3, 14],
+  deckCloth: [66, 0, 24, 40],
+  deckLegs: [66, 42, 24, 14],
+  tableTop: [90, 0, 30, 14],
+  tableFront: [90, 14, 30, 20],
+  benchFront: [120, 0, 50, 15],
+  benchTop: [120, 15, 50, 12],
+  stoolFront: [170, 0, 14, 14],
+  stoolTop: [170, 14, 14, 10],
+  kettle: [186, 0, 13, 11],
+  mug: [200, 0, 6, 6],
+  radio: [186, 12, 16, 12],
+  boxFront: [208, 0, 18, 15],
+  boxTop: [208, 15, 18, 13],
+  wire: [240, 0, 8, 8],
+  bulbWarm: [90, 40, 6, 9],
+  bulbRose: [98, 40, 6, 9],
+  bulbSky: [106, 40, 6, 9],
+  star: [122, 40, 4, 5],
+  lampRed: [130, 40, 12, 15],
+  lampCream: [144, 40, 12, 15],
+  lampTeal: [158, 40, 12, 15],
+} as const satisfies Record<string, Patch>;
+export type YardPatch = keyof typeof YARD_SHEET;
 
 /** 윤곽 안쪽인가. 짝수-홀수 규칙 */
 export function insideCamper(x: number, y: number): boolean {

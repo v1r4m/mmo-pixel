@@ -3,7 +3,7 @@ import { CAMPER, loadAt } from '@caravan/shared';
 import { defineAsset } from '../kit/asset.ts';
 import type { Texel } from '../kit/tile.ts';
 import { createField, paintTile } from '../kit/tile.ts';
-import { RAMPS as R } from '../ramps.ts';
+import { COATS, RAMPS as R } from '../ramps.ts';
 import type { Coated } from './body.bake.ts';
 import { coatOf } from './body.bake.ts';
 
@@ -112,37 +112,148 @@ const ITEMS: Readonly<Record<keyof typeof CAMPER.load, Draw>> = {
     if (r > 8) return null;
     return { ramp: R.tile, step: r > 6.6 ? 8 : 5, height: r > 6.6 ? 3 : r / 2 - 2, rough: 0.4 };
   },
+  // 받침다리로 비스듬히 세운 태양판. 한 장은 칸이 깨졌다
+  solar(x, y) {
+    if (y < 5)
+      return x === 6 || x === 7 || x === 32 || x === 33 ? { ramp: R.steel, step: 5, rough: 0.4 } : null;
+    if (x < 1 || x > 38 || y > 24) return null;
+    if (x < 3 || x > 36 || y < 7 || y > 22 || x === 19 || x === 20)
+      return { ramp: R.zinc, step: y > 22 ? 7 : 5, height: 3, rough: 0.35 };
+    const [cx, cy] = [Math.floor((x - 3) / 4), Math.floor((y - 7) / 4)];
+    const line = (x - 3) % 4 === 3 || (y - 7) % 4 === 3;
+    const dead = cx === 6 && cy === 1;
+    if (dead) return { ramp: R.frame, step: (x + y) % 3 ? 1 : 3, height: -2, rough: 0.9 };
+    return {
+      ramp: COATS.navy,
+      step: line ? 5 : f.hash(cx, cy, 21) > 0.6 ? 4 : 3,
+      height: line ? 1 : 0,
+      rough: 0.5,
+    };
+  },
+  // 옆으로 세워 묶은 자전거
+  bike(x, y) {
+    const seg = (ax: number, ay: number, bx: number, by: number, r = 0.9): boolean => {
+      const [dx, dy] = [bx - ax, by - ay];
+      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(x - ax - dx * t, y - ay - dy * t) < r;
+    };
+    if (seg(13, 22, 18, 22, 1.2)) return { ramp: R.wood, step: 3, height: 3, rough: 0.8 };
+    if (seg(27, 23, 31, 24) || seg(31, 24, 32, 22)) return { ramp: R.steel, step: 6, height: 2, rough: 0.4 };
+    if (
+      seg(8, 8, 15, 20) ||
+      seg(15, 20, 19, 8) ||
+      seg(8, 8, 19, 8) ||
+      seg(19, 8, 28, 19) ||
+      seg(15, 18, 28, 19) ||
+      seg(31, 8, 27, 23)
+    )
+      return { ramp: R.tarpRed, step: 6, height: 3, rough: 0.35 };
+    for (const cx of [8, 31]) {
+      const r = Math.hypot(x - cx, y - 8);
+      if (r < 1.6) return { ramp: R.steel, step: 6, height: 2, rough: 0.4 };
+      if (r <= 8.2 && r > 6.4) return { ramp: R.frame, step: r > 7.3 ? 2 : 6, rough: 0.8 };
+      if (r <= 6.4 && (x === cx || y === 8)) return { ramp: R.steel, step: 5, rough: 0.4 };
+    }
+    return null;
+  },
+  // 나란히 세운 파란 물통 둘. 흰 마개와 손잡이 구멍
+  drum(x, y) {
+    const [lx, second] = x < 18 ? [x - 2, false] : [x - 19, true];
+    if (lx < 0 || lx > 14) return null;
+    if (y > 17)
+      return y < 21 && lx > 1 && lx < 6 ? { ramp: R.tile, step: y === 20 ? 8 : 6, rough: 0.4 } : null;
+    const slope = Math.max(0, y - 14);
+    if (lx < slope || lx > 14 - Math.floor(slope / 2)) return null;
+    if (y > 11 && y < 15 && lx > 7 && lx < 12) return { ramp: R.frame, step: 1, height: -3, rough: 0.9 };
+    const label = second && y > 3 && y < 8 && lx > 3 && lx < 11;
+    if (label) return { ramp: R.tile, step: y === 5 && lx < 9 && lx > 4 ? 3 : 6, height: 1, rough: 0.8 };
+    const rib = y === 2 || y === 9;
+    const edge = lx === 0 || lx === 14 || y === 0;
+    return { ramp: COATS.sky, step: BODY + (rib ? 2 : 0) - (edge ? 1 : 0), height: rib ? 2 : 0, rough: 0.5 };
+  },
+  // 돌돌 만 담요와 돗자리. 끝이 보이게 쌓았다
+  mats(x, y) {
+    const rolls = [
+      [7, 6.5, R.leaf],
+      [20, 6.5, COATS.mustard],
+      [13.5, 17, COATS.plum],
+    ] as const;
+    for (const [cx, cy, ramp] of rolls) {
+      const [dx, dy] = [x - cx, y - cy];
+      const r = Math.hypot(dx, dy);
+      if (r > 6.5) continue;
+      const coil = (r + Math.atan2(dy, dx) / Math.PI + 6) % 2.4 < 0.9;
+      return { ramp, step: r < 1.4 ? 2 : coil ? 3 : 6, height: coil ? -3 : 2, rough: 0.95 };
+    }
+    return null;
+  },
 };
 
 const NAMES = Object.keys(CAMPER.load) as (keyof typeof CAMPER.load)[];
 const wide = NAMES.reduce((sum, name) => sum + CAMPER.load[name], 0);
 
 const AWNING = [128, 64] as const;
+type Cloth = Pick<Coated, 'zone' | 'ramp'>;
+const DYED: Cloth = { zone: 2, ramp: R.sun };
+const PALE: Cloth = { zone: 1, ramp: R.tarpCream };
+type Pattern = (u: number, v: number) => Cloth;
+/** 민무늬에 밝은 단 */
+const PLAIN_CLOTH: Pattern = (_, v) => (v >= 54 || v === 50 || v === 51 ? PALE : DYED);
+/** 헌 천을 이어 붙인 것 */
+/** 조각마다 바랜 정도가 다르다 */
+const PATCHED: Pattern = (u, v) => {
+  const row = Math.min(2, Math.floor(v / 18));
+  const patch = Math.floor((u + row * 7) / 16) % 8;
+  return f.hash(patch, row, 31) > 0.55 ? PALE : DYED;
+};
+/** 천의 무늬들. 차례는 `Exterior.awning`에서 1을 뺀 것이다. 색은 차의 칠을 따른다 */
+const CLOTHS: readonly Pattern[] = [
+  // 줄무늬
+  (u) => (Math.floor(u / 8) % 2 ? PALE : DYED),
+  PLAIN_CLOTH,
+  // 넓은 줄
+  (u) => (Math.floor((u + 12) / 24) % 2 ? PALE : DYED),
+  // 물방울
+  (u, v) => {
+    const row = Math.floor(v / 8);
+    const [x, y] = [((u + (row % 2) * 8) % 16) - 7.5, (v % 8) - 3.5];
+    return v < 54 && Math.hypot(x, y) < 2.8 ? PALE : DYED;
+  },
+  PATCHED,
+];
+
 /** 위 54줄은 천, 아래 10줄은 물결 모양 단 */
-function awning(u: number, v: number): Coated | null {
+function awning(u: number, v: number, cloth: Pattern): Coated | null {
   const band = Math.floor(u / 8);
-  const ramp = band % 2 ? R.tarpCream : R.sun;
-  const zone = band % 2 ? 1 : 2;
+  // 기운 자리와 뜯긴 자리는 천마다 다르다
+  const which = CLOTHS.indexOf(cloth);
+  const [mended, torn] = [[70, 22, 96, 40, 84][which] ?? 70, [3, 11, 5, 13, 2][which]];
+  const { zone, ramp } = cloth(u, v) as Required<Cloth>;
   if (v >= 54) {
     const lu = u % 8;
-    // 단은 띠마다 길이가 조금씩 다르고, 한 조각은 뜯겨 나갔다
-    const lv = v - 54 + Math.floor(f.hash(band, 0, 10) * 3) + (band === 9 ? 3 : 0);
-    if (lv > 9 || (lv > 5 && Math.hypot(lu - 3.5, lv - 5) > 4)) return null;
+    // 끝이 둥근 단. 한 조각은 반쯤 뜯겨 나갔다
+    const lv = v - 54 + (band === torn ? 4 : 0);
+    const corner = Math.min(lu, 7 - lu);
+    if (lv > 9 || (lv > 7 && corner < lv - 7)) return null;
     return { zone, ramp, step: BODY + (v === 54 ? -1 : 1), height: v === 54 ? -2 : 1, rough: 0.8 };
   }
+  // 폭을 이어 붙인 솔기. 조각천은 조각마다 바늘땀이 보인다
+  const seam = cloth(u - 1, v).zone !== zone || cloth(u, v - 1).zone !== zone;
+  const stitch = cloth === PATCHED ? seam && (u + v) % 4 < 3 : cloth === PLAIN_CLOTH && u % 32 === 0;
   const stain = f.patches(u, v, 32, 7);
-  const mend = u > 70 && u < 84 && v > 14 && v < 26;
+  const mu = u - mended;
+  const mend = mu > 0 && mu < 14 && v > 14 && v < 26;
   if (mend)
     return {
       ramp: R.signOlive,
-      step: u === 71 || u === 83 || v === 15 || v === 25 ? 6 : 4,
+      step: mu === 1 || mu === 13 || v === 15 || v === 25 ? 6 : 4,
       height: 2,
       rough: 0.9,
     };
   return {
     zone,
     ramp,
-    step: BODY + 1 - (stain > 0.6 ? 1 : 0),
+    step: BODY + 1 - (stain > 0.6 ? 1 : 0) - (stitch ? 2 : 0),
     height: Math.sin(u / 5 + Math.sin(u / 17) * 2) * (1 + v / 12),
     rough: 0.8,
   };
@@ -159,11 +270,17 @@ export default [
       });
     },
   }),
-  defineAsset({
-    id: 'camper/awning',
-    size: AWNING,
-    maps: { relief: 0.4 },
-    paint: (pb, rough) => paintTile(pb, rough, awning),
+  ...CLOTHS.flatMap((cloth, i) => {
+    const id = i ? `awning-${i + 1}` : 'awning';
+    const at = (u: number, v: number): Coated | null => awning(u, v, cloth);
+    return [
+      defineAsset({
+        id: `camper/${id}`,
+        size: AWNING,
+        maps: { relief: 0.4 },
+        paint: (pb, rough) => paintTile(pb, rough, at),
+      }),
+      coatOf(id, AWNING, at),
+    ];
   }),
-  coatOf('awning', AWNING, awning),
 ];

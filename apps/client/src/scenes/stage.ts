@@ -18,8 +18,10 @@ export interface ParkedVan {
   readonly owner: string;
   /** `layoutCode`로 적은 가구 */
   readonly layout: string;
-  /** `paintCode`로 적은 겉모습 */
+  /** `paintCode`로 적은 칠 */
   readonly paint: string;
+  /** `exteriorCode`로 적은 바깥 꾸밈 */
+  readonly exterior: string;
 }
 
 /** 아직 정하지 않은 배치 */
