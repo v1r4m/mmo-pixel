@@ -2,6 +2,7 @@ import { createCamp } from './camper.ts';
 import { createLights } from './lights.ts';
 import { createMaterials } from './materials.ts';
 import { createOverlook } from './overlook.ts';
+import { createParts } from './parts.ts';
 import { createPeople } from './people.ts';
 import { createSigns } from './signs.ts';
 import type { StageFactory } from './stage.ts';
@@ -14,6 +15,7 @@ export const STAGES: Readonly<Record<string, StageFactory>> = {
   lights: createLights,
   materials: createMaterials,
   overlook: createOverlook,
+  parts: createParts,
   people: createPeople,
   signs: createSigns,
   studio: createStudio,

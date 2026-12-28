@@ -11,6 +11,7 @@ import { bakedMaterial, loadBakedMaps } from '../engine/textures.ts';
 import type { Wetness } from '../engine/wet.ts';
 import { Mirror, mirrored } from '../engine/wet.ts';
 import { Air } from '../world/air.ts';
+import type { Building } from '../world/parts.ts';
 import type { Floor, Shelter, Vent } from '../world/weather.ts';
 import { createRain, createSplashes, createSteam } from '../world/weather.ts';
 import { createWire } from '../world/wires.ts';
@@ -98,6 +99,16 @@ export class StageSet<Id extends string> {
   /** 어두운 철물. 자리는 상자의 가운데 */
   steel(w: number, h: number, d: number, at: Vec): void {
     this.#add(new Mesh(box(w, h, d), this.#steel), at);
+  }
+
+  /** 부품으로 지은 건물들을 재질마다 한 덩어리로 세운다 */
+  async raise(building: Building<Id>): Promise<void> {
+    const fittings = bakedMaterial(await loadBakedMaps('parts/fittings'));
+    for (const [id, geometry] of building.shapes()) {
+      const material =
+        id === 'steel' ? this.#steel : id === 'fittings' ? fittings : this.#materials[id as Id];
+      mirrored(this.#add(new Mesh(geometry, material), [0, 0, 0]));
+    }
   }
 
   /** 바람에 흔들리는 전선. at은 묶인 두 끝의 가운데 */

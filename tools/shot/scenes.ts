@@ -102,6 +102,8 @@ export const SHOTS: readonly ShotScene[] = [
   },
   { id: 'crowd-night', scene: 'camper', crowd: 39, hour: 22, weather: 'clear', seed: 1, t: 2 },
   { id: 'crowd-rain', scene: 'camper', crowd: 39, hour: 22, weather: 'rain', seed: 1, t: 2 },
+  { id: 'parts-night', scene: 'parts', hour: 22, weather: 'clear', seed: 1, t: 2 },
+  { id: 'parts-day', scene: 'parts', hour: 13, weather: 'clear', seed: 1, t: 2 },
   { id: 'materials-night', scene: 'materials', hour: 22, weather: 'clear', seed: 1, t: 2 },
   { id: 'materials-day', scene: 'materials', hour: 13, weather: 'clear', seed: 1, t: 2 },
   { id: 'people-night', scene: 'people', hour: 22, weather: 'clear', seed: 1, t: 2 },
