@@ -1,57 +1,60 @@
+import type { Place } from '@caravan/shared';
 import { FIRST_HOME, floorplan, ONLY_HOME } from '@caravan/shared';
+import { uniform } from 'three/tsl';
+import { Vector3 } from 'three/webgpu';
 import type { Framing, Zone } from '../engine/framing.ts';
 import type { Params } from '../engine/params.ts';
 import { mirrored } from '../engine/wet.ts';
-import type { Ground, Hero, Home as House } from '../entities/hero.ts';
+import type { Hero } from '../entities/hero.ts';
 import { pass, standing, stepped } from '../entities/hero.ts';
-import type { Camper } from '../world/camper.ts';
-import { createCamper, HOME_SLOTS } from '../world/camper.ts';
+import { createCamper, createShells, HOME_SLOTS } from '../world/camper.ts';
+import { Fleet, SHELLS } from '../world/fleet.ts';
 import type { StageSet } from './set.ts';
 import type { Stage, Tour } from './stage.ts';
 
 export const EIGHTH = Math.PI / 4;
 
-export interface Home {
-  readonly camper: Camper;
-  readonly plan: House;
-  readonly x: number;
-  /** 장면을 마친 뒤 부른다: 방의 재질을 방의 등에만 잇는다 */
-  wire(stage: Stage): void;
+/** 차들을 세울 자리를 마련한다. 문이 있는 옆면이 z 0이고, 첫 자리가 장면의 얼굴이다 */
+export async function parkFleet<Id extends string>(
+  set: StageSet<Id>,
+  sites: readonly number[],
+): Promise<Fleet> {
+  const count = Math.min(SHELLS, sites.length);
+  const [camper, shells] = await Promise.all([createCamper(), createShells(count)]);
+  const smokes = shells.map(() => ({ at: new Vector3(), shown: uniform(0) }));
+  const face = [...sites].sort((a, b) => a - b).indexOf(sites[0] ?? 0) % count;
+  smokes.forEach(({ at, shown }, i) => {
+    set.steam(at, 0.5, 0.8 + ((i - face + count) % count) * 1.7, shown);
+  });
+  set.shelter(camper.gone);
+  const fleet = new Fleet(camper, shells, smokes, sites);
+  for (const object of fleet.objects) set.scene.add(mirrored(object));
+  return fleet;
 }
 
-/** 캠핑카를 세운다. 문이 있는 옆면이 z 0이다 */
-export async function parkHome<Id extends string>(set: StageSet<Id>, x: number): Promise<Home> {
-  const camper = await createCamper();
-  camper.object.position.set(x, 0, 0);
-  set.scene.add(mirrored(camper.object));
-  const [cx, cy, cz] = camper.chimney;
-  set.steam([cx + x, cy, cz], 0.5, 0.8, camper.shown);
-  const { min: low, max: high } = camper.room.clone().translate(camper.object.position);
-  set.shelter({ low, high, opened: camper.gone });
-  return {
-    camper,
-    plan: { id: ONLY_HOME, ...floorplan(FIRST_HOME, x) },
-    x,
-    wire({ lamps }) {
-      if (lamps) camper.wire([...set.air.ambient, ...lamps.fixed(HOME_SLOTS)]);
-    },
-  };
+/** 장면을 마친 뒤 부른다: 방의 재질을 방의 등에만 잇는다 */
+export function wireHome<Id extends string>(fleet: Fleet, set: StageSet<Id>, { lamps }: Stage): void {
+  if (lamps) fleet.camper.wire([...set.air.ambient, ...lamps.fixed(HOME_SLOTS)]);
 }
 
 interface Walkabout {
-  readonly street: Ground;
+  /** 혼자 걸을 때의 집 */
+  readonly home: number;
+  readonly place: Place;
   readonly usual: Framing;
   readonly zones: readonly Zone[];
   /** 주소에 자리를 적지 않았을 때 서는 곳 */
   readonly start: Hero;
+  /** 이 열쇠의 차가 선 x */
+  siteOf(key: string): number;
   /** 주인공의 자세를 그림에 옮긴다 */
   show(hero: Hero): void;
 }
 
 /** 집을 드나들며 걷는 장면 */
-export function tourFrom({ camper, plan, x }: Home, params: Params, about: Walkabout): Tour {
+export function tourFrom(fleet: Fleet, params: Params, about: Walkabout): Tour {
   const { hero: spot, inside } = params;
-  const { door } = plan;
+  const { door } = floorplan(FIRST_HOME, about.home);
   const from = (): Hero => {
     if (spot)
       return {
@@ -67,7 +70,7 @@ export function tourFrom({ camper, plan, x }: Home, params: Params, about: Walka
         phase: ((params.frozenAt ?? 0) * 1.25) % 1,
       };
     // 난로 앞
-    if (inside === 1) return standing(x + 0.15, -1.5, 3 * EIGHTH, 17 / 32, 1, ONLY_HOME);
+    if (inside === 1) return standing(about.home + 0.15, -1.5, 3 * EIGHTH, 17 / 32, 1, ONLY_HOME);
     if (inside === 0) return about.start;
     // 문을 지나는 한순간
     return {
@@ -79,12 +82,16 @@ export function tourFrom({ camper, plan, x }: Home, params: Params, about: Walka
   };
   return {
     start: from(),
-    place: { street: about.street, homes: [plan] },
+    place: about.place,
     usual: about.usual,
     zones: about.zones,
-    indoors: { pitch: 15, lift: 1.42, toward: { x: x - 0.3, pull: 0.75 } },
+    indoors: ({ home }) => ({
+      pitch: 15,
+      lift: 1.42,
+      toward: { x: about.siteOf(home) - 0.3, pull: 0.75 },
+    }),
     show(hero) {
-      camper.open(hero.within);
+      fleet.show(hero.x, hero.within, hero.home ? about.siteOf(hero.home) : undefined);
       about.show(hero);
     },
   };

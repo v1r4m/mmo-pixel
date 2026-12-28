@@ -83,7 +83,7 @@ export interface Floor {
   readonly y: number;
 }
 
-/** 비가 들지 않는 상자. 지붕이 있는 실내 */
+/** 비가 들지 않는 상자. 지붕이 있는 실내. 두 모서리는 장면이 도는 동안 옮겨도 된다 */
 export interface Shelter {
   readonly low: Vector3;
   readonly high: Vector3;
@@ -133,23 +133,25 @@ export function createRain(now: Weathering, lamps: LampPool, shelters: readonly 
   const on = cell.x.equal(floor(cell.y.div(9)));
   const long = varying(floor(pick(4).mul(9).add(9)));
   const lot = varying(pick(6));
+  const rooms = shelters.map(({ low, high, opened }) => ({ low: uniform(low), high: uniform(high), opened }));
+  type Corners = Pick<(typeof rooms)[number], 'low' | 'high'>;
   /** 빗방울을 지나는 눈길이 z의 벽에서 이 네모에 닿는가 */
-  const covers = ({ low, high }: Shelter, z: number): Node<'bool'> => {
+  const covers = ({ low, high }: Corners, z: Node<'float'>): Node<'bool'> => {
     const reach = cameraPosition.z.sub(z).div(cameraPosition.z.sub(at.z).max(0.1));
     const hit = varying(cameraPosition.add(at.sub(cameraPosition).mul(reach)));
     return hit.x
       .greaterThan(low.x)
       .and(hit.x.lessThan(high.x))
       .and(hit.y.greaterThan(low.y))
-      .and(hit.y.lessThan(high.y + DROP_H / TEXELS_PER_METER));
+      .and(hit.y.lessThan(high.y.add(DROP_H / TEXELS_PER_METER)));
   };
-  const seen = shelters.map((room) =>
+  const seen = rooms.map((room) =>
     at.z
       .greaterThan(room.low.z)
       .and(lot.lessThan(room.opened))
       .and(covers(room, room.high.z).or(covers(room, room.low.z))),
   );
-  const dry = shelters.map(({ low, high }) =>
+  const dry = rooms.map(({ low, high }) =>
     at.x
       .greaterThan(low.x)
       .and(at.x.lessThan(high.x))
@@ -219,7 +221,8 @@ export function createSplashes(now: Weathering, lamps: LampPool, floors: readonl
 const STEAM = { w: 96, h: 112, columns: 8, rows: 6, fps: 12, foot: 44 };
 
 export interface Vent {
-  readonly at: readonly [x: number, y: number, z: number];
+  /** 장면이 도는 동안 옮겨도 된다 */
+  readonly at: Vector3;
   /** 짙기, 0..1 */
   readonly thick: number;
   /** 되풀이를 어긋나게 한다, 초 */
@@ -232,7 +235,7 @@ export interface Vent {
 export async function createSteam(now: Weathering, lamps: LampPool, vents: readonly Vent[]): Promise<Mesh[]> {
   const sheet = await loadBaked('fx/steam', 'a');
   sheet.generateMipmaps = false;
-  return vents.map(({ at: [x, y, z], thick, late, shown }) => {
+  return vents.map(({ at, thick, late, shown }) => {
     const { w, h, columns, rows, fps, foot: root } = STEAM;
     const frame = floor(clock.add(late).mul(fps)).mod(columns * rows);
     const corner = vec2(frame.mod(columns), float(rows - 1).sub(floor(frame.div(columns))));
@@ -241,7 +244,7 @@ export async function createSteam(now: Weathering, lamps: LampPool, vents: reado
     const ink = texels(sheet, corner.add(inner).div(vec2(columns, rows))) as unknown as Node<'vec4'>;
     const rise = floor(uv().y.mul(h)).div(h);
     const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-    const base = vec3(x, y, z);
+    const base = uniform(at);
     // 아래와 위의 빛을 재서 높이로 섞는다. 등불에서 올라올수록 색이 식는다
     const foot = varying(lampsAt(base.add(vec3(0, 0.5, 0.1)), lamps));
     const head = varying(lampsAt(base.add(vec3(0, 2.6, 0.1)), lamps));
@@ -259,7 +262,10 @@ export async function createSteam(now: Weathering, lamps: LampPool, vents: reado
     // 뒤의 간판이 김에 가린 만큼 덜 번진다
     material.mrtNode = mrt({ emissive: vec4(0, 0, 0, alpha) });
     const mesh = new Mesh(new PlaneGeometry(w / TEXELS_PER_METER, h / TEXELS_PER_METER), material);
-    mesh.position.set(x + (w / 2 - root) / TEXELS_PER_METER, y + h / 2 / TEXELS_PER_METER, z);
+    material.positionNode = positionLocal
+      .add(vec3((w / 2 - root) / TEXELS_PER_METER, h / 2 / TEXELS_PER_METER, 0))
+      .add(base);
+    mesh.frustumCulled = false;
     return mesh;
   });
 }

@@ -1,4 +1,4 @@
-import type { PersonReply, ReportReason } from '@caravan/shared';
+import type { CamperReply, PersonReply, ReportReason } from '@caravan/shared';
 import { TEXELS_PER_METER } from '@caravan/shared';
 import type { Lens } from '../engine/lens.ts';
 import { onScreen } from '../engine/lens.ts';
@@ -33,20 +33,18 @@ export function pick(
     .sort((a, b) => b.z - a.z)[0];
 }
 
-/** 사람을 누르면 뜨는 작은 창: 말 가리기와 신고 */
+type Link = Pick<ZoneLink, 'about' | 'block' | 'report' | 'kick' | 'own'>;
+
+/** 사람을 누르면 뜨는 작은 창: 말 가리기와 신고, 내 차에서는 내보내기 */
 export class PersonMenu {
   readonly #panel = document.createElement('div');
-  readonly #link: () => Pick<ZoneLink, 'about' | 'block' | 'report'>;
+  readonly #link: () => Link;
   readonly #canvas: HTMLElement;
   #scene: { me: Head; others: readonly Head[]; lens: Lens; height: number } | undefined;
   /** 열 때마다 는다. 늦게 온 답이 다른 사람의 창을 고치지 않게 한다 */
   #turn = 0;
 
-  constructor(
-    host: HTMLElement,
-    canvas: HTMLElement,
-    link: () => Pick<ZoneLink, 'about' | 'block' | 'report'>,
-  ) {
+  constructor(host: HTMLElement, canvas: HTMLElement, link: () => Link) {
     this.#link = link;
     this.#canvas = canvas;
     this.#panel.setAttribute('role', 'dialog');
@@ -68,6 +66,8 @@ export class PersonMenu {
   }
 
   update(me: Head, others: readonly Head[], lens: Lens, height: number): void {
+    // 차를 드나들면 그 자리의 이야기가 끝난다
+    if (this.#scene && this.#scene.me.home !== me.home) this.#close();
     this.#scene = { me, others, lens, height };
   }
 
@@ -93,7 +93,7 @@ export class PersonMenu {
     const px = letterScale(this.#scene?.height ?? 1080) / devicePixelRatio;
     const wide = 130 * px;
     this.#panel.hidden = false;
-    this.#panel.style.cssText = `position:absolute;box-sizing:border-box;width:${wide}px;padding:${5 * px}px;background:${INK.plate};border:${px}px solid ${INK.line};color:${INK.text};font:${EM * px}px/${LINE * px}px ${FAMILY};user-select:none`;
+    this.#panel.style.cssText = `position:absolute;box-sizing:border-box;width:${wide}px;padding:${5 * px}px;background:${INK.plate};border:${px}px solid ${INK.line};color:${INK.text};font:${EM * px}px/${LINE * px}px ${FAMILY};word-break:keep-all;user-select:none`;
     if (reply.ok) this.#home(id, name, reply.blocked);
     else this.#fill(name, '지금은 할 수 없어요', []);
     // 가장 긴 화면(신고 까닭)이 들어갈 자리를 남긴다
@@ -103,6 +103,7 @@ export class PersonMenu {
 
   #home(id: string, name: string, blocked: boolean, note = ''): void {
     this.#fill(name, note, [
+      ...(this.#hosting(id) ? [['내보내기', () => this.#kick(id, name, blocked)] as const] : []),
       [
         blocked ? '다시 듣기' : '말 가리기',
         () =>
@@ -128,6 +129,25 @@ export class PersonMenu {
           ]),
       ],
     ]);
+  }
+
+  /** 내 차 안에서 내 손님을 보고 있는지 */
+  #hosting(id: string): boolean {
+    const { own } = this.#link();
+    const guest = this.#scene?.others.find((who) => who.id === id);
+    return own !== '' && this.#scene?.me.home === own && guest?.home === own;
+  }
+
+  async #kick(id: string, name: string, blocked: boolean): Promise<void> {
+    const turn = this.#turn;
+    this.#fill(name, '…', []);
+    const reply = await this.#link()
+      .kick(id)
+      .catch((): CamperReply => ({ ok: false, reason: 'bad' }));
+    if (turn !== this.#turn) return;
+    // 떠난 사람에게는 '내보내기'가 다시 뜨지 않는다
+    if (reply.ok) this.#fill(name, '내보냈어요. 출입을 다시 정할 때까지 들어오지 못해요', []);
+    else this.#home(id, name, blocked, '지금은 할 수 없어요');
   }
 
   /** 답을 기다리는 동안 두 번 누르지 못하게 한다 */

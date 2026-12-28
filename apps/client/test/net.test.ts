@@ -98,9 +98,9 @@ function wander(seed: number): (at: Mover, t: number) => Steer {
   };
 }
 
-/** 집에 들어갔다 나오기를 되풀이한다 */
-function commute(): (at: Mover, t: number) => Steer {
-  const { door } = floorplan(FIRST_HOME, MARKET.lot);
+/** 문이 at에 있는 집에 들어갔다 나오기를 되풀이한다 */
+function commute(at: number): (at: Mover, t: number) => Steer {
+  const door = { ...floorplan(FIRST_HOME, 0).door, x: at };
   let home = true;
   return ({ x, z, within }) => {
     if (home && within === 1 && z < door.inside - 0.3) home = false;
@@ -119,13 +119,20 @@ test.concurrent('지연과 손실이 있어도 예측이 서버와 맞는다: �
   const [near, far] = await Promise.all([wire(75, 0.02, 1), wire(150, 0.02, 2)]);
   const runs = [near, near, far, far].map(async (url, i) => {
     const link = await enter(url);
+    await play(link, 0.5, () => STILL);
+    // 저마다의 차가 먼 자리에 있을 수 있다. 문 앞에서 시작한다
+    const door = [...link.doors()].find(({ mine }) => mine)?.x ?? Number.NaN;
+    if (i % 2) {
+      link.room.send('put', [door, 2]);
+      await play(link, 1, () => STILL);
+    }
     const corrections: number[] = [];
     link.onCorrect((metres) => corrections.push(metres));
     let doors = 0;
     let rolls = 0;
     let far = 0;
     let within = 0;
-    await play(link, 12, i % 2 ? commute() : wander(i), (at, dt) => {
+    await play(link, 12, i % 2 ? commute(door) : wander(i), (at, dt) => {
       if (at.within === 1 && within < 1) doors++;
       if (at.gait === 'roll') rolls++;
       if (at.gait !== 'idle') far += dt;

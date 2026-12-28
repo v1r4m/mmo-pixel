@@ -1,5 +1,5 @@
 import type { Material } from 'three/webgpu';
-import { Light, Mesh, MeshStandardNodeMaterial, Scene } from 'three/webgpu';
+import { Light, Mesh, MeshStandardNodeMaterial, Scene, Vector3 } from 'three/webgpu';
 import { seeThrough } from '../engine/dither.ts';
 import { box, plane } from '../engine/geometry.ts';
 import type { Lamp } from '../engine/lamps.ts';
@@ -119,15 +119,18 @@ export class StageSet<Id extends string> {
   }
 
   /** 김이 나오는 곳. late는 되풀이를 어긋나게 하는 초 */
-  steam(at: Vec, thick: number, late: number, shown?: Vent['shown']): void {
-    this.#vents.push({ at, thick, late, ...(shown && { shown }) });
+  steam(at: Vec | Vector3, thick: number, late: number, shown?: Vent['shown']): void {
+    this.#vents.push({
+      at: at instanceof Vector3 ? at : new Vector3(...at),
+      thick,
+      late,
+      ...(shown && { shown }),
+    });
   }
 
   /** 비가 들지 않는 방 */
-  shelter(room: Shelter): void {
-    this.#shelters.push(room);
-    LIT.room.low.copy(room.low);
-    LIT.room.high.copy(room.high);
+  shelter(opened: Shelter['opened']): void {
+    this.#shelters.push({ ...LIT.room, opened });
   }
 
   /** 빛나는 등갓과 거기서 나오는 빛. offset은 등갓에서 빛까지. 빛이 없으면 이웃한 등의 빛에 얹힌다 */

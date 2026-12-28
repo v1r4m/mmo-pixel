@@ -43,6 +43,8 @@ export interface Puddle {
   /** 반지름, m */
   readonly w: number;
   readonly d: number;
+  /** 길게 이어지는 길의 웅덩이: from과 to 사이에서 every미터마다 크기를 바꾸며 되풀이된다 */
+  readonly along?: { readonly every: number; readonly from: number; readonly to: number };
 }
 
 export interface Wetness {
@@ -122,16 +124,31 @@ export class Mirror {
       .mul(0.09)
       .add(sin(at.x.mul(5.9).sub(at.y.mul(4.3))).mul(0.05))
       .add(sin(at.x.mul(13).add(at.y.mul(19))).mul(0.025));
-    return this.#wet.puddles.reduce<Node<'float'>>(
-      (deepest, { x, z, w, d }) =>
-        max(
+    return this.#wet.puddles.reduce<Node<'float'>>((deepest, { x, z, w, d, along }) => {
+      const off = at.sub(vec2(x, z));
+      if (!along)
+        return max(
           deepest,
           float(1)
-            .sub(at.sub(vec2(x, z)).div(vec2(w, d)).length())
+            .sub(off.div(vec2(w, d)).length())
             .add(wobble),
+        );
+      const lap = floor(off.x.div(along.every).add(0.5));
+      const size = hash(lap.add(x + 700))
+        .mul(0.6)
+        .add(0.55);
+      const near = vec2(off.x.sub(lap.mul(along.every)), off.y.add(hash(lap.add(x + 900)).sub(0.5)));
+      return max(
+        deepest,
+        select(
+          at.x.greaterThan(along.from).and(at.x.lessThan(along.to)),
+          float(1)
+            .sub(near.div(vec2(w, d).mul(size)).length())
+            .add(wobble),
+          float(-1),
         ),
-      float(-1),
-    );
+      );
+    }, float(-1));
   }
 
   /** 물방울 고리: x는 마루의 밝기, y는 비친 그림을 미는 양 */

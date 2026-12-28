@@ -23,6 +23,9 @@ export class Lamp extends Object3D {
   /** 깜빡임, 0..1. 고를 때는 보지 않는다: 깜빡일 때마다 다른 빛과 자리를 바꾸면 안 된다 */
   level = 1;
 
+  /** 자리를 비켜 주는 정도, 0..1. 깜빡임과 달리 고를 때도 본다: 0이면 없는 등이다 */
+  share = 1;
+
   constructor(color: number, power: number, reach: number, casts = false, slot = casts ? 0 : undefined) {
     super();
     this.color = new Color(color);
@@ -37,13 +40,17 @@ export class Lamp extends Object3D {
 const NEAR = { x: 10, y: 6, z: 8 };
 
 /** 초점에서 본 중요도. 빛이 닿는 거리만큼 상자에서 멀어지면 0 */
-export function importance(lamp: { power: number; reach: number }, at: Point, focus: Point): number {
+export function importance(
+  lamp: { power: number; reach: number; share?: number },
+  at: Point,
+  focus: Point,
+): number {
   const beyond = (axis: 'x' | 'y' | 'z'): number =>
     Math.max(0, Math.abs(at[axis] - focus[axis]) - NEAR[axis]);
   // 먼 골목의 빛은 화면에 작게라도 보이므로 천천히 줄인다
   const away = Math.hypot(beyond('x'), beyond('y'), beyond('z') * 0.35);
   const inside = 1 - Math.hypot(at.x - focus.x, at.z - focus.z) * 0.02;
-  return lamp.power * Math.max(0, 1 - away / (lamp.reach + 2)) * Math.max(0.2, inside);
+  return lamp.power * (lamp.share ?? 1) * Math.max(0, 1 - away / (lamp.reach + 2)) * Math.max(0.2, inside);
 }
 
 /**
@@ -166,7 +173,9 @@ export class LampPool {
     }
     this.#slots.forEach((light, i) => {
       const lamp = this.#holders[i];
-      light.intensity = lamp ? lamp.power * lamp.level * (parts[this.#lamps.indexOf(lamp)] ?? 0) : 0;
+      light.intensity = lamp
+        ? lamp.power * lamp.level * lamp.share * (parts[this.#lamps.indexOf(lamp)] ?? 0)
+        : 0;
       if (lamp) {
         lamp.getWorldPosition(light.position);
         light.color.copy(lamp.color);

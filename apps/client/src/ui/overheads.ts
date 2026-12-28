@@ -27,6 +27,8 @@ export interface Head {
   readonly y: number;
   readonly z: number;
   readonly within: number;
+  /** 들어가 있는 차 */
+  readonly home: string;
 }
 
 interface Label {

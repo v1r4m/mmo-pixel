@@ -24,6 +24,8 @@ import type { Tour } from './scenes/stage.ts';
 import { BagPanel } from './ui/bag.tsx';
 import { BagModel } from './ui/bagModel.ts';
 import { ChatBox } from './ui/chatBox.ts';
+import { DoorPanel } from './ui/door.tsx';
+import { DoorPlates } from './ui/doorPlates.ts';
 import { EmoteBar } from './ui/emotes.ts';
 import { Overheads } from './ui/overheads.ts';
 import { PersonMenu } from './ui/personMenu.ts';
@@ -114,6 +116,7 @@ async function start(host: HTMLElement): Promise<void> {
   const look = await session?.link.look;
   // 옷을 굽지 못해도 걷는 데는 지장이 없다. 까닭은 옷장이 적는다
   if (look) await tour?.dress?.(look).catch(() => {});
+  const plates = session && new DoorPlates(host);
   const heads = session && new Overheads(host, speech);
   const chat = session && new ChatBox(host, (text) => session.link.say(text));
   const emotes =
@@ -128,6 +131,8 @@ async function start(host: HTMLElement): Promise<void> {
     });
   const menu = session && new PersonMenu(host, renderer.domElement, () => session.link);
   const bag = session && new BagModel(() => session.link);
+  const door = session && new DoorPanel(host, (to) => session.link.allow(to));
+  let barred: string | undefined;
   const panel = bag && new BagPanel(host, bag);
   let others: (readonly [id: string, who: Neighbor])[] = [];
   const pan = { ...stage.focus, ...params.focus };
@@ -146,6 +151,7 @@ async function start(host: HTMLElement): Promise<void> {
     } else if (standing === 'alone') {
       if (params.frozenAt === null) hero = walk(hero, keys, dt, tour.place);
     } else hero = follow(hero, { ...hero, gait: 'idle' }, dt); // 여기서 걸어도 서버의 자리로 되돌아간다
+    if (session?.link.alive) tour.park?.(session.link.campers);
     if (session) {
       // 다시 잇는 동안에는 남들이 본 자리에 서 있는다. 포기하면 떠난 것으로 본다: 허깨비를 남기지 않는다
       if (session.link.alive) others = [...session.link.others()];
@@ -158,7 +164,7 @@ async function start(host: HTMLElement): Promise<void> {
     tour.show(hero.clip === 'idle' ? { ...hero, phase: t / 3.6 } : hero);
     const near = ease(hero.within);
     const outside = viewAt(tour.usual, tour.zones, hero);
-    const view = tour.indoors ? blend(outside, framed(tour.indoors, hero), near) : outside;
+    const view = tour.indoors ? blend(outside, framed(tour.indoors(hero), hero), near) : outside;
     return { focus: { ...view.focus, ...params.focus }, pitch: view.pitch, near };
   };
 
@@ -189,6 +195,18 @@ async function start(host: HTMLElement): Promise<void> {
     picture.render(lens, size.width, size.height);
     if (hero && session) {
       const me = { ...hero, id: session.link.room.sessionId, name: '', look };
+      const doors = session.link.alive ? [...session.link.doors()] : [];
+      plates?.update(me, doors, lens, size);
+      door?.update(
+        me,
+        doors.find(({ mine }) => mine),
+        lens,
+        size.height,
+      );
+      const before = barred?.split(' ');
+      barred = session.link.barred;
+      if (barred && before && barred.split(' ').some((key) => !before.includes(key)))
+        chat?.tell('차 주인이 내보냈어요');
       const them = others.map(([id, who]) => ({ ...who, id }));
       heads?.update(me, them, lens, size.height, now);
       chat?.fit(size.height);

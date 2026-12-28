@@ -26,6 +26,7 @@ import {
   commandOf,
   copyBody,
   GAITS,
+  LOT,
   lookFrom,
   MoveInput,
   moverOf,
@@ -48,6 +49,21 @@ export interface Neighbor extends Seen {
   readonly name: string;
   /** 바뀌지 않는 동안은 같은 객체다. 이 화면이 그릴 줄 모르는 외형이면 없다 */
   readonly look: Look | undefined;
+}
+
+/** 길에서 보이는 차의 문 하나 */
+export interface Doorway {
+  readonly key: string;
+  /** 문의 x */
+  readonly x: number;
+  readonly owner: string;
+  readonly mine: boolean;
+  /** 지금 내가 들어갈 수 있는지 */
+  readonly opens: boolean;
+  /** `ACCESS`의 번호 */
+  readonly access: number;
+  /** 자리를 얻지 못해 주차장에 있다 */
+  readonly parked: boolean;
 }
 
 export interface Entrance {
@@ -87,6 +103,10 @@ export interface ZoneLink {
   stow(move: { opId: string; item: string; qty: number; to: Store }): Promise<ItemReply>;
   /** 내 차의 열쇠. 첫 상태가 오기 전에는 빈 글 */
   readonly own: string;
+  /** 나를 내보낸 차들의 열쇠. 빈칸으로 잇는다 */
+  readonly barred: string;
+  /** 길에서 보이는 문들. 주차장의 문은 내 차일 때만 센다 */
+  doors(): Iterable<Doorway>;
   /** 서 있는 차들 */
   readonly campers: Iterable<readonly [key: string, camper: Camper]>;
   /** 내 차에 들어올 수 있는 사람을 정한다 */
@@ -237,6 +257,22 @@ export async function enterZone({ url, token, zone, land = LANDS[zone] }: Entran
     },
     get own() {
       return room.state?.players?.get(room.sessionId)?.own ?? '';
+    },
+    get barred() {
+      return room.state?.players?.get(room.sessionId)?.barred ?? '';
+    },
+    *doors() {
+      const me = room.state?.players?.get(room.sessionId);
+      if (!me) return;
+      camp.update(room.state.campers.entries());
+      const { own, barred } = me;
+      for (const [key, { owner, access, spot }] of room.state.campers) {
+        const parked = spot === LOT;
+        const home = camp.home(key);
+        if (!home || (parked && key !== own)) continue;
+        const opens = camp.opens(key, { home: '', own, barred });
+        yield { key, x: home.door.x, owner, mine: key === own, opens, access, parked };
+      }
     },
     get campers() {
       return room.state?.campers?.entries() ?? [];

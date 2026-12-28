@@ -133,6 +133,7 @@ test('겹쳐 선 사람을 누르면 앞사람을 고르고, 나와 벽 너머�
     x,
     y: 0,
     z,
+    home: '',
     within,
   });
   const me = head('me', 0, 1);

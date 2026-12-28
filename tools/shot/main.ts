@@ -56,6 +56,7 @@ await withPage(async (page) => {
       for (const [axis, value] of Object.entries(shot.focus ?? {})) query.set(axis, String(value));
       if (shot.hero) query.set('hero', shot.hero);
       if (shot.crowd) query.set('crowd', String(shot.crowd));
+      if (shot.camps) query.set('camps', String(shot.camps));
       if (shot.inside !== undefined) query.set('inside', String(shot.inside));
       if (values.webgl2) query.set('webgl2', '');
 

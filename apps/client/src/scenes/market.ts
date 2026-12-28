@@ -1,5 +1,5 @@
 import { MARKET } from '@caravan/content';
-import { CHANNEL_SIZE, DEFAULT_LOOKS } from '@caravan/shared';
+import { Camp, CHANNEL_SIZE, DEFAULT_LOOKS, ONLY_HOME } from '@caravan/shared';
 import type { Zone } from '../engine/framing.ts';
 import { Lamp } from '../engine/lamps.ts';
 import type { Params } from '../engine/params.ts';
@@ -10,12 +10,15 @@ import { standing } from '../entities/hero.ts';
 import { LookBank } from '../looks/bank.ts';
 import type { Person } from '../looks/people.ts';
 import { People } from '../looks/people.ts';
+import { LIVERIES } from '../world/camper.ts';
 import { createDrone } from '../world/drone.ts';
 import type { SignId } from '../world/neon.ts';
 import { createSign } from '../world/neon.ts';
 import { Building } from '../world/parts.ts';
 import { createSkyline } from '../world/skyline.ts';
-import { EIGHTH, parkHome, tourFrom } from './home.ts';
+import { EIGHTH, parkFleet, tourFrom, wireHome } from './home.ts';
+import type { Skin } from './outskirts.ts';
+import { buildOutskirts, OUTER_SIGNS } from './outskirts.ts';
 import { StageSet } from './set.ts';
 import type { Stage } from './stage.ts';
 
@@ -46,6 +49,16 @@ const ALLEY: Zone = {
   toward: { x: 3.7, pull: 0.7 },
 };
 
+/** 차의 모습은 주인의 이름이 정한다: 다시 들어와도 같은 차다. 이름이 없으면 첫 차 */
+const liveryOf = (owner: string): number =>
+  [...owner].reduce((sum, letter) => (sum * 31 + (letter.codePointAt(0) ?? 0)) % 9973, 0) % LIVERIES;
+
+/** 캠프가 늘어선 길: 카메라가 시장을 놓아주고 주인공을 따라간다 */
+const outside = (left: number, right: number): Zone => ({
+  ...{ left, right, back: -20, front: 10, ease: 10 },
+  ...{ pitch: 10, lift: 3.1, toward: { x: 0, pull: 0 } },
+});
+
 /** 이름난 장소: 잠긴 시장 어귀. 마른 길가에 집을 세우면 물에 잠긴 골목이 옆으로 열린다 */
 export async function createMarket(params: Params): Promise<Stage> {
   const rain = params.weather === 'rain';
@@ -75,6 +88,11 @@ export async function createMarket(params: Params): Promise<Stage> {
           { x: 3.1, z: 2.5, w: 2.6, d: 0.7 },
           { x: -5.6, z: 3, w: 3.2, d: 0.7 },
           { x: 8.3, z: 3.1, w: 1.9, d: 0.45 },
+          { x: -26, z: 2.8, w: 3.4, d: 0.75, along: { every: 8.7, from: -90, to: -13 } },
+          { x: 27, z: 2.6, w: 3.4, d: 0.75, along: { every: 8.7, from: 13, to: 96 } },
+          // 난간 앞: 가로등과 도시의 불빛이 비친다
+          { x: -21, z: -3.6, w: 2.6, d: 0.6, along: { every: 22, from: -90, to: -16 } },
+          { x: 31, z: -3.6, w: 2.6, d: 0.6, along: { every: 22, from: 20, to: 96 } },
         ].map((p) => (rain ? p : { ...p, w: p.w * 0.7, d: p.d * 0.7 })),
       ],
       drops: rain ? 0.95 : 0.02,
@@ -84,13 +102,15 @@ export async function createMarket(params: Params): Promise<Stage> {
   build(set, params.seed);
   await set.raise(town(params.seed));
 
-  const home = await parkHome(set, HOME_X);
+  await buildOutskirts(set, params.seed);
+
+  const fleet = await parkFleet(set, [...MARKET.camps, MARKET.lot]);
   set.scene.add(mirrored(await createSkyline(set.air.now)));
   const drone = await createDrone({ at: { x: 2, y: 6.2, z: -4.2 }, reach: 14, speed: 1.6, rest: 6 });
   set.scene.add(mirrored(drone.object));
 
   const signs = await Promise.all(
-    SIGNS.map(async ([id, x, y, z], i) => {
+    [...SIGNS, ...OUTER_SIGNS].map(async ([id, x, y, z], i) => {
       const sign = await createSign(id, params.seed * 31 + i, set.air.ambient);
       sign.object.position.set(x, y, z);
       set.scene.add(mirrored(sign.object));
@@ -123,11 +143,35 @@ export async function createMarket(params: Params): Promise<Stage> {
     crowd.update(t);
     people.update([...locals, ...guests.people]);
   });
-  home.wire(stage);
-  const walk = tourFrom(home, params, {
-    street: STREET,
+  wireHome(fleet, set, stage);
+  const camp = new Camp(MARKET);
+  const spots = new Map<string, { readonly spot: number; readonly owner: string }>();
+  const park = (
+    campers: Iterable<readonly [string, { readonly spot: number; readonly owner: string }]>,
+  ): void => {
+    // 상태의 목록은 한 번만 읽을 수 있다
+    spots.clear();
+    for (const [key, camper] of campers) spots.set(key, camper);
+    // 주차장의 차는 누구의 것도 아닌 문이라 늘 서 있다
+    fleet.park([
+      { x: MARKET.lot, livery: 2 },
+      ...Array.from(spots.values(), ({ spot, owner }) => ({ x: camp.xOf(spot), livery: liveryOf(owner) })),
+    ]);
+  };
+  // 혼자일 때 서 있는 차들
+  const alone = Array.from(
+    { length: params.camps },
+    (_, spot) =>
+      [spot ? `${ONLY_HOME}${spot}` : ONLY_HOME, { spot, access: 0, owner: spot ? `${spot}` : '' }] as const,
+  );
+  camp.update(alone);
+  park(alone);
+  const walk = tourFrom(fleet, params, {
+    home: HOME_X,
+    place: camp.placeFor({ home: '', own: ONLY_HOME, barred: '' }),
+    siteOf: (key) => camp.xOf(spots.get(key)?.spot ?? 0),
     usual: { pitch: 10, lift: 3.15, toward: { x: 0, pull: 0.65 } },
-    zones: [ALLEY],
+    zones: [ALLEY, outside(-100, -20), outside(21.5, 100)],
     start: standing(CAST[0].x, CAST[0].z, CAST[0].way * EIGHTH),
     show({ x, y, z, heading, clip, phase }) {
       if (hero) Object.assign(hero, { x, y, z, heading, clip, phase });
@@ -142,6 +186,7 @@ export async function createMarket(params: Params): Promise<Stage> {
     pitch: 10,
     walk: {
       ...walk,
+      park,
       zone: 'neon-shallows',
       async dress(look) {
         const { worn, ready } = bank.wear(look);
@@ -152,17 +197,6 @@ export async function createMarket(params: Params): Promise<Stage> {
     },
   };
 }
-
-type Skin =
-  | 'concrete'
-  | 'brick'
-  | 'wood'
-  | 'shutter'
-  | 'wall-tile'
-  | 'corrugated'
-  | 'rust-plate'
-  | 'tread-plate'
-  | 'tarp';
 
 /** 골목 둘레의 건물들. 왼쪽부터 안쪽으로 */
 function town(seed: number): Building<Skin> {

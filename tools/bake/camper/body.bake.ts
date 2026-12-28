@@ -25,7 +25,7 @@ export function within({ x, y, w, h }: Area, u: number, v: number, round: number
 }
 
 /** 칠한 철판. y는 땅에서의 높이, sweep은 띠가 올라간 양 */
-function enamel(u: number, y: number, sweep: number): Texel {
+function enamel(u: number, y: number, sweep: number, rust = 60): Texel {
   const h = y - sweep;
   const [ramp, base] =
     h >= 47
@@ -37,7 +37,7 @@ function enamel(u: number, y: number, sweep: number): Texel {
           : ([R.paint, BODY] as const);
   // 가장자리와 아랫단부터 칠이 일어난다
   const low = Math.max(0, 24 - y) / 24;
-  const worn = f.patches(u + 60, y, 32, 3) + low * 0.17;
+  const worn = f.patches(u + rust, y, 32, 3) + low * 0.17;
   if (worn > 0.74) return { ramp: R.rust, step: BODY - (worn > 0.8 ? 1 : 0), height: -1, rough: 0.95 };
   const dirt = f.patches(u, y + 40, 64, 8) + low * 0.1;
   return {
@@ -87,6 +87,33 @@ const bedroom: Room = (lu, lv, w, h) => {
   if (cat || books) return shade();
   return wall(lu, lv, 15, 4);
 };
+/** 둘째 차: 늘어진 화분과 세워 둔 기타 */
+const musician: Room = (lu, lv, w, h) => {
+  const drawn = curtain(lu, lv, w, h);
+  if (drawn) return drawn;
+  const up = h - 1 - lv;
+  const guitar =
+    Math.hypot(lu - 28, up - 3) < 4.2 ||
+    Math.hypot(lu - 28, up - 8) < 2.9 ||
+    (Math.abs(lu - 28) < 1 && up < 20);
+  const strand = [11, 13, 16].some((x, i) => lu === x + (lv % 4 === 1 ? 1 : 0) && lv < 8 + i * 3);
+  const pot = lv < 4 && lu > 9 && lu < 19;
+  if (guitar || strand || pot) return shade();
+  return wall(lu, lv, 24, 5);
+};
+/** 셋째 차: 반쯤 내린 가림천과 책상 등 */
+const reader: Room = (lu, lv, _w, h) => {
+  const up = h - 1 - lv;
+  if (lv < 9)
+    return { ramp: R.sun, step: lv === 8 ? 3 : lv % 3 ? 5 : 4, rough: 0.9, glow: lv === 8 ? 0.3 : 0.5 };
+  const lamp =
+    (up < 1 && lu > 8 && lu < 16) ||
+    (lu === 12 && up < 8) ||
+    (up >= 7 && up < 11 && Math.abs(lu - 14) < 11 - up);
+  const books = up < 8 && lu > 24 && lu < 36 && up < 5 + ((lu >> 1) % 3) && lu % 4 !== 0;
+  if (lamp || books) return shade();
+  return wall(lu, lv, 15, h - 6);
+};
 const kitchen: Room = (lu, lv, w, h) => {
   const up = h - 1 - lv;
   // 위에는 접힌 가림천, 아래에는 주전자와 병, 화분
@@ -102,6 +129,70 @@ const kitchen: Room = (lu, lv, w, h) => {
   if (kettle || bottle || jar || pot || leaves) return shade();
   return wall(lu, lv, Math.floor(w / 2) - 3, 6);
 };
+const ledge = (lv: number): Texel | null =>
+  lv < 5 ? { ramp: R.sun, step: lv === 4 ? 3 : 6, rough: 0.9, glow: lv === 4 ? 0.3 : 0.55 } : null;
+/** 매달린 국자와 냄비, 컵 */
+const pans: Room = (lu, lv, w, h) => {
+  const up = h - 1 - lv;
+  const hung =
+    (lu === 8 && lv < 11) ||
+    Math.hypot(lu - 8, lv - 12) < 2.4 ||
+    (lu === 15 && lv < 9) ||
+    Math.hypot(lu - 15, lv - 11) < 3;
+  const pot =
+    (lu >= 24 && lu <= 34 && up < 6) ||
+    (lu >= 22 && lu <= 36 && up === 4) ||
+    (up === 7 && lu > 27 && lu < 31);
+  const cup = lu >= 4 && lu <= 7 && up < 4;
+  if (lv >= 5 && (hung || pot || cup)) return shade();
+  return ledge(lv) ?? wall(lu, lv, Math.floor(w / 2) + 4, 7);
+};
+/** 창턱의 다육이 셋과 라디오 */
+const garden: Room = (lu, lv, w, h) => {
+  const up = h - 1 - lv;
+  const radio = (lu >= 5 && lu <= 16 && up < 7) || (lu - 15 === up - 7 && up >= 7 && up < 13);
+  const plants = [23, 30, 37].some(
+    (x, i) =>
+      (Math.abs(lu - x) < 2 && up < 4) ||
+      (up >= 4 && up < 7 + i * 2 && Math.abs(lu - x) <= 2 && (lu + up) % 2 === 0),
+  );
+  if (lv >= 5 && (radio || plants)) return shade();
+  return ledge(lv) ?? wall(lu, lv, Math.floor(w / 2) - 2, 6);
+};
+/** 몸에 그린 그림. 문양이 있는 텍셀의 단계 */
+type Emblem = (u: number, y: number) => number | undefined;
+const moonlit: Emblem = (u, y) => {
+  if (Math.hypot(u - 74.5, y - 60.5) < 7.6 && Math.hypot(u - 78, y - 62.5) >= 6.4) return 5;
+  if ((u === 83 && y >= 64 && y <= 66) || (y === 65 && u >= 82 && u <= 84)) return 6;
+  return undefined;
+};
+const sunrise: Emblem = (u, y) => {
+  const [dx, dy] = [u - 74.5, y - 56];
+  const r = Math.hypot(dx, dy);
+  if (dy < 0) return undefined;
+  if (r < 4.6) return 6;
+  const ray = Math.abs(((Math.atan2(dy, dx) / Math.PI) * 6) % 1);
+  return r > 6 && r < 9.4 && (ray < 0.2 || ray > 0.8) ? 5 : undefined;
+};
+const bolt: Emblem = (u, y) => {
+  const [dx, dy] = [u - 74, y - 61];
+  if (Math.abs(dy) > 8) return undefined;
+  const middle = dy > 1 ? (dy - 2) * 0.6 : dy < -1 ? (dy + 2) * 0.6 : 0;
+  return Math.abs(dx - middle) < (Math.abs(dy) <= 1 ? 4 : 2.4 - Math.abs(dy) * 0.12) ? 5 : undefined;
+};
+
+/** 차마다 다른 것: 녹이 슨 자리, 녹물, 창 안의 살림, 그림 */
+interface Make {
+  readonly rust: number;
+  readonly weep: number;
+  readonly bed: Room;
+  /** 창틀의 가운데 살 */
+  readonly bar: number;
+  readonly kitchen: Room;
+  readonly emblem: Emblem;
+  readonly patched: boolean;
+}
+
 const bunk: Room = (lu, lv, w, h) => {
   const up = h - 1 - lv;
   if (up < 3 && lu > 3 && lu < w - 6) return shade();
@@ -160,7 +251,7 @@ function door(u: number, y: number): Texel | null {
 }
 
 /** 창과 덮개 밑으로 흐른 녹물 */
-function weep(u: number, y: number): number {
+function weep(u: number, y: number, salt: number): number {
   const { windows, awning } = CAMPER;
   const from = [
     { ...windows.bed, y: windows.bed.y - 2 },
@@ -173,13 +264,23 @@ function weep(u: number, y: number): number {
     ...from.map(({ x, w, y: top }) => {
       if (u < x || u >= x + w || y >= top) return 0;
       const column = u >> 1;
-      if (f.hash(column, top, 31) > 0.11) return 0;
-      return Math.max(0, 1 - (top - y) / (8 + 22 * f.hash(column, top, 32)));
+      if (f.hash(column, top, 31 + salt) > 0.11) return 0;
+      return Math.max(0, 1 - (top - y) / (8 + 22 * f.hash(column, top, 32 + salt)));
     }),
   );
 }
 
-export function side(u: number, v: number): Texel | null {
+const FIRST: Make = {
+  ...{ rust: 60, weep: 0, bar: 21, patched: true },
+  ...{ bed: bedroom, kitchen, emblem: moonlit },
+};
+const MAKES: readonly Make[] = [
+  FIRST,
+  { rust: 214, weep: 10, bar: 0, patched: false, bed: musician, kitchen: pans, emblem: sunrise },
+  { rust: 377, weep: 20, bar: 21, patched: true, bed: reader, kitchen: garden, emblem: bolt },
+];
+
+export function side(u: number, v: number, make = FIRST): Texel | null {
   const y = H - 1 - v;
   // 윤곽에 걸친 텍셀까지 칠한다. 안쪽만 칠하면 뒤의 껍질과 사이가 벌어진다
   const touches = [0, 1].some((du) => [0, 1].some((dy) => insideCamper(u + du, y + dy)));
@@ -196,8 +297,8 @@ export function side(u: number, v: number): Texel | null {
 
   const opening =
     door(u, y) ??
-    framed(windows.bed, u, y, 5, bedroom, 21) ??
-    framed(windows.kitchen, u, y, 4, kitchen) ??
+    framed(windows.bed, u, y, 5, make.bed, make.bar) ??
+    framed(windows.kitchen, u, y, 4, make.kitchen) ??
     framed(windows.bunk, u, y, 5, bunk) ??
     framed(windows.cab, u, y, 3, cab);
   if (opening) return opening;
@@ -229,7 +330,7 @@ export function side(u: number, v: number): Texel | null {
       rough: 0.5,
     };
   const patch = within({ x: 18, y: 20, w: 24, h: 17 }, u, y, 1);
-  if (patch >= 0) {
+  if (make.patched && patch >= 0) {
     const screw =
       patch >= 1 &&
       patch <= 2 &&
@@ -248,13 +349,10 @@ export function side(u: number, v: number): Texel | null {
   if (hatch === 0) return { ramp: R.paint, step: 1, height: -3, rough: 0.9 };
   if (hatch > 0 && u >= 200 && u <= 203 && y === 34) return { ramp: R.zinc, step: 6, height: 3, rough: 0.3 };
 
-  // 문 옆 등의 받침과 몸에 그린 초승달
-  const moon = Math.hypot(u - 74.5, y - 60.5) < 7.6 && Math.hypot(u - 78, y - 62.5) >= 6.4;
-  if (moon) return { ramp: R.sun, step: 5, rough: 0.5 };
-  if ((u === 83 && y >= 64 && y <= 66) || (y === 65 && u >= 82 && u <= 84))
-    return { ramp: R.sun, step: 6, rough: 0.5 };
+  const drawn = make.emblem(u, y);
+  if (drawn !== undefined) return { ramp: R.sun, step: drawn, rough: 0.5 };
 
-  const paint = enamel(u, y, sweep);
+  const paint = enamel(u, y, sweep, make.rust);
   // 지붕 물받이와 판의 이음매. 리벳은 이음매 옆에만 둔다
   if (y >= 95 && y <= 96 && u > 6 && u < 258)
     return { ramp: R.zinc, step: y === 96 ? 6 : 2, height: y === 96 ? 4 : -2, rough: 0.4 };
@@ -265,7 +363,7 @@ export function side(u: number, v: number): Texel | null {
   if (sweep === 0 && y === 40) return { ...paint, height: 2 };
   // 우그러진 자리
   const dent = Math.hypot((u - 128) / 1.6, y - 30) < 4 ? -2 : 0;
-  const stain = weep(u, y);
+  const stain = weep(u, y, make.weep);
   if (stain > 0.55) return { ramp: R.rust, step: BODY + 1, height: 0, rough: 0.8 };
   return { ...paint, step: paint.step - (stain > 0.2 ? 1 : 0), height: (paint.height ?? 0) + dent };
 }
@@ -356,7 +454,7 @@ const piece = (
   defineAsset({ id: `camper/${id}`, size, maps: { relief }, paint: (pb, rough) => paintTile(pb, rough, at) });
 
 export default [
-  piece('side', [W, H], side),
+  ...MAKES.map((make, i) => piece(i ? `side-${i + 1}` : 'side', [W, H], (u, v) => side(u, v, make))),
   piece('roof', [256, 128], roof),
   piece('tail', [D, H], tail),
   piece('nose', [D, H], nose),

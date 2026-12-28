@@ -2,7 +2,7 @@ import type { Seat } from '@caravan/shared';
 
 import { CAMPER, FIRST_HOME, loadAt, ROOM, TEXELS_PER_METER } from '@caravan/shared';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { float, lights, mrt, positionLocal, uniform, vec3, vec4 } from 'three/tsl';
+import { float, hue, lights, mrt, positionLocal, saturation, select, uniform, vec3, vec4 } from 'three/tsl';
 import type { BufferGeometry, Light, Material, Node, Object3D, UniformNode } from 'three/webgpu';
 import {
   Box3,
@@ -69,22 +69,42 @@ function shell(inward = false): Record<Face, BufferGeometry> {
 /** 짐은 같은 그림을 얇게 겹쳐 두께를 만든다. 위에서 내려다봐도 틈이 보이지 않는 간격이다 */
 const SLICE = 0.08;
 /** 왼쪽 끝 텍셀, 지붕 위 높이(텍셀), 앞면의 z, 겹 수 */
-const LOAD: readonly (readonly [Item, x: number, y: number, z: number, slices: number])[] = [
-  ['dish', 18, 0, -1.9, 1],
-  ['trunk', 36, 0, -0.9, 8],
-  ['crate', 62, 0, -0.7, 9],
-  ['can', 66, 18, -0.8, 4],
-  ['bundle', 94, 0, -0.6, 14],
-  ['tire', 138, 0, -0.8, 4],
-  ['cooler', 164, 0, -1, 8],
-  ['plant', 194, 0, -0.8, 5],
+type Stow = readonly [Item, x: number, y: number, z: number, slices: number];
+/** 짐을 싣는 방식들. 이웃한 차의 지붕이 서로 달라 보인다 */
+const LOADS: readonly (readonly Stow[])[] = [
+  [
+    ['dish', 18, 0, -1.9, 1],
+    ['trunk', 36, 0, -0.9, 8],
+    ['crate', 62, 0, -0.7, 9],
+    ['can', 66, 18, -0.8, 4],
+    ['bundle', 94, 0, -0.6, 14],
+    ['tire', 138, 0, -0.8, 4],
+    ['cooler', 164, 0, -1, 8],
+    ['plant', 194, 0, -0.8, 5],
+  ],
+  [
+    ['bundle', 24, 0, -0.6, 14],
+    ['plant', 70, 0, -0.8, 5],
+    ['plant', 92, 0, -1.1, 5],
+    ['cooler', 126, 0, -1, 8],
+    ['can', 158, 0, -0.9, 4],
+    ['dish', 204, 0, -1.7, 1],
+  ],
+  [
+    ['tire', 22, 0, -0.8, 4],
+    ['tire', 50, 0, -1, 4],
+    ['trunk', 82, 0, -0.9, 8],
+    ['bundle', 122, 0, -0.6, 14],
+    ['dish', 176, 0, -1.9, 1],
+    ['crate', 196, 0, -0.7, 9],
+  ],
 ];
 
-function luggage(): BufferGeometry {
+function luggage(load: readonly Stow[]): BufferGeometry {
   const quads = new Quads();
   const h = CAMPER.loadHeight;
   const top = CAMPER.profile[5]?.[1] ?? 0;
-  for (const [item, x, lift, z, slices] of LOAD) {
+  for (const [item, x, lift, z, slices] of load) {
     const [w, u] = [CAMPER.load[item], loadAt(item)];
     for (let i = 0; i < slices; i++) {
       const [l, r, b, t] = [X(x), X(x + w), (top + lift) * M, (top + lift + h) * M];
@@ -170,8 +190,7 @@ export interface Camper {
   readonly shown: UniformNode<'float', number>;
   /** 비가 들지 않는 자리. 차의 원점에서 잰다 */
   readonly room: Box3;
-  /** 굴뚝 끝. 김을 피울 자리(차의 원점에서 잰다) */
-  readonly chimney: Vec;
+  readonly lamps: readonly Lamp[];
 }
 
 /** 텍셀 단위의 디더로 지운다. gone이 0이면 온전하고 1이면 남지 않는다. haste배 빨리 끝난다 */
@@ -192,85 +211,118 @@ interface Shift {
   readonly level: number;
 }
 
-/** 집. 원점은 문이 있는 옆면의 가운데 아래이고, 차는 그 뒤(-z)로 놓인다 */
-export async function createCamper(layout: readonly Seat[] = FIRST_HOME): Promise<Camper> {
-  const names = [
-    'side',
-    'roof',
-    'tail',
-    'nose',
-    'wheel',
-    'load',
-    'awning',
-    'section',
-    'wall',
-    'floor',
-    'tail-in',
-    'nose-in',
-    'furniture',
-  ] as const;
+type Paint<Id extends string> = Readonly<Record<Id, MeshStandardNodeMaterial>>;
+
+async function load<Id extends string>(names: readonly Id[]): Promise<Paint<Id>> {
   const baked = await Promise.all(
     names.map(async (name) => [name, bakedMaterial(await loadBakedMaps(`camper/${name}`))] as const),
   );
-  const paint = Object.fromEntries(baked) as unknown as Record<
-    (typeof names)[number],
-    MeshStandardNodeMaterial
-  >;
+  return Object.fromEntries(baked) as unknown as Paint<Id>;
+}
+
+function put(to: Object3D, geometry: BufferGeometry, material: Material, at: Vec = [0, 0, 0]): Mesh {
+  const mesh = new Mesh(geometry, material);
+  mesh.position.set(...at);
+  mesh.castShadow = mesh.receiveShadow = true;
+  to.add(mesh);
+  return mesh;
+}
+
+/** 도장의 색을 돌리는 각, 라디안. 도색을 고르게 되기 전까지(ROADMAP M3-4) 주인의 이름이 정한다 */
+const PAINTS = [0, 3.5, -0.4, 0.45] as const;
+/** 서로 다른 차림의 수 */
+export const LIVERIES = PAINTS.length * LOADS.length;
+
+/** 차 한 대의 도장과 짐. 0이면 첫 차의 모습이다 */
+export function dress(van: Object3D, livery: number): void {
+  van.traverse((o) => {
+    o.userData.turn = PAINTS[livery % PAINTS.length] ?? 0;
+    if (o.userData.make !== undefined) o.visible = o.userData.make === livery % LOADS.length;
+  });
+}
+
+/** 창의 밝기, 0..1. 닫힌 차에만 듣는다 */
+export function glimmer(van: Object3D, lit: number): void {
+  van.traverse((o) => {
+    o.userData.lit = lit;
+  });
+}
+
+/** 칠한 곳의 색만 돌린다. 녹과 고무처럼 어둡고 붉은 곳은 그대로다. 재질은 함께 쓰고 각은 물체가 갖는다 */
+function repaint(material: MeshStandardNodeMaterial): void {
+  const turn = uniform(0).onObjectUpdate(({ object }) => (object?.userData.turn as number | undefined) ?? 0);
+  const { rgb, a } = material.colorNode as Node<'vec4'>;
+  const painted = rgb.r.greaterThan(0.24).or(rgb.g.greaterThan(rgb.r)).and(turn.notEqual(0));
+  material.colorNode = vec4(select(painted, saturation(hue(rgb, turn), 0.72).max(0.01), rgb), a);
+}
+
+/** 옆면. 짐과 함께 바뀐다: 녹, 창 안의 살림, 몸에 그린 그림이 다르다 */
+const SIDES = ['side', 'side-2', 'side-3'] as const;
+const OUTSIDE = [...SIDES, 'roof', 'tail', 'nose', 'wheel', 'load', 'awning'] as const;
+const ROOF = (CAMPER.profile[5]?.[1] ?? 0) * M;
+/** 굴뚝 끝 */
+export const CHIMNEY: Vec = [X(236), ROOF + 0.62, -1.3];
+
+/** 밖에서 보이는 차. 집에 들어가면 cover는 사라지고 base는 남는다. gone이 없으면 늘 닫힌 차다 */
+async function createHull(gone?: UniformNode<'float', number>): Promise<{ cover: Group; base: Group }> {
+  const paint = await load(OUTSIDE);
+  for (const name of [...SIDES, 'tail', 'nose', 'awning'] as const) repaint(paint[name]);
+  // 멀리 선 차의 창은 덜 밝다. 눈이 가까운 차로 먼저 간다
+  const lit = uniform(1).onObjectUpdate(({ object }) => (object?.userData.lit as number | undefined) ?? 1);
+  if (!gone)
+    for (const name of [...SIDES, 'tail'] as const)
+      paint[name].emissiveNode = (paint[name].emissiveNode as Node<'vec3'>).mul(lit);
   // 천은 아래의 등불이 비쳐 은은하게 밝다
   paint.awning.emissiveNode = (paint.awning.colorNode as Node<'vec4'>).rgb.mul(vec3(0.3, 0.17, 0.08));
   const steel = new MeshStandardNodeMaterial({ color: 0x3a3f50, roughness: 0.6 });
   const rack = steel.clone();
   const glow = new MeshStandardNodeMaterial({ color: 0x000000, emissive: 0xffd08a });
-  const gone = uniform(0);
-  for (const material of [paint.side, paint.roof, paint.tail, paint.nose, glow]) dissolve(material, gone);
-  // 겹쳐 쌓은 짐은 반쯤 지우면 사선 줄로 보인다. 벽보다 먼저 치운다
-  for (const material of [paint.load, paint.awning, rack]) dissolve(material, gone, 2.6);
-  // 창의 불빛은 벽보다 먼저 꺼진다. 남으면 안의 가구 위에 떠 보인다
-  paint.side.emissiveNode = (paint.side.emissiveNode as Node<'vec3'>).mul(gone.mul(-2).add(1).max(0));
-  // 하늘빛은 지붕에 막혀 조금만 든다
-  for (const name of INDOOR) paint[name].aoNode = float(0.4);
+  if (gone) {
+    for (const material of [...SIDES.map((name) => paint[name]), paint.roof, paint.tail, paint.nose, glow])
+      dissolve(material, gone);
+    // 겹쳐 쌓은 짐은 반쯤 지우면 사선 줄로 보인다. 벽보다 먼저 치운다
+    for (const material of [paint.load, paint.awning, rack]) dissolve(material, gone, 2.6);
+    // 창의 불빛은 벽보다 먼저 꺼진다. 남으면 안의 가구 위에 떠 보인다
+    for (const name of SIDES)
+      paint[name].emissiveNode = (paint[name].emissiveNode as Node<'vec3'>).mul(gone.mul(-2).add(1).max(0));
+  }
   const dark = new MeshStandardNodeMaterial({ color: 0x0c0f1a, roughness: 1 });
 
-  const object = new Group();
   const cover = new Group();
-  const inner = new Group();
-  object.add(cover, inner);
-  const put = (to: Object3D, geometry: BufferGeometry, material: Material, at: Vec = [0, 0, 0]): Mesh => {
-    const mesh = new Mesh(geometry, material);
-    mesh.position.set(...at);
-    mesh.castShadow = mesh.receiveShadow = true;
-    to.add(mesh);
-    return mesh;
-  };
+  const base = new Group();
   // 철물은 모아서 두 덩어리로 그린다
   const rods = { rack: [] as BufferGeometry[], steel: [] as BufferGeometry[] };
   const rod = (to: Object3D, w: number, h: number, d: number, at: Vec): void => {
     rods[to === cover ? 'rack' : 'steel'].push(box(w, h, d).translate(...at));
   };
 
-  put(cover, plane(W * M, H * M), paint.side, [0, (H * M) / 2, 0]);
+  SIDES.forEach((name, i) => {
+    const mesh = put(cover, plane(W * M, H * M), paint[name], [0, (H * M) / 2, 0]);
+    mesh.userData.make = i;
+    mesh.visible = i === 0;
+  });
   const { roof, tail, nose } = shell();
   put(cover, roof, paint.roof);
   put(cover, tail, paint.tail);
   put(cover, nose, paint.nose);
 
   // 바퀴 구멍 안쪽과 차 밑
-  put(object, box(266 * M, 7 * M, DEPTH - 0.5), dark, [0, 12.5 * M, -DEPTH / 2 - 0.15]);
-  for (const x of CAMPER.wheels) put(object, box(40 * M, 27 * M, 0.08), dark, [X(x), 20 * M, -0.42]);
-  put(object, box(250 * M, 5 * M, DEPTH - 0.8), dark, [0, 8 * M, -DEPTH / 2 - 0.2]);
+  put(base, box(266 * M, 7 * M, DEPTH - 0.5), dark, [0, 12.5 * M, -DEPTH / 2 - 0.15]);
+  for (const x of CAMPER.wheels) put(base, box(40 * M, 27 * M, 0.08), dark, [X(x), 20 * M, -0.42]);
+  put(base, box(250 * M, 5 * M, DEPTH - 0.8), dark, [0, 8 * M, -DEPTH / 2 - 0.2]);
   // 타이어는 무게에 눌려 1텍셀 잠긴다
   const { radius } = CAMPER.wheel;
   const tread = new CylinderGeometry(radius * M, radius * M, 0.26, 24);
   tread.rotateX(Math.PI / 2);
   for (const x of CAMPER.wheels) {
-    put(object, plane(1, 1), paint.wheel, [X(x), (radius - 1) * M, -0.05]);
-    for (const z of [-0.19, 0.2 - DEPTH]) put(object, tread, dark, [X(x), (radius - 1) * M, z]);
+    put(base, plane(1, 1), paint.wheel, [X(x), (radius - 1) * M, -0.05]);
+    for (const z of [-0.19, 0.2 - DEPTH]) put(base, tread, dark, [X(x), (radius - 1) * M, z]);
   }
 
   // 문 앞 디딤판
   const { door } = CAMPER;
-  rod(object, 26 * M, 0.05, 0.34, [X(door.x + door.w / 2), 9 * M, 0.17]);
-  for (const x of [4, door.w - 4]) rod(object, 0.05, 8 * M, 0.05, [X(door.x + x), 5 * M, 0.3]);
+  rod(base, 26 * M, 0.05, 0.34, [X(door.x + door.w / 2), 9 * M, 0.17]);
+  for (const x of [4, door.w - 4]) rod(base, 0.05, 8 * M, 0.05, [X(door.x + x), 5 * M, 0.3]);
 
   // 하늘빛도 등불도 닿지 않는 자리. 차가 땅을 누르는 무게가 여기서 나온다
   const shade = (w: number, d: number, x: number, z: number, strength: number): void => {
@@ -281,7 +333,7 @@ export async function createCamper(layout: readonly Seat[] = FIRST_HOME): Promis
     const mesh = new Mesh(new PlaneGeometry(w, d), material);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(x, 0.008, z);
-    object.add(mesh);
+    base.add(mesh);
   };
   shade(272 * M, DEPTH, 0, -DEPTH / 2, 0.82);
   shade(262 * M, 0.2, 0, 0.1, 0.5);
@@ -294,15 +346,17 @@ export async function createCamper(layout: readonly Seat[] = FIRST_HOME): Promis
     shade(8 * M, 0.22, X(x), AWNING.reach - 0.05, 0.55);
 
   // 지붕: 짐칸 난간, 짐, 굴뚝
-  put(cover, luggage(), paint.load);
-  const top = (CAMPER.profile[5]?.[1] ?? 0) * M;
+  LOADS.forEach((load, i) => {
+    const mesh = put(cover, luggage(load), paint.load);
+    mesh.userData.make = i;
+    mesh.visible = i === 0;
+  });
   for (const z of [-0.35, -2.3]) {
-    rod(cover, 204 * M, 0.05, 0.05, [X(126), top + 0.2, z]);
-    for (let x = 26; x <= 226; x += 40) rod(cover, 0.05, 0.2, 0.05, [X(x), top + 0.1, z]);
+    rod(cover, 204 * M, 0.05, 0.05, [X(126), ROOF + 0.2, z]);
+    for (let x = 26; x <= 226; x += 40) rod(cover, 0.05, 0.2, 0.05, [X(x), ROOF + 0.1, z]);
   }
-  const chimney = [X(236), top + 0.62, -1.3] as const;
-  rod(cover, 0.16, 0.5, 0.16, [chimney[0], top + 0.25, chimney[2]]);
-  rod(cover, 0.3, 0.07, 0.3, [chimney[0], top + 0.55, chimney[2]]);
+  rod(cover, 0.16, 0.5, 0.16, [CHIMNEY[0], ROOF + 0.25, CHIMNEY[2]]);
+  rod(cover, 0.3, 0.07, 0.3, [CHIMNEY[0], ROOF + 0.55, CHIMNEY[2]]);
 
   // 차양과 두 기둥
   const cloth = put(cover, awning(), paint.awning);
@@ -312,51 +366,93 @@ export async function createCamper(layout: readonly Seat[] = FIRST_HOME): Promis
   for (const x of [left + 2, left + wide - 2])
     rod(cover, 0.06, post, 0.06, [X(x), post / 2, AWNING.reach - 0.05]);
 
-  // 문 옆의 등과 창으로 새는 빛
+  // 문 옆의 등
   const bulb = put(cover, box(0.16, 0.2, 0.12), glow, [X(186), 74 * M, 0.08]);
   bulb.castShadow = false;
   rod(cover, 0.24, 0.05, 0.2, [X(186), 78 * M, 0.1]);
-  const { bed, kitchen } = CAMPER.windows;
+  put(cover, mergeGeometries(rods.rack), rack);
+  put(base, mergeGeometries(rods.steel), steel);
+  return { cover, base };
+}
+
+const { bed: BED, kitchen: KITCHEN } = CAMPER.windows;
+/** 밖을 비추는 등: 문 옆, 지붕 가의 차폭등 둘, 부엌 창과 침대 창으로 새는 빛 */
+const OUTER = {
+  door: { at: [X(186), 68 * M, 0.8], color: 0xffa850, power: 8.5, reach: 8 },
+  rear: { at: [X(78), ROOF + 0.75, 0.55], color: 0xffb878, power: 2.4, reach: 4.5 },
+  front: { at: [X(214), ROOF + 0.75, 0.55], color: 0xffb878, power: 2.4, reach: 4.5 },
+  kitchen: {
+    at: [X(KITCHEN.x + KITCHEN.w / 2), (KITCHEN.y - 4) * M, 1.1],
+    color: 0xffa04a,
+    power: 6,
+    reach: 6,
+  },
+  bed: { at: [X(BED.x + BED.w / 2), (BED.y - 4) * M, 1.1], color: 0xffa04a, power: 6, reach: 6 },
+} as const satisfies Record<string, { at: Vec; color: number; power: number; reach: number }>;
+
+function outerLamp(name: keyof typeof OUTER, slot?: number): Lamp {
+  const { at, color, power, reach } = OUTER[name];
+  const lamp = new Lamp(color, power, reach, slot === 0, slot);
+  lamp.position.fromArray(at);
+  return lamp;
+}
+
+/** 남의 차. 문은 열리지 않고, 재질과 도형을 모두 함께 쓴다 */
+export interface Shell {
+  readonly object: Group;
+  /** 차체. 등만 남기고 숨길 수 있다 */
+  readonly body: Group;
+  readonly lamps: readonly Lamp[];
+}
+
+/** 닫힌 차 여러 대 */
+export async function createShells(count: number): Promise<Shell[]> {
+  const { cover, base } = await createHull();
+  const first = new Group();
+  first.add(cover, base);
+  return Array.from({ length: count }, (_, i) => {
+    const body = i ? first.clone() : first;
+    // 여러 대가 함께 보이므로 등을 아낀다: 두 창의 빛과 두 차폭등을 하나씩으로 묶는다
+    const window = new Lamp(0xffa04a, 9, 7.5);
+    window.position.set(X((KITCHEN.x + BED.x + BED.w) / 2), (KITCHEN.y - 4) * M, 1.3);
+    const roof = new Lamp(0xffb878, 3.6, 6);
+    roof.position.set(X(140), ROOF + 0.85, 0.7);
+    const lamps = [outerLamp('door'), window, roof];
+    const object = new Group();
+    object.add(body, ...lamps);
+    return { object, body, lamps };
+  });
+}
+
+/** 집. 원점은 문이 있는 옆면의 가운데 아래이고, 차는 그 뒤(-z)로 놓인다 */
+export async function createCamper(layout: readonly Seat[] = FIRST_HOME): Promise<Camper> {
+  const gone = uniform(0);
+  const [{ cover, base }, paint] = await Promise.all([
+    createHull(gone),
+    load(['section', ...INDOOR] as const),
+  ]);
+  // 하늘빛은 지붕에 막혀 조금만 든다
+  for (const name of INDOOR) paint[name].aoNode = float(0.4);
+  const steel = new MeshStandardNodeMaterial({ color: 0x3a3f50, roughness: 0.6 });
+  const object = new Group();
+  const inner = new Group();
+  object.add(cover, inner, base);
+
   const shifts: Shift[] = [
     // 그림자를 드리우는 등: 문 옆에서 천장으로
-    {
-      lamp: new Lamp(0xffa850, 8.5, 8, true),
-      out: [X(186), 68 * M, 0.8],
-      in: [X(150), 90 * M, -0.85],
-      level: 1.4,
-    },
+    { lamp: outerLamp('door', 0), out: OUTER.door.at, in: [X(150), 90 * M, -0.85], level: 1.4 },
     // 지붕 가의 차폭등은 짐의 앞면을 비추고, 안에서는 침대 위 꼬마전구와 소파 옆 스탠드가 된다
-    {
-      lamp: new Lamp(0xffb878, 2.4, 4.5, false, 1),
-      out: [X(78), top + 0.75, 0.55],
-      in: [X(46), 84 * M, -1.9],
-      level: 1.8,
-    },
-    {
-      lamp: new Lamp(0xffb878, 2.4, 4.5, false, 2),
-      out: [X(214), top + 0.75, 0.55],
-      in: [X(228), 62 * M, -1.9],
-      level: 1.25,
-    },
+    { lamp: outerLamp('rear', 1), out: OUTER.rear.at, in: [X(46), 84 * M, -1.9], level: 1.8 },
+    { lamp: outerLamp('front', 2), out: OUTER.front.at, in: [X(228), 62 * M, -1.9], level: 1.25 },
     // 부엌 창으로 새던 빛은 운전석의 작은 등이 된다
-    {
-      lamp: new Lamp(0xffa04a, 6, 6, false, 3),
-      out: [X(kitchen.x + kitchen.w / 2), (kitchen.y - 4) * M, 1.1],
-      in: [X(256), 66 * M, -0.7],
-      level: 0.32,
-    },
+    { lamp: outerLamp('kitchen', 3), out: OUTER.kitchen.at, in: [X(256), 66 * M, -0.7], level: 0.32 },
   ];
-  for (const { lamp, out } of shifts) {
-    lamp.position.set(...out);
-    object.add(lamp);
-  }
-
-  const leak = new Lamp(0xffa04a, 6, 6);
-  leak.position.set(X(bed.x + bed.w / 2), (bed.y - 4) * M, 1.1);
+  const leak = outerLamp('bed');
   // 열린 방의 빛이 단면과 앞마당에 떨어진다
   const yard = new Lamp(0xffa04a, 5, 12);
   yard.position.set(X(140), 1.9, 2.2);
-  object.add(leak, yard);
+  const lamps = [...shifts.map(({ lamp }) => lamp), leak, yard];
+  object.add(...lamps);
 
   // 실내
   put(inner, plane(W * M, H * M), paint.section, [0, (H * M) / 2, -0.02]);
@@ -385,9 +481,6 @@ export async function createCamper(layout: readonly Seat[] = FIRST_HOME): Promis
   const lid = put(inner, new ShapeGeometry(front), solid, [0, 0, -0.06]);
   for (const mesh of [lid, put(inner, shell().roof, solid, [0, -0.03, 0])]) mesh.layers.set(SHADOW_ONLY);
 
-  put(cover, mergeGeometries(rods.rack), rack);
-  put(object, mergeGeometries(rods.steel), steel);
-
   const shown = uniform(1);
   const open = (amount: number): void => {
     gone.value = amount;
@@ -397,17 +490,17 @@ export async function createCamper(layout: readonly Seat[] = FIRST_HOME): Promis
     // 자리를 옮기는 순간에는 꺼져 있어 튀지 않는다
     const swing = Math.abs(1 - amount * 2);
     for (const { lamp, out, in: within, level } of shifts) {
-      lamp.position.set(...(amount < 0.5 ? out : within));
+      lamp.position.fromArray(amount < 0.5 ? out : within);
       lamp.level = amount < 0.5 ? swing : swing * level;
     }
     leak.level = 1 - amount;
     yard.level = amount;
   };
   open(0);
-  const room = new Box3(new Vector3(X(0), 0, -DEPTH), new Vector3(X(W), top, 0));
+  const room = new Box3(new Vector3(X(0), 0, -DEPTH), new Vector3(X(W), ROOF, 0));
   const wire = (sources: readonly Light[]): void => {
     const inside = lights([...sources]);
     for (const name of INDOOR) paint[name].lightsNode = inside;
   };
-  return { object, open, wire, shown, gone, room, chimney };
+  return { object, open, wire, lamps, shown, gone, room };
 }

@@ -1,4 +1,4 @@
-import { DEFAULT_LOOKS, homeBlocks, post } from '@caravan/shared';
+import { DEFAULT_LOOKS, FIRST_HOME, floorplan, homeBlocks, ONLY_HOME, post } from '@caravan/shared';
 import type { Zone } from '../engine/framing.ts';
 import { Lamp } from '../engine/lamps.ts';
 import type { Params } from '../engine/params.ts';
@@ -11,7 +11,7 @@ import type { Person } from '../looks/people.ts';
 import { People } from '../looks/people.ts';
 import { createSign } from '../world/neon.ts';
 import { createSkyline } from '../world/skyline.ts';
-import { EIGHTH, parkHome, tourFrom } from './home.ts';
+import { EIGHTH, parkFleet, tourFrom, wireHome } from './home.ts';
 import { StageSet } from './set.ts';
 import type { Stage } from './stage.ts';
 
@@ -100,7 +100,8 @@ export async function createCamp(params: Params): Promise<Stage> {
   set.wire(48, [-1, 8.3, 2.4], 1.25);
   set.wire(48, [-1, 8, 2.4], 1.45);
 
-  const home = await parkHome(set, HOME_X);
+  const fleet = await parkFleet(set, [HOME_X]);
+  fleet.park([{ x: HOME_X, livery: 0 }]);
   set.scene.add(mirrored(await createSkyline(set.air.now)));
 
   const bank = new LookBank(8 + params.crowd);
@@ -120,10 +121,12 @@ export async function createCamp(params: Params): Promise<Stage> {
     crowd.update(t);
     people.update(everyone);
   });
-  home.wire(stage);
+  wireHome(fleet, set, stage);
   const [resident] = cast;
-  const tour = tourFrom(home, params, {
-    street: STREET,
+  const tour = tourFrom(fleet, params, {
+    home: HOME_X,
+    place: { street: STREET, homes: [{ id: ONLY_HOME, ...floorplan(FIRST_HOME, HOME_X) }] },
+    siteOf: () => HOME_X,
     usual: { pitch: 10, lift: 3.1, toward: { x: 0, pull: 0.6 } },
     zones: [EDGE],
     start: standing(-1.15, 1.95, 2 * EIGHTH),
