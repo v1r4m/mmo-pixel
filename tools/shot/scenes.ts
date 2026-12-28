@@ -12,6 +12,8 @@ export interface ShotScene {
   hero?: string;
   /** 함께 걷는 사람의 수 */
   crowd?: number;
+  /** 차마다 안에 있는 사람의 수 */
+  lodgers?: number;
   /** 시장에 선 차의 수 */
   camps?: number;
   /** 내 차에 놓인 가구. `layoutCode`로 적는다 */
@@ -275,6 +277,16 @@ export const SHOTS: readonly ShotScene[] = [
       t: 2,
     })),
   ),
+  ...(
+    [
+      ['close', '-38.9,1.8,1,idle', 22],
+      ['row', '61.2,1.8,1,walk', 22],
+      ['day', '-38.9,1.8,1,idle', 13],
+    ] as const
+  ).map(([id, hero, hour]) => ({
+    ...{ id: `window-${id}`, scene: 'market', hero, camps: 12, lodgers: 2, hour },
+    ...{ weather: 'clear' as const, seed: 1, t: 2 },
+  })),
   { id: 'parts-night', scene: 'parts', hour: 22, weather: 'clear', seed: 1, t: 2 },
   { id: 'parts-day', scene: 'parts', hour: 13, weather: 'clear', seed: 1, t: 2 },
   { id: 'materials-night', scene: 'materials', hour: 22, weather: 'clear', seed: 1, t: 2 },

@@ -16,6 +16,7 @@ import type { Tier } from './engine/quality.ts';
 import { QUALITY, TierPicker } from './engine/quality.ts';
 import type { Backend } from './engine/renderer.ts';
 import { createSurface } from './engine/renderer.ts';
+import { veiled } from './entities/guests.ts';
 import type { Hero } from './entities/hero.ts';
 import { follow, still, walk } from './entities/hero.ts';
 import { watchKeys } from './input/keys.ts';
@@ -287,6 +288,7 @@ async function start(host: HTMLElement): Promise<void> {
       rester.update(hero, near, perches, lens, size.height, now);
     }
     if (hero && session) {
+      const { home } = hero;
       const me = { ...hero, id: session.link.room.sessionId, name: '', look };
       const doors = session.link.alive ? [...session.link.doors()] : [];
       plates?.update(me, doors, lens, size);
@@ -297,7 +299,8 @@ async function start(host: HTMLElement): Promise<void> {
       barred = session.link.barred;
       if (barred && before && barred.split(' ').some((key) => !before.includes(key)))
         chat?.tell('차 주인이 내보냈어요');
-      const them = others.map(([id, who]) => ({ ...who, id }));
+      // 다른 차 안의 사람은 창에만 비친다. 이름도 메뉴도 뜨지 않는다
+      const them = others.flatMap(([id, who]) => (veiled(who, home) ? [] : [{ ...who, id }]));
       heads?.update(me, them, lens, size.height, now);
       chat?.fit(size.height);
       emotes?.fit(size.height);

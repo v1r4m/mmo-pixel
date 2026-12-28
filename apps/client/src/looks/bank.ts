@@ -72,6 +72,14 @@ export class LookBank {
     if (plain) this.#ask(plain, 0).then(() => this.#paint(0, SILHOUETTE), report);
   }
 
+  /** 두 그림의 픽셀. 새로 구워지면 같은 자리에 채워진다 */
+  get pixels(): { readonly sheets: Uint8Array; readonly palettes: Uint8Array } {
+    return {
+      sheets: this.sheets.image.data as Uint8Array,
+      palettes: this.palettes.image.data as Uint8Array,
+    };
+  }
+
   /** 자리를 바로 돌려주고, 다 구워지면 그 자리의 번호가 바뀐다. 떠난 사람의 옷은 `shed`로 벗긴다 */
   wear(look: Look): { readonly worn: Worn; readonly ready: Promise<void> } {
     const key = lookCode(look);

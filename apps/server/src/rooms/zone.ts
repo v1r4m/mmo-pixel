@@ -33,6 +33,7 @@ import {
   HOLD,
   isExterior,
   isPaint,
+  LOT,
   lookCode,
   MOST,
   MoveInput,
@@ -186,9 +187,10 @@ const FAST = { ok: false, reason: 'fast' } as const;
 const indoors = ({ within }: Player): boolean => within > 0.5;
 /** 벽으로 막히지 않은 두 사람 */
 const together = (a: Player, b: Player): boolean => (indoors(a) ? a.home : '') === (indoors(b) ? b.home : '');
-/** 밖에서는 집에 다 들어간 사람이 보이지 않고, 집에서는 다른 집의 사람이 보이지 않는다 */
-const walled = (me: Player, who: Player): boolean =>
-  who.home !== '' && who.home !== me.home && (who.within === 1 || me.within > 0);
+/** 밖에서는 집에 다 들어간 사람도 창에 비치므로 알려 준다. 집에서는 다른 집의 사람이 보이지 않는다.
+ * 주차장의 문은 하나라 저마다의 차 안은 서로 보이지 않는다 */
+const walled = (me: Player, who: Player, lot: boolean): boolean =>
+  who.home !== '' && who.home !== me.home && (me.within > 0 || (who.within === 1 && lot));
 const finite = (value: number): number => (Number.isFinite(value) ? value : 0);
 
 /** 지역 하나의 한 채널. 이동은 모두 여기서 판정한다 */
@@ -773,7 +775,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
         players.values(),
         (who) => view.add(who),
         (who) => view.remove(who),
-        (who) => walled(seat.player, who),
+        (who) => walled(seat.player, who, this.state.campers.get(who.home)?.spot === LOT),
       );
     }
   }

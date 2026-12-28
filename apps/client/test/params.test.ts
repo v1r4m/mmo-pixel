@@ -19,6 +19,7 @@ test('기본값', () => {
     hero: null,
     inside: 0,
     crowd: 0,
+    lodgers: 0,
     camps: 1,
     alone: false,
   });

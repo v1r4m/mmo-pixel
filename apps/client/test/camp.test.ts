@@ -501,3 +501,41 @@ test(
   },
   PATIENCE,
 );
+
+test(
+  '차 안의 사람은 길에 있는 사람에게 전해지고, 안에서 걸으면 그 자리도 옮겨진다. 다른 차 안에서는 모른다',
+  async () => {
+    const [host, passer] = [await guest(), await guest()];
+    await play(300);
+    before(host.link, mine(host.link));
+    const near = mine(host.link);
+    if (!near) throw new Error('차가 없다');
+    passer.link.room.send('put', [doorOf(near).x - 2.5, 2.4]);
+    await play(200);
+    await play(1000, new Map([[host.link, IN]]));
+    expect(where(host.link)).toMatchObject({ within: 1, home: host.link.own });
+    await play(200);
+    const seen = () => [...passer.link.others()].find(([id]) => id === host.link.room.sessionId)?.[1];
+    expect(seen()).toMatchObject({ within: 1, home: host.link.own });
+    const from = seen()?.x ?? Number.NaN;
+    await play(600, new Map([[host.link, { x: -1, z: 0, slow: false }]]));
+    await play(300);
+    expect(from - (seen()?.x ?? Number.NaN)).toBeGreaterThan(0.3);
+    expect(Math.abs((seen()?.x ?? 0) - (at.get(host.link)?.x ?? 0))).toBeLessThan(0.05);
+
+    // 제 차에 들어가면 남의 차 안은 보이지 않고, 나오면 다시 보인다
+    before(passer.link, mine(passer.link));
+    await play(200);
+    await play(1000, new Map([[passer.link, IN]]));
+    expect(where(passer.link)).toMatchObject({ within: 1, home: passer.link.own });
+    await play(200);
+    expect(seen()).toBeUndefined();
+    await play(1200, new Map([[passer.link, OUT]]));
+    await play(200);
+    expect(where(passer.link)).toMatchObject({ within: 0 });
+    expect(seen()).toMatchObject({ within: 1 });
+    for (const { link } of [host, passer]) await link.room.leave();
+    links = links.filter((link) => link !== host.link && link !== passer.link);
+  },
+  PATIENCE,
+);

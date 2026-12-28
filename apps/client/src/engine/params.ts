@@ -68,6 +68,8 @@ export interface Params {
   readonly inside: number;
   /** 함께 걷는 사람의 수. 성능 시험용 */
   readonly crowd: number;
+  /** 혼자 걷는 시장의 차마다 안에 있는 사람의 수. 창에 비친다 */
+  readonly lodgers: number;
   /** 혼자 걷는 시장에 서 있는 차의 수 */
   readonly camps: number;
   /** 혼자일 때 내 차에 놓인 가구. `layoutCode`로 적는다 */
@@ -107,11 +109,15 @@ export function parseParams(search: string): Params {
   const crowd = number('crowd') ?? 0;
   if (!Number.isInteger(crowd) || crowd < 0 || crowd > 60)
     throw new Error(`crowd: 0 이상 60 이하의 정수여야 한다 (${crowd})`);
+  const lodgers = number('lodgers') ?? 0;
+  if (!Number.isInteger(lodgers) || lodgers < 0 || lodgers > 4)
+    throw new Error(`lodgers: 0 이상 4 이하의 정수여야 한다 (${lodgers})`);
   const camps = number('camps') ?? 1;
   if (!Number.isInteger(camps) || camps < 1 || camps > 12)
     throw new Error(`camps: 1 이상 12 이하의 정수여야 한다 (${camps})`);
   return {
     crowd,
+    lodgers,
     camps,
     layout: layoutOf(query.get('layout')),
     paint: paintOf(query.get('paint')),

@@ -7,6 +7,7 @@ import {
   floor,
   lights,
   min,
+  mix,
   modelWorldMatrix,
   mrt,
   positionLocal,
@@ -22,14 +23,17 @@ import {
   Box3,
   Color,
   CylinderGeometry,
+  DataTexture,
   DirectionalLight,
   DoubleSide,
   Group,
+  LinearFilter,
   Mesh,
   MeshBasicNodeMaterial,
   MeshStandardNodeMaterial,
   PlaneGeometry,
   PointLight,
+  RGBAFormat,
   Shape,
   ShapeGeometry,
   Vector3,
@@ -43,6 +47,8 @@ import type { Skin } from './coat.ts';
 import { Canvas, loadSkin, loadStock } from './coat.ts';
 import type { Glow } from './furniture.ts';
 import { CUT, furnish, glowsOf, MARK, outline } from './furniture.ts';
+import type { Pane, Shadow, Wardrobe } from './shade.ts';
+import { cast, codeOf, PANE, paneOf } from './shade.ts';
 import type { Hung } from './yard.ts';
 import { luggage, STRANDS, shades, strand, washed, yard } from './yard.ts';
 
@@ -153,6 +159,7 @@ const TONES = { aim: 0xffe2b8, fine: 0x8ff0ff, wrong: 0xff3b30 } as const;
 export interface Camper {
   readonly object: Group;
   readonly dress: Dress;
+  readonly shade: Shade;
   /** 앞벽과 지붕을 사라지게 한다, 0..1. 천장 등이 켜지고 실내가 드러난다 */
   open(amount: number): void;
   /** 방의 가구를 바꾼다. 가구의 빛도 따라간다. 같은 배치면 아무 일도 하지 않는다 */
@@ -222,6 +229,9 @@ export interface Livery {
 /** 겉모습을 갈아입힌다: 색, 데칼, 바깥에 둔 것 */
 export type Dress = (livery: Livery) => void;
 
+/** 창에 사람들의 그늘을 드리운다. */
+export type Shade = (shadows: readonly Shadow[], wardrobe: Wardrobe) => void;
+
 /** 창의 밝기, 0..1. 닫힌 차에만 듣는다 */
 export function glimmer(van: Object3D, lit: number): void {
   van.traverse((o) => {
@@ -240,6 +250,8 @@ interface Kit {
   readonly skins: Readonly<Record<CoatedId, Skin>>;
   readonly cloths: readonly Skin[];
   readonly stock: Stock;
+  /** 옆면마다 창에 그늘이 앉는 자리 */
+  readonly panes: readonly Pane[];
 }
 
 async function loadKit(): Promise<Kit> {
@@ -249,19 +261,22 @@ async function loadKit(): Promise<Kit> {
     Promise.all(CLOTHS.map(loadSkin)),
     ...COATED.map(loadSkin),
   ]);
-  return {
-    paint,
-    stock,
-    cloths,
-    skins: Object.fromEntries(COATED.map((id, i) => [id, skins[i]])) as Kit['skins'],
-  };
+  const all = Object.fromEntries(COATED.map((id, i) => [id, skins[i]])) as Kit['skins'];
+  return { paint, stock, cloths, skins: all, panes: SIDES.map((id) => paneOf(all[id].glow)) };
 }
 
 /** 바깥 꾸밈에 따라 바뀌는 것. furled는 말아 둔 어닝, shade는 마당의 그늘 */
 type Part = 'load' | 'awning' | 'furled' | 'yard' | 'strand' | 'shade';
 
+/** 창에 진 그늘의 색과 발광. 머리와 옷의 어두운 데부터 얼굴처럼 밝은 데까지 */
+const GLOOM = {
+  a: [new Color(0x24161a), new Color(0x6a3a2c)],
+  e: [new Color(0x1a0d0c), new Color(0x5c301c)],
+} as const;
+const tone = ({ r, g, b }: Color): Node<'vec3'> => vec3(r, g, b);
+
 /** 차 한 대의 칠한 재질들. 옆면 셋은 그림 한 장을 나눠 쓴다: 한 번에 하나만 보인다 */
-function bodywork({ skins, cloths, stock }: Kit, gone?: UniformNode<'float', number>) {
+function bodywork({ skins, cloths, stock, panes }: Kit, gone?: UniformNode<'float', number>) {
   const sheets = {
     side: new Canvas(skins.side.base),
     tail: new Canvas(skins.tail.base),
@@ -276,10 +291,29 @@ function bodywork({ skins, cloths, stock }: Kit, gone?: UniformNode<'float', num
   const tinting = texels(tint.texture, uv().mul(vec2(TEXELS_PER_METER / cw, TEXELS_PER_METER / ch))).rgb;
   // 멀리 선 차의 창은 덜 밝다. 눈이 가까운 차로 먼저 간다
   const lit = uniform(1).onObjectUpdate(({ object }) => (object?.userData.lit as number | undefined) ?? 1);
+  const dusk = new Uint8Array(PANE.w * PANE.h * 4);
+  const dusky = new DataTexture(dusk, PANE.w, PANE.h, RGBAFormat);
+  dusky.magFilter = dusky.minFilter = LinearFilter;
+  dusky.unpackAlignment = 1;
+  dusky.needsUpdate = true;
+  const shaded = texels(
+    dusky,
+    uv().mul(TEXELS_PER_METER).sub(vec2(PANE.x, PANE.y)).div(vec2(PANE.w, PANE.h)),
+  );
+  const gloom = (of: 'a' | 'e'): Node<'vec3'> => mix(tone(GLOOM[of][0]), tone(GLOOM[of][1]), shaded.b);
+  /** 살림이 사람 앞에 남는다. 성긴 것만 비운다 */
+  const over = (base: Node<'vec3'>, body: Node<'vec3'>): Node<'vec3'> => mix(min(base, body), body, shaded.a);
   const make = (id: CoatedId): MeshStandardNodeMaterial => {
     const sheet = sheets[id === 'side-2' || id === 'side-3' ? 'side' : id];
     const material = bakedMaterial({ ...skins[id].maps, a: sheet.texture });
-    const glow = material.emissiveNode as Node<'vec3'>;
+    let glow = material.emissiveNode as Node<'vec3'>;
+    if (id.startsWith('side')) {
+      const color = material.colorNode as Node<'vec4'>;
+      material.colorNode = vec4(mix(color.rgb, over(color.rgb, gloom('a')), shaded.r), color.a);
+      // 유리의 반짝임은 몸에 난 구멍으로 보인다
+      material.roughnessNode = mix(material.roughnessNode as Node<'float'>, 1, shaded.r);
+      glow = mix(glow, over(glow, gloom('e')), shaded.g);
+    }
     // 천은 아래의 등불이 비쳐 은은하게 밝다
     if (id === 'awning')
       material.emissiveNode = (material.colorNode as Node<'vec4'>).rgb
@@ -301,6 +335,17 @@ function bodywork({ skins, cloths, stock }: Kit, gone?: UniformNode<'float', num
     return material;
   };
   const materials = Object.fromEntries(COATED.map((id) => [id, make(id)])) as Paintwork<CoatedId>;
+  /** 지금 입은 옆면 */
+  let worn = 0;
+  let drawn = '';
+  const shade: Shade = (shadows, wardrobe) => {
+    const code = shadows.length ? `${worn}/${codeOf(shadows)}` : '';
+    if (code === drawn) return;
+    drawn = code;
+    const pane = panes[worn];
+    if (pane) cast(shadows, wardrobe, pane, dusk);
+    dusky.needsUpdate = true;
+  };
   /** van은 이 재질을 입은 차 */
   const dress = (van: Object3D): Dress => {
     /** 이 차만 쓰는 도형들. 바꾸면 옛것을 버린다 */
@@ -313,6 +358,7 @@ function bodywork({ skins, cloths, stock }: Kit, gone?: UniformNode<'float', num
     };
     return ({ make, paint, exterior }) => {
       const { roof, awning, yard: picks, lights } = exterior;
+      worn = make;
       const hung: Hung[] = [];
       van.traverse((o) => {
         if (o.userData.make !== undefined) o.visible = o.userData.make === make;
@@ -352,7 +398,7 @@ function bodywork({ skins, cloths, stock }: Kit, gone?: UniformNode<'float', num
       if (cloth) sheets.awning.draw(painted(cloth, paint.colors, stock));
     };
   };
-  return { materials, dress };
+  return { materials, dress, shade };
 }
 
 /** 벽에서 1m 나온 것이 내려다보는 눈에 이만큼 낮게 보인다, 텍셀 */
@@ -548,6 +594,7 @@ export interface Shell {
   /** 차체. 등만 남기고 숨길 수 있다 */
   readonly body: Group;
   readonly dress: Dress;
+  readonly shade: Shade;
   readonly lamps: readonly Lamp[];
 }
 
@@ -561,7 +608,7 @@ export async function createShells(count: number): Promise<Shell[]> {
   const idOf = new Map<unknown, CoatedId>(COATED.map((id) => [own.materials[id], id]));
   return Array.from({ length: count }, (_, i) => {
     const body = i ? first.clone() : first;
-    const { materials, dress } = i ? bodywork(kit) : own;
+    const { materials, dress, shade } = i ? bodywork(kit) : own;
     body.traverse((o) => {
       const id = o instanceof Mesh && idOf.get(o.material);
       if (o instanceof Mesh && id) o.material = materials[id];
@@ -575,7 +622,7 @@ export async function createShells(count: number): Promise<Shell[]> {
     object.add(body, ...lamps);
     const wear = dress(body);
     return {
-      ...{ object, body, lamps },
+      ...{ object, body, lamps, shade },
       dress(livery) {
         wear(livery);
         string(roof, [X(140), ROOF + 0.85, 0.7], 0xffb878, livery.exterior.lights);
@@ -588,7 +635,7 @@ export async function createShells(count: number): Promise<Shell[]> {
 export async function createCamper(): Promise<Camper> {
   const gone = uniform(0);
   const [kit, paint] = await Promise.all([loadKit(), load(['section', ...INDOOR] as const)]);
-  const { materials, dress } = bodywork(kit, gone);
+  const { materials, dress, shade } = bodywork(kit, gone);
   const { cover, base, far } = createHull(kit, materials, gone);
   // 하늘빛은 지붕에 막혀 조금만 든다
   for (const name of INDOOR) paint[name].aoNode = float(0.4);
@@ -755,5 +802,5 @@ export async function createCamper(): Promise<Camper> {
     wear(livery);
     bulbs = livery.exterior.lights;
   };
-  return { object, dress: clothe, open, furnish: arrange, wire, lamps, shown, gone, room };
+  return { object, dress: clothe, shade, open, furnish: arrange, wire, lamps, shown, gone, room };
 }

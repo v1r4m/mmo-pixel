@@ -32,6 +32,8 @@ import { createDrone } from '../world/drone.ts';
 import type { SignId } from '../world/neon.ts';
 import { createSign } from '../world/neon.ts';
 import { Building } from '../world/parts.ts';
+import type { Shadow } from '../world/shade.ts';
+import { LODGERS, shadowOf } from '../world/shade.ts';
 import { createSkyline } from '../world/skyline.ts';
 import { EIGHTH, parkFleet, tourFrom, wireHome } from './home.ts';
 import type { Skin } from './outskirts.ts';
@@ -156,6 +158,8 @@ export async function createMarket(params: Params): Promise<Stage> {
   const [hero, ...others] = cast;
   const locals = [...cast, ...crowd.people];
   const guests = new Guests(bank);
+  /** 주인공이 있는 차 */
+  let inside = '';
   const people = new People(bank, locals.length + CHANNEL_SIZE);
   set.scene.add(mirrored(people.object));
   const stage = await set.finish({ x: 0, y: 3.2, z: 0 }, -2, (t) => {
@@ -165,7 +169,7 @@ export async function createMarket(params: Params): Promise<Stage> {
       person.phase = t / (person.clip === 'walk' ? 1 : 3.6) + i * 0.37;
     });
     crowd.update(t);
-    people.update([...locals, ...guests.people]);
+    people.update([...locals, ...guests.people(inside)]);
   });
   wireHome(fleet, set, stage);
   const camp = new Camp(MARKET);
@@ -209,6 +213,31 @@ export async function createMarket(params: Params): Promise<Stage> {
   );
   camp.update(alone);
   park(alone);
+  const lodge = (lodgers: Iterable<readonly [home: string, person: Person]>): void => {
+    const shadows = new Map<number, Shadow[]>();
+    for (const [home, person] of lodgers) {
+      const spot = spots.get(home)?.spot;
+      if (spot === undefined) continue;
+      const at = camp.xOf(spot);
+      shadows.set(at, [...(shadows.get(at) ?? []), shadowOf(person, at)]);
+    }
+    fleet.lodge(shadows, bank.pixels);
+  };
+  if (params.lodgers)
+    lodge(
+      alone.flatMap(([key, { spot }]) =>
+        Array.from({ length: params.lodgers }, (_, i) => LODGERS[(spot + i) % LODGERS.length]).flatMap(
+          (one) => {
+            const seat = worn[(one?.look ?? 0) % worn.length]?.worn;
+            if (!one || !seat) return [];
+            const { x, z, heading, clip } = one;
+            const phase = ((params.frozenAt ?? 0) + spot * 0.3) % 1;
+            const person = { worn: seat, x: camp.xOf(spot) + x, y: 0, z, heading, clip, phase };
+            return [[key, person] as const];
+          },
+        ),
+      ),
+    );
   const walk = tourFrom(fleet, params, {
     home: HOME_X,
     place: camp.placeFor({ home: '', own: ONLY_HOME, barred: '' }),
@@ -218,7 +247,8 @@ export async function createMarket(params: Params): Promise<Stage> {
     usual: { pitch: 10, lift: 3.15, toward: { x: 0, pull: 0.65 } },
     zones: [ALLEY, outside(-100, -20), outside(21.5, 100)],
     start: standing(CAST[0].x, CAST[0].z, CAST[0].way * EIGHTH),
-    show({ x, y, z, heading, clip, phase }) {
+    show({ x, y, z, heading, clip, phase, home }) {
+      inside = home;
       if (hero) Object.assign(hero, { x, y, z, heading, clip, phase });
     },
   });
@@ -238,7 +268,10 @@ export async function createMarket(params: Params): Promise<Stage> {
         await ready;
         if (hero) hero.worn = worn;
       },
-      meet: (others, dt, t) => guests.update(others, dt, t),
+      meet(others, dt, t) {
+        guests.update(others, dt, t);
+        lodge(guests.lodgers);
+      },
     },
   };
 }

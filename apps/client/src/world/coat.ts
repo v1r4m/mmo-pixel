@@ -7,6 +7,8 @@ import { loadBakedMaps, tuned } from '../engine/textures.ts';
 /** 칠할 수 있는 그림 한 장 */
 export interface Skin extends Coatable {
   readonly maps: BakedMaps;
+  /** 발광 그림의 픽셀 */
+  readonly glow: Sheet;
 }
 
 function sheetOf({ image }: Texture): Sheet {
@@ -23,7 +25,7 @@ export async function loadSkin(name: string): Promise<Skin> {
     loadBakedMaps(`camper/${name}`),
     loadBakedMaps(`camper/${name}-coat`),
   ]);
-  return { maps, base: sheetOf(maps.a), coat: sheetOf(coat.a) };
+  return { maps, base: sheetOf(maps.a), coat: sheetOf(coat.a), glow: sheetOf(maps.e) };
 }
 
 export async function loadStock(): Promise<Stock> {

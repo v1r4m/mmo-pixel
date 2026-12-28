@@ -2,8 +2,9 @@ import type { Seat } from '@caravan/shared';
 import { exteriorCode, paintCode } from '@caravan/shared';
 import type { Object3D, UniformNode, Vector3 } from 'three/webgpu';
 import { LIT } from '../engine/lamps.ts';
-import type { Camper, Dress, Hand, Livery, Shell } from './camper.ts';
+import type { Camper, Dress, Hand, Livery, Shade, Shell } from './camper.ts';
 import { CHIMNEY, glimmer } from './camper.ts';
+import type { Shadow, Wardrobe } from './shade.ts';
 
 /** 한 화면에 함께 보일 수 있는 차의 수. 이웃한 자리는 11m 넘게 떨어져 있다 */
 export const SHELLS = 4;
@@ -80,6 +81,8 @@ export class Fleet {
   /** 차가 설 수 있는 x. 왼쪽부터 */
   readonly #sites: readonly number[];
   #vans: ReadonlyMap<number, Livery> = new Map();
+  #lodgers: ReadonlyMap<number, readonly Shadow[]> = new Map();
+  #wardrobe: Wardrobe = { sheets: new Uint8Array(), palettes: new Uint8Array() };
   /** 차마다 마지막으로 입은 겉모습 */
   readonly #worn = new Map<Dress, string>();
 
@@ -110,6 +113,16 @@ export class Fleet {
     dress(livery);
   }
 
+  /** 차 안에 있는 사람들이 창에 비친다. 열쇠는 차가 선 x. show보다 먼저 부른다 */
+  lodge(shadows: ReadonlyMap<number, readonly Shadow[]>, wardrobe: Wardrobe): void {
+    this.#lodgers = shadows;
+    this.#wardrobe = wardrobe;
+  }
+
+  #shade({ shade }: { readonly shade: Shade }, at: number | undefined): void {
+    shade((at === undefined ? undefined : this.#lodgers.get(at)) ?? [], this.#wardrobe);
+  }
+
   /** at은 주인공의 x. home은 밖이면 비운다: 닫힌 차의 가구는 보이지 않는다 */
   show(at: number, within: number, home?: Visit): void {
     const focus = home === undefined ? nearest([...this.#vans.keys()], at) : { x: home.x, share: 1 };
@@ -119,6 +132,7 @@ export class Fleet {
     camper.object.position.x = focus?.x ?? 0;
     for (const lamp of camper.lamps) lamp.share = focus?.share ?? 0;
     this.#dress(camper, focus?.x);
+    this.#shade(camper, focus?.x);
     camper.open(within);
     if (focus) {
       LIT.room.low.copy(camper.room.min).add(camper.object.position);
@@ -134,6 +148,7 @@ export class Fleet {
       const open = here && x === focus?.x;
       shell.object.position.x = x ?? 0;
       this.#dress(shell, x);
+      this.#shade(shell, here && !open ? x : undefined);
       shell.body.visible = here && !open;
       const share = here ? 1 - (open ? focus.share : 0) : 0;
       const bright = x === undefined ? 0 : brightness(x - at);

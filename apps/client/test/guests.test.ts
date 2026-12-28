@@ -53,19 +53,19 @@ test('남들이 걸으면 다리가 걷고, 갈아입으면 옷이 바뀌고, �
     0.1,
     0,
   );
-  expect(guests.people).toHaveLength(2);
-  const [a] = guests.people;
+  expect(guests.people('')).toHaveLength(2);
+  const [a] = guests.people('');
   guests.update([['a', someone({ x: 0.33, gait: 'run' })]], 0.1, 0.1);
-  expect(guests.people).toEqual([a]);
+  expect(guests.people('')).toEqual([a]);
   expect(a).toMatchObject({ x: 0.33, clip: 'run' });
   expect(a?.phase).toBeGreaterThan(0);
   expect(users()).toBe(1);
   guests.update([['a', someone({ x: 0.33, look: apron })]], 0.1, 0.2);
-  expect(guests.people[0]).toBe(a);
+  expect(guests.people('')[0]).toBe(a);
   expect(a?.worn.layer).toBe(1);
   expect(users()).toBe(1);
   guests.update([], 0.1, 0.3);
-  expect(guests.people).toEqual([]);
+  expect(guests.people('')).toEqual([]);
   expect(users()).toBe(0);
 });
 
@@ -145,4 +145,22 @@ test('겹쳐 선 사람을 누르면 앞사람을 고르고, 나와 벽 너머�
   expect(pick(chest(far), me, others, lens)?.id).toBe('far');
   expect(pick(chest(inside), me, others, lens)).toBeUndefined();
   expect(pick([5, 5], me, others, lens)).toBeUndefined();
+});
+
+test('차에 다 들어간 사람은 밖에서 몸이 보이지 않고 창에 비친다. 같은 차 안에서는 몸이 보인다', () => {
+  const guests = new Guests(counting().bank);
+  const inside = { within: 1, home: 'c1' };
+  guests.update(
+    [
+      ['a', someone(inside)],
+      ['b', someone({ ...inside, within: 0.99 })],
+      ['c', someone({})],
+    ],
+    0.1,
+    0,
+  );
+  expect(guests.people('')).toHaveLength(2);
+  expect(guests.people('c2')).toHaveLength(2);
+  expect(guests.people('c1')).toHaveLength(3);
+  expect(guests.lodgers.map(([home]) => home)).toEqual(['c1']);
 });
