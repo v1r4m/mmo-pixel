@@ -20,7 +20,7 @@ import {
   ZoneState,
 } from '@caravan/shared';
 import type { Client } from '@colyseus/core';
-import { ErrorCode, Room, ServerError } from '@colyseus/core';
+import { ErrorCode, matchMaker, Room, ServerError } from '@colyseus/core';
 import { StateView } from '@colyseus/schema';
 import { z } from 'zod';
 import type { Arrival, Passport } from '../services/characters.ts';
@@ -71,6 +71,8 @@ interface Seat {
   quiet: number;
   /** 끊긴 동안 자리를 맡아 둔 것 */
   hold?: ReturnType<ZoneRoom['allowReconnection']>;
+  /** 같은 사람의 새 접속이 오는 중이라 접속은 끊고 몸만 남겼다 */
+  yielded: boolean;
   /** 마지막으로 저장한 자리와, 차례로 줄 선 저장 */
   kept: Place;
   saving: Promise<void>;
@@ -95,6 +97,10 @@ const SAVE = 30_000;
 const LEASES = 'leases';
 /** 늦게 도착한 접속이 이미 밀려났는지 알 수 있게, 들은 소식을 기억하는 시간, ms */
 const NEWS = 60_000;
+/** 자리를 비켜 준 뒤 새 접속을 기다리는 시간. 방의 예약이 지워지는 때보다 길다, ms */
+const HANDOVER = 20_000;
+/** 빈 방을 닫기까지, ms */
+const EMPTY = 60_000;
 const STILL = commandOf({ x: 0, z: 0, slow: false });
 
 const BAD = { ok: false, reason: 'bad' } as const;
@@ -145,14 +151,27 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     }, TICK_RATE);
     // 상태는 틱이 끝나자마자 보낸다. 따로 도는 시계에 맡기면 빈 전송과 두 틱을 묶은 전송이 섞인다
     this.patchRate = null;
+    // 혼자 있던 사람이 새로 고칠 때 방이 함께 사라지지 않게, 비어도 잠시 열어 둔다
+    this.autoDispose = false;
+    let empty = performance.now();
+    this.clock.setInterval(() => {
+      if (this.#seats.size || this.clients.length) empty = performance.now();
+      else if (performance.now() - empty > EMPTY) void this.disconnect();
+    }, 1000);
     void this.presence.subscribe(LEASES, this.#hearLease);
     this.clock.setInterval(() => {
       for (const seat of this.#seats.values()) void this.#save(seat);
     }, this.saveEvery);
   }
 
-  override onDispose(): void {
+  /** 끊겨서 자리만 남은 사람은 방이 닫힐 때 기다려 주지 않는다. 여기서 마저 저장해야 DB가 먼저 닫히지 않는다 */
+  override async onDispose(): Promise<void> {
     void this.presence.unsubscribe(LEASES, this.#hearLease);
+    for (const [sessionId, seat] of this.#seats) {
+      this.#unseat(sessionId, seat);
+      void this.#save(seat, true);
+    }
+    await Promise.all([...this.#left.values()].map(({ saving }) => saving));
   }
 
   override async onJoin(client: Client, _options: unknown, { character, blocked }: Passport): Promise<void> {
@@ -181,6 +200,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
       blocked: new Set(blocked),
       credit: CATCH_UP,
       quiet: 0,
+      yielded: false,
       kept: lease,
       saving: Promise.resolve(),
       paces: {
@@ -204,7 +224,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   /** 끊긴 사람은 그 자리에 서 있는다. 돌아오는 것은 새 접속이 `onJoin`에서 자리를 물려받는 것이다 */
   override onDrop(client: Client): void {
     const seat = this.#seats.get(client.sessionId);
-    if (!seat) return;
+    if (!seat || seat.yielded) return;
     void this.#save(seat);
     // 정원의 한 자리를 맡아 두고, 때가 되면 `onLeave`를 부르게 한다
     seat.hold = this.allowReconnection(client, this.holdFor);
@@ -214,9 +234,30 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   override async onLeave({ sessionId, view }: Client): Promise<void> {
     view?.dispose();
     const seat = this.#seats.get(sessionId);
-    if (!seat) return;
+    if (!seat || seat.yielded) return;
     this.#unseat(sessionId, seat);
     await this.#save(seat, true);
+  }
+
+  /**
+   * 이 사람이 새로 접속하려 한다. 옛 접속을 먼저 끊어 정원의 한 자리를 비운다.
+   * 그러지 않으면 꽉 찬 방에서 새로 고친 사람이 다른 채널로 밀려난다. 몸은 새 접속이 물려받을 때까지 서 있는다.
+   * 매치메이커가 방을 고르기 전에 부른다
+   */
+  async makeWay(id: string): Promise<void> {
+    const found = [...this.#seats].find(([, seat]) => seat.id === id);
+    if (!found || found[1].yielded) return;
+    const [sessionId, seat] = found;
+    seat.yielded = true;
+    this.clock.setTimeout(() => {
+      if (this.#seats.get(sessionId) !== seat) return;
+      this.#unseat(sessionId, seat);
+      void this.#save(seat, true);
+    }, HANDOVER);
+    if (seat.hold) seat.hold.reject(new Error('taken'));
+    else this.kickClient(sessionId, TAKEN);
+    // 정원은 끊는 일이 끝난 뒤에 풀린다
+    for (let i = 0; i < 50 && this.locked; i++) await new Promise((done) => setImmediate(done));
   }
 
   #unseat(sessionId: string, seat: Seat): void {
@@ -230,6 +271,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   /** 권한을 잃은 접속을 내보낸다. 이 방은 더 쓸 수 없으므로 저장하지 않는다 */
   #evict(sessionId: string, seat: Seat): void {
     this.#unseat(sessionId, seat);
+    if (seat.yielded) return;
     if (seat.hold) seat.hold.reject(new Error('taken'));
     else seat.client.leave(TAKEN);
   }
@@ -404,6 +446,10 @@ export function staffed(Base: Zone, desk: Desk): Zone {
       const arrival = await desk.arrive(typeof token === 'string' ? token : '');
       if (!arrival.ok) throw new ServerError(ErrorCode.AUTH_FAILED, arrival.reason);
       const { character, blocked } = arrival;
+      const { room } = character;
+      // 서버가 갑자기 꺼졌으면 사라진 방의 번호가 남아 있다
+      if (room && (await matchMaker.driver.has(room)))
+        await matchMaker.remoteRoomCall(room, 'makeWay', [character.id]).catch(() => {});
       return { character, blocked };
     }
   };

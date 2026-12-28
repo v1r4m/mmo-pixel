@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": { "types": ["node"] },
-  "include": ["bake", "check", "shot", "test"]
+  "include": ["bake", "bots", "check", "shot", "test"]
 }

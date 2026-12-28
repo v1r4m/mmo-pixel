@@ -39,7 +39,10 @@ export async function startServer({ databaseUrl, port }: Config, room: Zone = Zo
     savePlace: (...place) => savePlace(db, ...place),
     fileReport: (report) => fileReport(db, report),
   });
-  for (const [id, land] of Object.entries(LANDS)) game.define(id, zone, { land });
+  for (const [id, land] of Object.entries(LANDS)) {
+    // 채널이 여럿이면 붐비는 곳부터 채운다. 자리를 비워 두고 다시 들어오는 사람도 있던 채널로 돌아간다
+    game.define(id, zone, { land }).sortBy({ clients: -1 });
+  }
   await game.listen(port);
   return {
     port: (http.address() as AddressInfo).port,

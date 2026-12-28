@@ -13,6 +13,8 @@ export interface Character {
   readonly id: string;
   readonly name: string;
   readonly look: Look;
+  /** 지금 있거나 마지막에 있던 방의 번호. 인사하고 나갔으면 null */
+  readonly room: string | null;
 }
 
 /** 방에 들고 들어가는 것 */
@@ -51,7 +53,12 @@ export async function characterOf(
   if (!start) throw new Error('처음 서는 지역이 없다');
   for (let tries = 0; tries < 20; tries++) {
     const [found] = await db
-      .select({ id: characters.id, name: characters.name, look: characters.look })
+      .select({
+        id: characters.id,
+        name: characters.name,
+        look: characters.look,
+        room: characters.leaseOwner,
+      })
       .from(characters)
       .where(eq(characters.accountId, accountId));
     if (found) return found;

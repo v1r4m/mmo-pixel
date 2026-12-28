@@ -14,6 +14,8 @@ const STILL: Steer = { x: 0, z: 0, slow: false };
 const RIGHT: Steer = { x: 1, z: 0, slow: false };
 /** 시험 서버는 1초마다 저장하고, 끊긴 자리를 3초 맡아 둔다 */
 const SAVED = 1600;
+/** 여러 번 기다리는 시험들이라 컴퓨터가 바쁘면 기본 5초로는 모자란다, ms */
+const PATIENCE = 20_000;
 
 interface Running {
   readonly process: ChildProcess;
@@ -85,78 +87,93 @@ const apart = (a: { x: number; z: number }, b: { x: number; z: number }): number
   Math.hypot(a.x - b.x, a.z - b.z);
 const names = (link: ZoneLink): number => [...link.others()].length;
 
-test.concurrent('같은 사람이 또 들어오면 앞의 접속이 끊기고, 뒤의 접속이 그 자리를 잇는다', async () => {
-  const [enter, enterWitness] = [await guest(home(server.port)), await guest(home(server.port))];
-  const [first, witness] = [await enter(), await enterWitness()];
-  await play(first, 800, RIGHT);
-  const at = await play(first, 400);
-  await play(witness, 200);
-  const before = names(witness);
-  const second = await enter();
-  expect(await first.gone).toBe(TAKEN);
-  expect(first.alive).toBe(false);
-  expect(apart(await play(second, 300), at)).toBeLessThan(0.05);
-  await play(witness, 300);
-  expect(names(witness)).toBe(before); // 허깨비도, 빈자리도 없다
-  // 한꺼번에 들어와도 하나만 남는다
-  const rush = await Promise.allSettled([enter(), enter(), enter()]);
-  await wait(300);
-  const alive = rush.filter((one) => one.status === 'fulfilled' && one.value.alive);
-  expect(alive).toHaveLength(1);
-  await Promise.all([witness.leave(), ...rush.map((one) => one.status === 'fulfilled' && one.value.leave())]);
-});
+test.concurrent(
+  '같은 사람이 또 들어오면 앞의 접속이 끊기고, 뒤의 접속이 그 자리를 잇는다',
+  async () => {
+    const [enter, enterWitness] = [await guest(home(server.port)), await guest(home(server.port))];
+    const [first, witness] = [await enter(), await enterWitness()];
+    await play(first, 800, RIGHT);
+    const at = await play(first, 400);
+    await play(witness, 200);
+    const before = names(witness);
+    const second = await enter();
+    expect(await first.gone).toBe(TAKEN);
+    expect(first.alive).toBe(false);
+    expect(apart(await play(second, 300), at)).toBeLessThan(0.05);
+    await play(witness, 300);
+    expect(names(witness)).toBe(before); // 허깨비도, 빈자리도 없다
+    // 한꺼번에 들어와도 하나만 남는다
+    const rush = await Promise.allSettled([enter(), enter(), enter()]);
+    await wait(300);
+    const alive = rush.filter((one) => one.status === 'fulfilled' && one.value.alive);
+    expect(alive).toHaveLength(1);
+    await Promise.all([
+      witness.leave(),
+      ...rush.map((one) => one.status === 'fulfilled' && one.value.leave()),
+    ]);
+  },
+  PATIENCE,
+);
 
-test.concurrent('끊겼다 이으면 있던 자리이고, 밀려난 창은 다시 잇지 않는다', async () => {
-  const url = home(server.port);
-  const enter = await guest(url);
-  const wire = await badWire(server.port, { delay: 5, loss: 0, seed: 1 });
-  let down = false;
-  const session = new Session(
-    await enter(wire.url),
-    () => (down ? Promise.reject(new Error('끊겼다')) : enter()),
-    () => {},
-  );
-  const first = session.link;
-  await play(first, 700, RIGHT);
-  const at = await play(first, 400);
-  down = true;
-  await wire.close();
-  await until('끊긴 것을 안다', () => session.standing === 'lost');
-  await wait(1200);
-  down = false;
-  await until('다시 잇는다', () => session.standing === 'on');
-  expect(session.link).not.toBe(first);
-  expect(apart(await play(session.link, 300), at)).toBeLessThan(0.05);
+test.concurrent(
+  '끊겼다 이으면 있던 자리이고, 밀려난 창은 다시 잇지 않는다',
+  async () => {
+    const url = home(server.port);
+    const enter = await guest(url);
+    const wire = await badWire(server.port, { delay: 5, loss: 0, seed: 1 });
+    let down = false;
+    const session = new Session(
+      await enter(wire.url),
+      () => (down ? Promise.reject(new Error('끊겼다')) : enter()),
+      () => {},
+    );
+    const first = session.link;
+    await play(first, 700, RIGHT);
+    const at = await play(first, 400);
+    down = true;
+    await wire.close();
+    await until('끊긴 것을 안다', () => session.standing === 'lost');
+    await wait(1200);
+    down = false;
+    await until('다시 잇는다', () => session.standing === 'on');
+    expect(session.link).not.toBe(first);
+    expect(apart(await play(session.link, 300), at)).toBeLessThan(0.05);
 
-  const elsewhere = await enter();
-  await until('밀려난 것을 안다', () => session.standing === 'taken');
-  await wait(1000);
-  expect(session.standing).toBe('taken');
-  expect(elsewhere.alive).toBe(true);
-  await elsewhere.leave();
-});
+    const elsewhere = await enter();
+    await until('밀려난 것을 안다', () => session.standing === 'taken');
+    await wait(1000);
+    expect(session.standing).toBe('taken');
+    expect(elsewhere.alive).toBe(true);
+    await elsewhere.leave();
+  },
+  PATIENCE,
+);
 
-test.concurrent('돌아오지 않으면 자리를 비우고, 나중에 와도 있던 곳이다', async () => {
-  const url = home(server.port);
-  const [enter, enterWitness] = [await guest(url), await guest(url)];
-  const witness = await enterWitness();
-  const link = await enter();
-  const { sessionId } = link.room;
-  await play(link, 700, RIGHT);
-  const at = await play(link, 400);
-  const there = (): boolean => {
-    witness.frame(performance.now(), STILL);
-    return [...witness.others()].some(([id]) => id === sessionId);
-  };
-  await until('서로 보인다', there);
-  link.cut();
-  await wait(1500);
-  expect(there()).toBe(true);
-  await until('떠난다', () => !there(), 4000);
-  const back = await enter();
-  expect(apart(await play(back, 300), at)).toBeLessThan(0.05);
-  await Promise.all([back.leave(), witness.leave()]);
-});
+test.concurrent(
+  '돌아오지 않으면 자리를 비우고, 나중에 와도 있던 곳이다',
+  async () => {
+    const url = home(server.port);
+    const [enter, enterWitness] = [await guest(url), await guest(url)];
+    const witness = await enterWitness();
+    const link = await enter();
+    const { sessionId } = link.room;
+    await play(link, 700, RIGHT);
+    const at = await play(link, 400);
+    const there = (): boolean => {
+      witness.frame(performance.now(), STILL);
+      return [...witness.others()].some(([id]) => id === sessionId);
+    };
+    await until('서로 보인다', there);
+    link.cut();
+    await wait(1500);
+    expect(there()).toBe(true);
+    await until('떠난다', () => !there(), 4000);
+    const back = await enter();
+    expect(apart(await play(back, 300), at)).toBeLessThan(0.05);
+    await Promise.all([back.leave(), witness.leave()]);
+  },
+  PATIENCE,
+);
 
 test.concurrent('서버가 강제로 꺼졌다 켜져도 저장한 자리에서 잇는다', async () => {
   const first = await launch();
