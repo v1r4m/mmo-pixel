@@ -1,10 +1,12 @@
 import { createMaterials } from './materials.ts';
+import { createSigns } from './signs.ts';
 import type { StageFactory } from './stage.ts';
 import { createStudio } from './studio.ts';
 import { createTexelTest } from './texelTest.ts';
 
 export const STAGES: Readonly<Record<string, StageFactory>> = {
   materials: createMaterials,
+  signs: createSigns,
   studio: createStudio,
   texel: createTexelTest,
 };

@@ -14,7 +14,7 @@ import {
   vec2,
   vec3,
 } from 'three/tsl';
-import type { Node, Texture } from 'three/webgpu';
+import type { Node, Texture, UniformNode } from 'three/webgpu';
 import {
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -63,7 +63,10 @@ export async function loadBakedMaps(id: string): Promise<BakedMaps> {
 }
 
 /** 구운 재질. uv는 미터 단위다(`metricUv` 참고): 어떤 크기의 면에 입혀도 32텍셀 = 1m */
-export function bakedMaterial(maps: BakedMaps, options: { glow?: number } = {}): MeshStandardNodeMaterial {
+export function bakedMaterial(
+  maps: BakedMaps,
+  options: { glow?: number | UniformNode<'float', number> } = {},
+): MeshStandardNodeMaterial {
   const { width, height } = maps.a.image as { width: number; height: number };
   const at = uv().mul(vec2(TEXELS_PER_METER / width, TEXELS_PER_METER / height));
   const color = texels(maps.a, at);

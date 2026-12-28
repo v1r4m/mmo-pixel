@@ -28,11 +28,15 @@ export const DEFAULT_ROUGHNESS = 0.85;
 export const createRoughness = (w: number, h: number): Uint8Array =>
   new Uint8Array(w * h).fill(Math.round(DEFAULT_ROUGHNESS * 255));
 
+/** 텍셀마다 발광색 RGB. 검정이면 색 × 발광을 쓴다 */
+export const createLight = (w: number, h: number): Uint8Array => new Uint8Array(w * h * 3);
+
 /** PixelBuf 하나에서 `_a`, `_n`, `_e` 세 장을 뽑는다. */
 export function extractMaps(
   pb: PixelBuf,
   { relief = DEFAULT_RELIEF, wrap = false }: MapOptions = {},
   rough: Uint8Array = createRoughness(pb.w, pb.h),
+  light: Uint8Array = createLight(pb.w, pb.h),
 ): Maps {
   const { w, h, albedo: color, aux } = pb;
   const image = (): Image => ({ w, h, data: new Uint8Array(w * h * 4) });
@@ -60,10 +64,12 @@ export function extractMaps(
       if (z === 0) continue;
 
       const glow = (aux[i + 1] ?? 0) / 255;
+      const l = (i / 4) * 3;
+      const own = (light[l] ?? 0) + (light[l + 1] ?? 0) + (light[l + 2] ?? 0) > 0;
       for (let c = 0; c < 3; c++) {
         const v = color[i + c] ?? 0;
         albedo.data[i + c] = v;
-        emissive.data[i + c] = Math.round(v * glow);
+        emissive.data[i + c] = own ? (light[l + c] ?? 0) : Math.round(v * glow);
       }
       albedo.data[i + 3] = 255;
 
