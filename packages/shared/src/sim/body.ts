@@ -33,6 +33,9 @@ export interface Command {
   buttons: number;
 }
 
+/** 남에게 보이는 만큼 */
+export type Seen = Pick<Mover, 'x' | 'y' | 'z' | 'heading' | 'gait' | 'within'>;
+
 export const GAITS: readonly Gait[] = ['idle', 'walk', 'run', 'roll'];
 export const BUTTON = { slow: 1, roll: 2 } as const;
 

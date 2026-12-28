@@ -1,7 +1,7 @@
 import type { ZoneId } from '@caravan/content';
 import { LANDS } from '@caravan/content';
-import type { Body, Mover, Player, Steer, ZoneState } from '@caravan/shared';
-import { advance, bodyOf, commandOf, copyBody, MoveInput, moverOf, standing } from '@caravan/shared';
+import type { Body, Mover, Player, Seen, Steer, ZoneState } from '@caravan/shared';
+import { advance, bodyOf, commandOf, copyBody, GAITS, MoveInput, moverOf, standing } from '@caravan/shared';
 import type { Room } from '@colyseus/sdk';
 import { Client, Predict } from '@colyseus/sdk';
 
@@ -24,8 +24,8 @@ export interface ZoneLink {
   readonly room: Room<unknown, ZoneState>;
   /** 화면을 그릴 때마다 부른다. 때가 된 입력을 보내고 내 자리를 셈한다. 서버의 첫 상태가 오기 전에는 null */
   frame(now: number, steer: Steer): Mover | null;
-  /** 지금 화면에 보일 남들 */
-  others(): Iterable<readonly [id: string, mover: Mover]>;
+  /** 지금 화면에 보일 남들. 서버는 가까운 사람만 보낸다 */
+  others(): Iterable<readonly [id: string, seen: Seen]>;
   /** 서버의 답으로 내 자리가 고쳐질 때마다 부른다. 맞았으면 0, m */
   onCorrect(listener: (metres: number) => void): void;
   /** 끊기면 false. 다시 잇는 일은 아직 하지 않는다(ROADMAP M2-7) */
@@ -104,7 +104,7 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
       for (const [id, player] of room.state?.players ?? []) {
         if (id === room.sessionId) continue;
         const shown = predict.read(player, ['x', 'y', 'z', 'within']);
-        yield [id, { ...moverOf(player), ...shown }];
+        yield [id, { ...shown, heading: player.heading, gait: GAITS[player.gait] ?? 'idle' }];
       }
     },
     get alive() {

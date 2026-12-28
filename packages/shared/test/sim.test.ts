@@ -241,3 +241,30 @@ it('주고받는 몸(Body)으로 셈해도 이동 결과가 같다: 문을 지�
   }
   expect([...met].sort()).toEqual(['door', 'home', 'idle', 'roll', 'run', 'walk']);
 });
+
+it('문을 다 지나면 들어간 정도가 정확히 0이나 1이다: 틱의 길이가 들쭉날쭉해도', () => {
+  const door = { x: 0, half: 0.5, outside: 0.5, inside: -0.75, floor: 0.5 };
+  const place = {
+    street: { bounds: { left: -6, right: 6, back: 0, front: 6 }, blocks: [] },
+    home: { ground: { bounds: { left: -2, right: 2, back: -3, front: -0.2 }, blocks: [] }, door },
+  };
+  const rng = createRng(5);
+  let mover = standing(0, 0.5, 0);
+  let passed = 0;
+  let way = -1;
+  const rest = new Set<number>();
+  for (let i = 0; i < 200_000; i++) {
+    const was = mover.passing;
+    // 브라우저의 시계는 0.1ms 단위라 지나는 시간이 0.4초에 딱 맞아떨어지곤 한다
+    const dt = (40 + Math.floor(rng() * 200)) / 10_000;
+    mover = step(mover, { x: 0, z: way, slow: false }, dt, place);
+    if (mover.passing) continue;
+    rest.add(mover.within);
+    if (was) {
+      passed++;
+      way = -way;
+    }
+  }
+  expect(passed).toBeGreaterThan(1000);
+  expect([...rest].sort()).toEqual([0, 1]);
+});

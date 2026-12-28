@@ -4,6 +4,8 @@ import { createRng } from '@caravan/shared';
 
 export interface Wire {
   readonly url: string;
+  /** 지금까지 서버가 보낸 양 */
+  received(): number;
   close(): Promise<void>;
 }
 
@@ -18,6 +20,7 @@ export async function badWire(
 ): Promise<Wire> {
   const rng = createRng(seed);
   const open = new Set<Socket>();
+  let received = 0;
   const carry = (from: Socket, to: Socket): void => {
     // 타이머를 조각마다 걸면 같은 때에 풀리는 것들의 순서가 뒤바뀐다. 한 줄로 세워 앞에서부터 내보낸다
     const line: { at: number; act: () => void }[] = [];
@@ -44,12 +47,16 @@ export async function badWire(
       socket.setNoDelay(true);
       open.add(socket);
     }
+    far.on('data', (chunk: Buffer) => {
+      received += chunk.length;
+    });
     carry(near, far);
     carry(far, near);
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    received: () => received,
     close() {
       for (const socket of open) socket.destroy();
       return new Promise((done) => server.close(() => done()));

@@ -5,6 +5,7 @@ import {
   bodyOf,
   copyBody,
   MoveInput,
+  OWNER,
   Player,
   standing,
   TICK_RATE,
@@ -12,7 +13,9 @@ import {
 } from '@caravan/shared';
 import type { Client } from '@colyseus/core';
 import { ErrorCode, Room, ServerError } from '@colyseus/core';
+import { StateView } from '@colyseus/schema';
 import type { Entry } from '../services/auth.ts';
+import { Sight } from '../systems/sight.ts';
 
 /** 늦게 몰려온 입력을 한 번에 따라잡는 한도, 틱. 이보다 오래 끊기면 그동안의 걸음은 없던 일이 된다 */
 const CATCH_UP = 10;
@@ -37,11 +40,13 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   #land: Land | undefined;
   /** 접속마다 지금 처리해도 되는 입력의 수 */
   readonly #credit = new Map<string, number>();
+  readonly #sights = new Map<string, Sight<Player>>();
 
   override onCreate({ land }: { land: Land }): void {
     this.#land = land;
     this.setFixedTimestep(({ dt }) => {
       this.#tick(dt, land);
+      this.#look();
       this.broadcastPatch();
     }, TICK_RATE);
     // 상태는 틱이 끝나자마자 보낸다. 따로 도는 시계에 맡기면 빈 전송과 두 틱을 묶은 전송이 섞인다
@@ -55,11 +60,33 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     copyBody(player, bodyOf(standing(x, z, heading)));
     this.state.players.set(client.sessionId, player);
     this.#credit.set(client.sessionId, CATCH_UP);
+    this.#sights.set(client.sessionId, new Sight());
+    client.view = new StateView();
+    client.view.add(player, OWNER);
   }
 
   override onLeave(client: Client): void {
+    const player = this.state.players.get(client.sessionId);
     this.state.players.delete(client.sessionId);
+    this.#sights.delete(client.sessionId);
+    if (player) for (const sight of this.#sights.values()) sight.forget(player);
+    client.view?.dispose();
     this.#credit.delete(client.sessionId);
+  }
+
+  /** 저마다 가까운 사람만 받게 한다 */
+  #look(): void {
+    const { players } = this.state;
+    for (const { sessionId, view } of this.clients) {
+      const me = players.get(sessionId);
+      if (!me || !view) continue;
+      this.#sights.get(sessionId)?.look(
+        me,
+        players.values(),
+        (who) => view.add(who),
+        (who) => view.remove(who),
+      );
+    }
   }
 
   #tick(dt: number, { place }: Land): void {

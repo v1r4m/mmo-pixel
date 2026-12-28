@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { MARKET } from '@caravan/content';
-import type { Mover, Steer } from '@caravan/shared';
+import type { Mover, Seen, Steer } from '@caravan/shared';
 import { createRng, free, ROLL, SPEED } from '@caravan/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { joinZone, within } from '../src/net/join.ts';
@@ -154,7 +154,7 @@ test.concurrent('남들은 끊기지 않고 움직이고, 멈추면 서버의 �
   const [walker, watcher] = await Promise.all([enter(url), enter(url)]);
   const id = walker.room.sessionId;
   const seen: { x: number; z: number; dt: number }[] = [];
-  const spot = (): Mover | undefined => [...watcher.others()].find(([other]) => other === id)?.[1];
+  const spot = (): Seen | undefined => [...watcher.others()].find(([other]) => other === id)?.[1];
   const steer = wander(9);
   const watching = play(
     watcher,
@@ -259,3 +259,69 @@ test.concurrent('서버가 모르는 계정이면 새로 받아 들어가고, �
   expect(kept.get('caravan.account.lost')).toContain('old');
   await expect(within(20, joinZone(await wire(200, 0), 'neon-shallows', shelf))).rejects.toThrow('20ms');
 });
+
+test.concurrent('먼 사람은 보내지 않고, 가까워지면 제자리에서 나타난다', async () => {
+  const made = await badWire(port, { delay: 5, loss: 0, seed: 1 });
+  wires.push(made);
+  const [watcher, stranger] = await Promise.all([enter(made.url), enter(await wire(5, 0))]);
+  const id = stranger.room.sessionId;
+  // 상대는 화면을 돌리지 않는다: 입력이 없으니 지역 밖으로 밀려나도 그 자리에 있다
+  const shove = (metres: number): void => stranger.room.send('shove', metres);
+  const known = () => watcher.room.state.players.get(id);
+  const shown = (): Seen | undefined => [...watcher.others()].find(([other]) => other === id)?.[1];
+  const wait = (seconds: number) => play(watcher, seconds, () => STILL);
+  /** 상대가 metres씩 스무 번 오가는 1초 동안 받은 양 */
+  const heard = async (metres: number): Promise<number> => {
+    const before = made.received();
+    for (let i = 0; i < 20; i++) {
+      shove(i % 2 ? -metres : metres);
+      await wait(0.05);
+    }
+    return made.received() - before;
+  };
+
+  // 다른 시험의 사람들이 없는 곳에서 만난다
+  for (const { room } of [watcher, stranger]) room.send('shove', 500);
+  await wait(0.5);
+  expect(watcher.room.state.players.size).toBe(2);
+  expect(shown()).toMatchObject({ gait: 'idle', within: 0 });
+  // 셈에만 드는 값은 나에게만 온다
+  expect(known()?.rollLeft).toBeUndefined();
+  expect(known()?.held).toBeUndefined();
+  expect(watcher.room.state.players.get(watcher.room.sessionId)).toMatchObject({ rollLeft: 0, held: false });
+  const near = await heard(0.1);
+
+  shove(100);
+  await wait(0.4);
+  expect(known()).toBeUndefined();
+  expect(shown()).toBeUndefined();
+  const far = await heard(0.1);
+  const quiet = await heard(0);
+  // 먼 사람이 움직여도 아무도 움직이지 않을 때와 같다. 전송 두어 번(한 번에 11바이트쯤)의 어긋남만 봐준다
+  expect(Math.abs(far - quiet), `가까이 ${near}, 멀리 ${far}, 고요 ${quiet}`).toBeLessThan(40);
+  expect(near - quiet, `가까이 ${near}, 멀리 ${far}, 고요 ${quiet}`).toBeGreaterThan(150);
+
+  shove(-80);
+  const seen: number[] = [];
+  await play(
+    watcher,
+    0.4,
+    () => STILL,
+    () => {
+      const at = shown();
+      if (at) seen.push(at.x);
+    },
+  );
+  // 처음 나타난 순간부터 제자리다. 옛 자리에서 미끄러져 오지 않는다
+  expect(seen.length).toBeGreaterThan(5);
+  for (const x of seen) expect(x).toBeCloseTo(MARKET.start.x + 520, 6);
+  await stranger.leave();
+  links.splice(links.indexOf(stranger), 1);
+  await wait(0.2);
+  expect(known()).toBeUndefined();
+  // 새로 온 사람이 나간 사람의 눈을 물려받지 않는다
+  const newcomer = await enter(await wire(5, 0));
+  await play(newcomer, 0.4, () => STILL);
+  expect(newcomer.room.state.players.has(newcomer.room.sessionId)).toBe(true);
+  expect(newcomer.room.state.players.has(watcher.room.sessionId)).toBe(false);
+}, 20_000);

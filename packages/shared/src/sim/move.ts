@@ -58,7 +58,7 @@ export const ENTER = 0.4;
 export const SPEED = { walk: 1.5, run: 3.3 } as const;
 /** 구르기: 걸리는 시간, 속도, 다음 구르기까지 쉬는 시간 */
 export const ROLL = { time: 0.4, speed: 5.5, rest: 0.4 } as const;
-/** 이보다 짧게 남은 시간은 셈의 오차다, 초 */
+/** 이보다 작게 남은 것은 셈의 오차다 */
 const TINY = 1e-9;
 
 export const standing = (x: number, z: number, heading: number, y = 0, within = 0): Mover => ({
@@ -104,7 +104,9 @@ export function step(before: Mover, steer: Steer, dt: number, place: Place): Mov
   const { passing, roll: rolling, ...still } = before;
   const mover = { ...still, rest: Math.max(0, before.rest - dt), held: pressed };
   if (passing && home) {
-    const within = Math.min(1, Math.max(0, before.within + (dt / ENTER) * passing.way));
+    const to = before.within + (dt / ENTER) * passing.way;
+    // 끝은 정확히 0과 1이다. 셈의 오차가 남으면 밖에 서고도 조금 들어간 사람이 된다
+    const within = to < TINY ? 0 : to > 1 - TINY ? 1 : to;
     const next = pass(within, home.door, passing, passing.way);
     return { ...mover, ...next, ...(next.gait === 'walk' && { passing }) };
   }
