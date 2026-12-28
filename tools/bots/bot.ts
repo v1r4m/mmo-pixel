@@ -57,6 +57,9 @@ export class Bot {
   #leaving = false;
 
   /** churn은 한 번 들어와 머무는 평균 시간, 초 */
+  /** 다시 들어오는 중이면 그 일이 끝날 때 */
+  #coming: Promise<void> | undefined;
+
   constructor(url: string, seed: number, tally: Tally, churn: number) {
     this.#url = url;
     this.#rng = createRng(seed);
@@ -75,6 +78,8 @@ export class Bot {
   async stop(): Promise<void> {
     this.#leaving = true;
     clearInterval(this.#timer);
+    // 들어오던 중에 서버가 꺼지면 탈이 난 것으로 센다
+    await this.#coming;
     await this.#room?.leave();
   }
 
@@ -202,8 +207,10 @@ export class Bot {
       await new Promise((done) => setTimeout(done, this.#within(3) * 1000));
     }
     if (this.#leaving) return;
+    const entering = this.#enter();
+    this.#coming = entering.catch(() => {});
     try {
-      await this.#enter();
+      await entering;
       this.#tally.rejoined++;
     } catch (error) {
       this.#tally.troubles.push(`다시 들어가지 못했다: ${error}`);

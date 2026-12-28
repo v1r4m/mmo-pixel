@@ -4,6 +4,7 @@ import type {
   Body,
   ChatReply,
   Emoted,
+  ItemReply,
   Look,
   Mover,
   PersonReply,
@@ -12,6 +13,7 @@ import type {
   Said,
   Seen,
   Steer,
+  Store,
   ZoneState,
 } from '@caravan/shared';
 import {
@@ -56,6 +58,9 @@ interface Turn {
   readonly gait: number;
 }
 
+/** 물건에 관한 답을 기다리는 시간, ms */
+const ANSWER = 4000;
+
 export interface ZoneLink {
   readonly room: Room<unknown, ZoneState>;
   /** 화면을 그릴 때마다 부른다. 때가 된 입력을 보내고 내 자리를 셈한다. 서버의 첫 상태가 오기 전에는 null */
@@ -70,6 +75,10 @@ export interface ZoneLink {
   say(text: string): Promise<ChatReply>;
   /** 들린 말. 내 말도 서버가 다듬은 대로 온다 */
   onSaid(listener: (said: Said) => void): void;
+  /** 내 가방과 창고 */
+  items(): Promise<ItemReply>;
+  /** 가방과 창고 사이로 옮긴다. 답이 없으면 실패하며, 옮겨졌는지는 알 수 없다. 같은 opId로 다시 부탁한다 */
+  stow(move: { opId: string; item: string; qty: number; to: Store }): Promise<ItemReply>;
   /** kind는 EMOTES의 번호 */
   emote(kind: number): Promise<ChatReply>;
   onEmoted(listener: (emoted: Emoted) => void): void;
@@ -214,6 +223,8 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
     onCorrect(next) {
       listener = next;
     },
+    items: () => room.request('items', undefined, { timeout: ANSWER }),
+    stow: (move) => room.request('stow', move, { timeout: ANSWER }),
     say: (text) => room.request('chat', { text }),
     onSaid(next) {
       heard = next;

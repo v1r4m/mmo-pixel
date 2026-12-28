@@ -418,7 +418,7 @@ test.concurrent('같은 요청 100개를 한꺼번에 보내도 물건은 한 �
   const opId = '3f0c5b0e-6c1d-4a57-9a0b-3a1f4f1d2c55';
   const move = { opId, item: 'lamp', qty: 1, to: 'storage' };
   expect(await room.request('items')).toEqual({ ok: true, bag: [], storage: [] });
-  await room.request('grant', 3);
+  await room.request('grant', ['lamp', 3]);
   // 밖에서는 창고에 손이 닿지 않는다
   expect(await room.request('stow', move)).toEqual({ ok: false, reason: 'far' });
   room.send('indoors');

@@ -2,6 +2,8 @@
  * 클라이언트의 접속 시험이 띄우는 서버. 새 데이터베이스로 켜고, 표준 입력이 닫히면 지우고 끝낸다.
  * 방에는 사람을 미는 메시지와 쌓인 신고를 보는 메시지가 더 있다
  */
+
+import type { ItemId } from '@caravan/content';
 import { bodyOf, copyBody, standing } from '@caravan/shared';
 import { reports } from '../src/db/schema.ts';
 import { ZoneRoom } from '../src/rooms/zone.ts';
@@ -23,7 +25,7 @@ class ShovingRoom extends ZoneRoom {
       const door = options.land.place.home?.door;
       if (player && door) copyBody(player, bodyOf({ ...standing(door.x, door.inside, 0), within: 1 }));
     });
-    this.onMessage('grant', (client, qty: number) => grant(database.db, client, 'lamp', qty));
+    this.onMessage('grant', (client, [item, qty]: [ItemId, number]) => grant(database.db, client, item, qty));
     this.onMessage('reports', () => database.db.select().from(reports));
   }
 }

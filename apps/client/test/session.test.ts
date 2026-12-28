@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { Session } from '../src/net/session.ts';
 import type { ZoneLink } from '../src/net/zone.ts';
 import { enterZone } from '../src/net/zone.ts';
+import { BagModel } from '../src/ui/bagModel.ts';
 import { badWire } from './wire.ts';
 
 const SERVER = join(import.meta.dirname, '../../server');
@@ -85,7 +86,7 @@ async function until(what: string, ok: () => boolean, ms = 10_000): Promise<void
 
 const apart = (a: { x: number; z: number }, b: { x: number; z: number }): number =>
   Math.hypot(a.x - b.x, a.z - b.z);
-const names = (link: ZoneLink): number => [...link.others()].length;
+const seen = (link: ZoneLink): string[] => [...link.others()].map(([id]) => id);
 
 test.concurrent(
   '같은 사람이 또 들어오면 앞의 접속이 끊기고, 뒤의 접속이 그 자리를 잇는다',
@@ -95,13 +96,15 @@ test.concurrent(
     await play(first, 800, RIGHT);
     const at = await play(first, 400);
     await play(witness, 200);
-    const before = names(witness);
+    expect(seen(witness)).toContain(first.room.sessionId);
     const second = await enter();
     expect(await first.gone).toBe(TAKEN);
     expect(first.alive).toBe(false);
     expect(apart(await play(second, 300), at)).toBeLessThan(0.05);
     await play(witness, 300);
-    expect(names(witness)).toBe(before); // 허깨비도, 빈자리도 없다
+    // 허깨비도, 빈자리도 없다. 함께 도는 시험의 사람들도 드나들어 수는 세지 않는다
+    expect(seen(witness)).toContain(second.room.sessionId);
+    expect(seen(witness)).not.toContain(first.room.sessionId);
     // 한꺼번에 들어와도 하나만 남는다
     const rush = await Promise.allSettled([enter(), enter(), enter()]);
     await wait(300);
@@ -150,6 +153,54 @@ test.concurrent(
 );
 
 test.concurrent(
+  '옮겨 달라 하고 답을 듣기 전에 끊겨도, 다시 이은 뒤 한 번만 옮겨진다',
+  async () => {
+    const enter = await guest(home(server.port));
+    const wire = await badWire(server.port, { delay: 100, loss: 0, seed: 2 });
+    /** 가방이 보낸 부탁과 들은 답 */
+    const asked: [opId: string, reply: unknown][] = [];
+    const session = new Session(
+      await enter(wire.url),
+      () => enter(),
+      (link) => {
+        const { stow } = link;
+        Object.assign(link, {
+          stow: async (move: Parameters<typeof stow>[0]) => {
+            const reply = await stow(move).catch(() => 'lost');
+            asked.push([move.opId, reply]);
+            if (reply === 'lost') throw new Error('lost');
+            return reply;
+          },
+        });
+      },
+    );
+    const first = session.link;
+    await first.room.request('grant', ['lamp', 5]);
+    first.room.send('indoors');
+    const model = new BagModel(() => session.link);
+    model.toggle(true);
+    await until('가방이 보인다', () => model.known.value);
+    model.move('lamp', 'storage', false);
+    // 부탁은 100ms 뒤에 닿고 답은 200ms 뒤에 온다. 그 사이에 끊는다
+    await wait(150);
+    await wire.close();
+    await until('다시 부탁해 답을 듣는다', () => asked.some(([, reply]) => reply !== 'lost'));
+    const [opId] = asked[0] ?? [];
+    expect(asked[0]).toEqual([opId, 'lost']);
+    expect(session.link).not.toBe(first);
+    // 처음 부탁이 이미 옮겼으므로 두 번 옮겨졌다면 둘이 된다
+    const moved = { bag: [{ item: 'lamp', qty: 4 }], storage: [{ item: 'lamp', qty: 1 }] };
+    expect(asked.at(-1)).toEqual([opId, { ok: true, ...moved }]);
+    expect(asked.every(([id]) => id === opId)).toBe(true);
+    await wait(50);
+    expect(model.held.value).toEqual(moved);
+    expect(await session.link.items()).toEqual({ ok: true, ...moved });
+    await session.link.leave();
+  },
+  PATIENCE,
+);
+
+test.concurrent(
   '돌아오지 않으면 자리를 비우고, 나중에 와도 있던 곳이다',
   async () => {
     const url = home(server.port);
@@ -157,7 +208,8 @@ test.concurrent(
     const witness = await enterWitness();
     const link = await enter();
     const { sessionId } = link.room;
-    await play(link, 700, RIGHT);
+    // 있던 곳에 누가 서 있으면 비켜 서게 된다. 함께 도는 시험의 사람들과 반대쪽으로 간다
+    await play(link, 1200, { x: -1, z: 0, slow: false });
     const at = await play(link, 400);
     const there = (): boolean => {
       witness.frame(performance.now(), STILL);

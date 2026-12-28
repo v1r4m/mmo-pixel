@@ -21,6 +21,8 @@ import type { Session, Standing } from './net/session.ts';
 import type { Neighbor, ZoneLink } from './net/zone.ts';
 import { STAGES } from './scenes/index.ts';
 import type { Tour } from './scenes/stage.ts';
+import { BagPanel } from './ui/bag.tsx';
+import { BagModel } from './ui/bagModel.ts';
 import { ChatBox } from './ui/chatBox.ts';
 import { EmoteBar } from './ui/emotes.ts';
 import { Overheads } from './ui/overheads.ts';
@@ -125,6 +127,8 @@ async function start(host: HTMLElement): Promise<void> {
       );
     });
   const menu = session && new PersonMenu(host, renderer.domElement, () => session.link);
+  const bag = session && new BagModel(() => session.link);
+  const panel = bag && new BagPanel(host, bag);
   let others: (readonly [id: string, who: Neighbor])[] = [];
   const pan = { ...stage.focus, ...params.focus };
   /** 지금 볼 곳과 다가간 정도 */
@@ -189,6 +193,8 @@ async function start(host: HTMLElement): Promise<void> {
       heads?.update(me, them, lens, size.height, now);
       chat?.fit(size.height);
       emotes?.fit(size.height);
+      if (bag) bag.home.value = hero.within > 0.5;
+      panel?.fit(size.height);
       menu?.update(me, them, lens, size.height);
     }
     return lens;
