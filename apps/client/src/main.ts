@@ -1,5 +1,15 @@
 import type { Camper, Perch } from '@caravan/shared';
-import { canRest, exteriorCode, floorplan, footing, isRest, paintCode, settled } from '@caravan/shared';
+import {
+  CAMPER,
+  canRest,
+  exteriorCode,
+  floorplan,
+  footing,
+  isRest,
+  paintCode,
+  settled,
+  TEXELS_PER_METER,
+} from '@caravan/shared';
 import { TexelCamera } from './engine/camera.ts';
 import { clock } from './engine/clock.ts';
 import { heroAt } from './engine/dither.ts';
@@ -109,8 +119,8 @@ function vanOf(link: ZoneLink): { x: number; paint: string; exterior: string } |
 /** 겉모습을 고르는 동안에는 내 화면의 내 차만 고른 대로 보인다 */
 function* repainted(link: ZoneLink, draft: Outside | undefined): Iterable<readonly [string, ParkedVan]> {
   for (const [key, camper] of link.campers) {
-    const { spot, owner, layout, paint, exterior }: Camper = camper;
-    const now = { spot, owner, layout, paint, exterior };
+    const { spot, owner, layout, paint, exterior, box }: Camper = camper;
+    const now = { spot, owner, layout, paint, exterior, box };
     const mine = draft && key === link.own;
     yield [
       key,
@@ -302,11 +312,16 @@ async function start(host: HTMLElement): Promise<void> {
     picture.render(lens, size.width, size.height);
     photographer?.update(renderer.domElement, lens.scale, size.height);
     if (hero && rester) {
+      const box = session?.link.alive && hero.within === 0 ? session.link.box() : undefined;
+      bag?.approach(box);
       const alive = session?.link.alive;
       const busy = bag?.open.value || editing || painting || !canRest(hero) || session?.standing === 'lost';
       const perches = busy ? [] : ((alive ? session?.link.perches() : tour?.perches?.(hero.home)) ?? []);
       const near = others.flatMap(([, who]) => (who.home === hero?.home ? [who] : []));
-      rester.update(hero, near, perches, lens, size.height, now);
+      const { x, w, front } = CAMPER.box;
+      const middle = (box?.at ?? 0) + (x + w / 2 - CAMPER.size[0] / 2) / TEXELS_PER_METER;
+      const thing = { label: '나눔 상자', x: middle, y: 0, z: front, go: () => bag?.toggle(true) };
+      rester.update(hero, near, perches, lens, size.height, now, box && !busy ? thing : undefined);
     }
     if (hero && session) {
       const { home } = hero;

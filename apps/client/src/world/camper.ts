@@ -224,6 +224,8 @@ export interface Livery {
   readonly make: number;
   readonly paint: Paint;
   readonly exterior: Exterior;
+  /** 앞에 나눔 상자가 있으면, 든 것이 있는지 */
+  readonly box?: boolean | undefined;
 }
 
 /** 겉모습을 갈아입힌다: 색, 데칼, 바깥에 둔 것 */
@@ -356,7 +358,7 @@ function bodywork({ skins, cloths, stock, panes }: Kit, gone?: UniformNode<'floa
       if (o instanceof Mesh) o.geometry = geometry;
       o.visible = geometry.getAttribute('position').count > 0;
     };
-    return ({ make, paint, exterior }) => {
+    return ({ make, paint, exterior, box }) => {
       const { roof, awning, yard: picks, lights } = exterior;
       worn = make;
       const hung: Hung[] = [];
@@ -364,11 +366,11 @@ function bodywork({ skins, cloths, stock, panes }: Kit, gone?: UniformNode<'floa
         if (o.userData.make !== undefined) o.visible = o.userData.make === make;
         const part = o.userData.part as Part | undefined;
         if (part === 'load') reshape(o, luggage(roof));
-        else if (part === 'yard') reshape(o, yard(picks));
+        else if (part === 'yard') reshape(o, yard(picks, box));
         else if (part === 'strand') reshape(o, strand(lights, awning > 0, hung));
         else if (part === 'awning') o.visible = awning > 0;
         else if (part === 'furled') o.visible = awning === 0;
-        else if (part === 'shade') reshape(o, shades(picks));
+        else if (part === 'shade') reshape(o, shades(picks, box));
       });
       // 앞에 매단 등의 빛은 눈에 그 등이 겹쳐 보이는 벽에 번진다
       wash.draw(

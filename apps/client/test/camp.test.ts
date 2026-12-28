@@ -5,6 +5,7 @@ import { CAMP_LAND } from '@caravan/content';
 import type { Camper, Exterior, Mover, Paint, Steer } from '@caravan/shared';
 import {
   ACCESS,
+  boxBlock,
   exteriorCode,
   exteriorFrom,
   FIRST_EXTERIORS,
@@ -536,6 +537,61 @@ test(
     expect(seen()).toMatchObject({ within: 1 });
     for (const { link } of [host, passer]) await link.room.leave();
     links = links.filter((link) => link !== host.link && link !== passer.link);
+  },
+  PATIENCE,
+);
+
+test(
+  '나눔 상자는 누구나 넣고 꺼내고, 마지막 하나를 둘이 한꺼번에 집어도 한 사람만 갖는다',
+  async () => {
+    const [host, one, two] = [await guest(), await guest(), await guest()];
+    const all = [host, one, two].map(({ link }) => link);
+    await play(300);
+    const at = host.link.own;
+    const van = mine(host.link);
+    if (!van) throw new Error('차가 없다');
+    const { left, right, front } = boxBlock(CAMP_LAND.camps[van.spot] ?? Number.NaN);
+    const share = (link: ZoneLink, to: 'bag' | 'box', opId: string = crypto.randomUUID()) =>
+      link.share({ opId, at, item: 'lamp', qty: 1, to });
+    host.link.room.send('grant', ['lamp', 6]);
+    // 손이 닿지 않으면 되지 않는다
+    before(host.link, van);
+    await play(200);
+    expect(host.link.box()).toBeUndefined();
+    expect(await share(host.link, 'box')).toEqual({ ok: false, reason: 'far' });
+    for (const [i, link] of all.entries())
+      link.room.send('put', [left + ((right - left) * i) / 2, front + 0.3]);
+    await play(300);
+    expect(one.link.box()).toMatchObject({ key: at, owner: van.owner, mine: false, holds: '' });
+    expect(host.link.box()).toMatchObject({ mine: true });
+
+    const count = async (link: ZoneLink): Promise<number> => {
+      const reply = await link.items();
+      return (reply.ok && reply.bag.find(({ item }) => item === 'lamp')?.qty) || 0;
+    };
+    for (let round = 0; round < 5; round++) {
+      expect(await share(host.link, 'box')).toMatchObject({ ok: true, box: 'lamp:1' });
+      await play(150);
+      // 넣은 것이 모두에게 보인다
+      for (const link of all) expect(link.box()?.holds).toBe('lamp:1');
+      const replies = await Promise.all([one, two].map(({ link }) => share(link, 'bag')));
+      expect(replies.filter(({ ok }) => ok)).toHaveLength(1);
+      expect(replies.find(({ ok }) => !ok)).toEqual({ ok: false, reason: 'short' });
+      await play(150);
+      for (const link of all) expect(link.box()?.holds).toBe('');
+    }
+    expect((await count(one.link)) + (await count(two.link))).toBe(5);
+    expect(await count(host.link)).toBe(1);
+
+    // 같은 번호로 다시 부탁해도 한 번이고, 주인이 다시 들어와도 남아 있다
+    const opId = crypto.randomUUID();
+    await Promise.all([1, 2, 3].map(() => share(host.link, 'box', opId)));
+    await host.link.leave();
+    const again = await host.enter();
+    await play(300);
+    expect(new Map(again.campers).get(again.own)?.box).toBe('lamp:1');
+    await Promise.all(links.map((link) => link.alive && link.leave()));
+    links = [];
   },
   PATIENCE,
 );

@@ -12,6 +12,7 @@ export interface Tally {
   hushed: number;
   /** 옮긴 물건. 같은 부탁을 여럿 보낸 것은 한 번으로 센다 */
   stowed: number;
+  shared: number;
   /** 놓거나 옮기거나 치운 가구 */
   arranged: number;
   /** 새로 고침이나 끊김을 흉내 내어 다시 들어간 횟수 */
@@ -30,6 +31,7 @@ export const newTally = (): Tally => ({
   heard: 0,
   hushed: 0,
   stowed: 0,
+  shared: 0,
   arranged: 0,
   rejoined: 0,
   gaps: [],
@@ -123,6 +125,7 @@ export class Bot {
     let talk = this.#within(10);
     let ping = this.#within(5);
     let stow = this.#within(5);
+    let share = this.#within(5);
     let arrange = this.#within(5);
     let quit = this.#within(this.#churn);
     const began = performance.now();
@@ -147,6 +150,10 @@ export class Bot {
       if (t >= stow) {
         stow = t + this.#within(5);
         void this.#stow(room);
+      }
+      if (t >= share) {
+        share = t + this.#within(5);
+        void this.#share(room);
       }
       if (t >= arrange) {
         arrange = t + this.#within(5);
@@ -205,6 +212,27 @@ export class Bot {
       else if (replies[0]?.ok) this.#tally.stowed++;
     } catch (error) {
       if (this.#room === room && !this.#leaving) this.#tally.troubles.push(`옮기기에 답이 없다: ${error}`);
+    }
+  }
+
+  /** 먼저 온 두 차의 상자에 모두 몰려 넣고 꺼낸다. 여기서도 같은 부탁을 세 번 보낸다 */
+  async #share(room: Room<unknown, ZoneState>): Promise<void> {
+    const rng = this.#rng;
+    const keys = [...room.state.campers.keys()].slice(0, 2);
+    const move = {
+      opId: crypto.randomUUID(),
+      at: keys[Math.floor(rng() * keys.length)],
+      item: 'lamp',
+      qty: 1 + Math.floor(rng() * 3),
+      to: rng() < 0.6 ? 'bag' : 'box',
+    };
+    try {
+      const replies = (await Promise.all([1, 2, 3].map(() => room.request('share', move)))) as ItemReply[];
+      const bad = replies.find((reply) => !reply.ok && reply.reason !== 'short');
+      if (bad && this.#room === room) this.#tally.troubles.push(`나누지 못했다: ${JSON.stringify(bad)}`);
+      else if (replies.some(({ ok }) => ok)) this.#tally.shared++;
+    } catch (error) {
+      if (this.#room === room && !this.#leaving) this.#tally.troubles.push(`나누기에 답이 없다: ${error}`);
     }
   }
 

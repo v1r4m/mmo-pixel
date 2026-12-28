@@ -10,7 +10,7 @@ import type { Zone } from './rooms/zone.ts';
 import { staffed, ZoneRoom } from './rooms/zone.ts';
 import { arrive } from './services/characters.ts';
 import { arrange, layoutOf, outsideOf } from './services/home.ts';
-import { holdingsOf, stow } from './services/items.ts';
+import { boxOf, holdingsOf, share, stow } from './services/items.ts';
 import { claimLease, savePlace, setCamper } from './services/leases.ts';
 import { fileReport, setBlocked } from './services/social.ts';
 
@@ -41,6 +41,8 @@ export async function startServer({ databaseUrl, port }: Config, room: Zone = Zo
     savePlace: (...place) => savePlace(db, ...place),
     holdingsOf: (who) => holdingsOf(db, who),
     stow: (...what) => stow(db, ...what),
+    boxOf: (camperId) => boxOf(db, camperId),
+    share: (...what) => share(db, ...what),
     layoutOf: (camperId) => layoutOf(db, camperId),
     arrange: (...what) => arrange(db, ...what),
     setCamper: (...what) => setCamper(db, ...what),

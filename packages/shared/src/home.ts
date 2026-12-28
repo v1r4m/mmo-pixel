@@ -37,6 +37,12 @@ export const homeBlocks = (
   }),
 ];
 
+/** 길에 선 차의 나눔 상자. 뒤로 끼어들지 못하게 차에 붙은 것으로 친다 */
+export function boxBlock(x: number): Block {
+  const left = x + (CAMPER.box.x - CAMPER.size[0] / 2) * M;
+  return { left, right: left + CAMPER.box.w * M, back: 0.04, front: CAMPER.box.front };
+}
+
 /** 서버 없이 걷는 장면에 하나뿐인 집의 번호 */
 export const ONLY_HOME = 'home';
 

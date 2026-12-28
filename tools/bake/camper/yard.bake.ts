@@ -78,6 +78,18 @@ const lantern =
     return { ramp, step, rough: 0.9, glow: rib ? 0.8 : 1 };
   };
 
+/** 뚜껑의 글자 '나눔'. 위에서 아래로 */
+const SIGN = [
+  '     #    #      ',
+  '#    #    #      ',
+  '#    #    ###### ',
+  '#    ##  ########',
+  '#    #      #    ',
+  '#### #    ###### ',
+  '     #    #    # ',
+  '     #    ###### ',
+];
+
 const DRAWS: Readonly<Record<YardPatch, Draw>> = {
   chairBack: green.back,
   chairFront: green.front,
@@ -164,6 +176,39 @@ const DRAWS: Readonly<Record<YardPatch, Draw>> = {
   },
   boxTop: (x, y) =>
     x % 6 === 5 ? { ramp: R.wood, step: 1, height: -4, rough: 1 } : wood(y, Math.floor(x / 6), 5),
+  // 뚜껑을 젖혀 둔 궤짝. 뚜껑 안쪽에 글자를 칠했다
+  shareLid(x, y) {
+    if (x < 1 || x > 24 || y > 11) return wood(y, x, y === 12 ? 6 : 5);
+    if (SIGN[10 - y]?.[x - 5] === '#') return { ramp: R.tarpCream, step: 8, height: 1, rough: 0.8 };
+    return { ramp: COATS.teal, step: y < 2 ? 3 : 4, rough: 0.8 };
+  },
+  shareFront(x, y) {
+    const post = x < 3 || x > 22;
+    if (post) return { ramp: COATS.teal, step: x === 0 || x === 23 ? 7 : 5, height: 2, rough: 0.7 };
+    if (y > 11) return { ramp: COATS.teal, step: 7, height: 2, rough: 0.7 };
+    if (y % 4 === 3) return { ramp: R.wood, step: 0, height: -4, rough: 1 };
+    return wood(x, Math.floor(y / 4), y % 4 === 2 ? 6 : 5);
+  },
+  // 위에서 들여다본 속. 깔아 둔 천이 보인다
+  shareTop(x, y) {
+    if (x < 2 || x > 23 || y < 1) return { ramp: COATS.teal, step: 6, height: 2, rough: 0.7 };
+    return cloth(R.wood, y > 9 || x < 4 || x > 21 ? 0 : 1, -4);
+  },
+  // 든 것이 있으면 위로 고개를 내민다: 묶은 보자기, 병, 책
+  shareGifts(x, y) {
+    if (x < 12) {
+      const away = Math.abs(x - 5.5);
+      if (y > 7) return away > 0.6 && away < 3.2 && y - 7 < away + 1 ? cloth(COATS.mustard, 6) : null;
+      if (away > ([5.5, 5.5, 5.5, 5.2, 4.8, 4, 2.6, 1.4][y] ?? 0)) return null;
+      return cloth(COATS.mustard, y === 7 ? 3 : x < 3 ? 6 : x > 8 ? 4 : 5, 2);
+    }
+    if (x < 17) {
+      if (y > 9 || (y > 6 && (x < 14 || x > 15)) || x === 12) return null;
+      return { ramp: y > 8 ? R.tarpRed : COATS.sky, step: x === 13 ? 7 : 5, rough: 0.25 };
+    }
+    if (x > 18 && x < 21) return y < 9 ? cloth(R.tarpRed, y === 6 || y === 2 ? 7 : 4) : null;
+    return x > 20 && y < 7 ? cloth(COATS.plum, y === 5 || x === 21 ? 6 : 4) : null;
+  },
   wire: () => ({ ramp: R.frame, step: 1, rough: 0.9 }),
   bulbWarm: bulb(R.lit),
   bulbRose: bulb(R.rose),

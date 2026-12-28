@@ -1,5 +1,5 @@
 import { MARKET } from '@caravan/content';
-import { Camp, ONLY_HOME } from '@caravan/shared';
+import { boxBlock, Camp, ONLY_HOME } from '@caravan/shared';
 import { expect, test } from 'vitest';
 import type { Hero } from '../src/entities/hero.ts';
 import { free, standing, walk } from '../src/entities/hero.ts';
@@ -71,4 +71,17 @@ test('차들은 서로도, 길에 놓인 것과도 겹치지 않는다', () => {
       expect(b.right <= x - 4.5 || b.left >= x + 4.75 || b.front <= -3, `${x}: ${JSON.stringify(b)}`).toBe(
         true,
       );
+});
+
+test('자리마다 나눔 상자 앞에 설 수 있고, 기대는 자리나 주차장에서는 손이 닿지 않는다', () => {
+  camps.forEach((x, spot) => {
+    const { left, right, front } = boxBlock(x);
+    const at = { x: (left + right) / 2, z: front + 0.3 };
+    expect(free(place.street, at.x, at.z), `${spot}`).toBe(true);
+    expect(camp.boxNear(at)).toBe(spot ? `c${spot}` : ONLY_HOME);
+  });
+  for (const { rest, from } of camp.perches(''))
+    if (rest === 'lean') expect(camp.boxNear(from)).toBeUndefined();
+  const { left, front } = boxBlock(lot);
+  expect(full(-1).camp.boxNear({ x: left + 0.4, z: front + 0.3 })).toBeUndefined();
 });

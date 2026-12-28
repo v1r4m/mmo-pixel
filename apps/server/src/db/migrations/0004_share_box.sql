@@ -1,0 +1,2 @@
+ALTER TABLE "item_stacks" DROP CONSTRAINT "item_stacks_owner_kind";--> statement-breakpoint
+ALTER TABLE "item_stacks" ADD CONSTRAINT "item_stacks_owner_kind" CHECK ("item_stacks"."owner_kind" in ('bag', 'storage', 'box'));

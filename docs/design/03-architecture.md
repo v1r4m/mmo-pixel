@@ -132,7 +132,7 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 | `place {opId, item, from, column, row, turn}`, `move {id, column, row, turn}`, `remove {opId, id}` | 자기 차 안인지, 격자, 겹침, 문과 모든 바닥 가구까지의 통로, 그 자리의 사람. `stow`와 몫을 나눠 5초 30번. 규칙은 `shared/layout.ts`의 `trouble` 하나다 |
 | `items` | 없음. 가방과 창고에 든 것을 답한다 |
 | `stow {opId, item, qty, to}` | 차 안인지, 잔량, 5초 30번. 가방과 창고 사이로 옮기고, DB가 받아들인 뒤의 가방과 창고를 답한다 |
-| `box.put / box.take` | 거리, 잔량 |
+| `share {opId, at, item, qty, to}` | 길에 서서 `at` 차의 나눔 상자에 손이 닿는지(0.55m), 잔량. 누구의 상자든 된다. `stow`와 몫을 나눠 5초 30번. 마지막 하나를 여럿이 집으면 DB에서 상자의 줄을 먼저 잠근 한 사람만 갖고 나머지는 `short`를 받는다. 상자 속은 `Camper.box`로 근처의 모두에게 보이며, 누가 만질 때마다 DB에서 차례로 다시 읽어 적는다 |
 | `access {to}` | 자기 차만. DB에 적은 뒤 상태에 반영. 안에 있던 사람은 그대로 있고, 내보냈던 사람은 풀린다. 10초 10번(`block`과 같은 몫) |
 | `paint {to}` | 자기 차만. `Paint{colors[3], decals[2]}`의 번호가 고를 수 있는 것인지 본다. DB에 적은 뒤 상태에 반영. 물건이 들지 않아 `opId`가 없고, 여러 번 부탁해도 같다. `access`와 같은 몫 |
 | `outfit {to}` | 자기 차만. `Exterior{roof[5], awning, yard[2], lights}`의 번호가 고를 수 있는 것인지 본다. `paint`와 같은 길로 적고 반영하며 몫도 함께 쓴다. 마당의 의자와 상은 길을 막으므로, 그 자리에 서 있던 사람은 옆으로 비켜 세운다 |
@@ -169,7 +169,7 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 | `accounts` | id, token_hash, recovery_hash, created_at, banned_at |
 | `characters` | id, account_id UNIQUE, name UNIQUE, look jsonb, zone_id, x, z, status, lease_owner, lease_epoch |
 | `campers` | id, character_id UNIQUE, zone_id, status, paint jsonb, exterior jsonb, access, lease_owner, lease_epoch |
-| `item_stacks` | id, owner_kind(`bag`/`storage`/`sharebox`), owner_id, item_id, qty CHECK > 0, UNIQUE(owner_kind, owner_id, item_id) |
+| `item_stacks` | id, owner_kind(`bag`/`storage`/`box`), owner_id, item_id, qty CHECK > 0, UNIQUE(owner_kind, owner_id, item_id) |
 | `furniture` | id, camper_id, kind, at_column, at_row, turn. 층은 가구의 종류가 정한다. 색(tint)은 도색을 만들 때 더한다 |
 | `planters` | furniture_id, crop, planted_at, watered_at |
 | `discoveries` | character_id, kind, ref_id, first_at |

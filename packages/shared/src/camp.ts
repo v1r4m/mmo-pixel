@@ -1,6 +1,6 @@
 import { BARE, exteriorFrom } from './exterior.ts';
 import { FIRST_HOME } from './furniture.ts';
-import { floorplan, homeBlocks } from './home.ts';
+import { boxBlock, floorplan, homeBlocks } from './home.ts';
 import { layoutFrom } from './layout.ts';
 import type { Perch } from './rest.ts';
 import { perchesBy, perchesIn } from './rest.ts';
@@ -36,6 +36,9 @@ export interface Parked {
   /** `exteriorCode`로 적은 바깥 꾸밈. 없으면 마당이 빈 차다 */
   readonly exterior?: string;
 }
+
+/** 나눔 상자에 손이 닿는 거리, m. 옆의 기대는 자리에서는 닿지 않는다 */
+const BOX_REACH = 0.55;
 
 /** 문 앞에 선 사람. 값은 모두 차의 열쇠이고, 비면 없는 것이다 */
 export interface Visitor {
@@ -96,7 +99,7 @@ export class Camp {
         id: key,
         ...floorplan(layout === undefined ? FIRST_HOME : layoutFrom(layout), x),
       });
-      if (spot !== LOT) blocks.push(...homeBlocks(x, exteriorFrom(exterior ?? '') ?? BARE));
+      if (spot !== LOT) blocks.push(...homeBlocks(x, exteriorFrom(exterior ?? '') ?? BARE), boxBlock(x));
     }
     this.#street = { ...this.#site.street, blocks };
   }
@@ -114,6 +117,17 @@ export class Camp {
     }
     this.#perches.set(key, made);
     return made;
+  }
+
+  /** 길에 선 사람의 손이 닿는 나눔 상자. 주차장의 차에는 상자가 없다 */
+  boxNear({ x, z }: { readonly x: number; readonly z: number }): string | undefined {
+    for (const [key, { spot }] of this.#parked) {
+      if (spot === LOT) continue;
+      const { left, right, front } = boxBlock(this.xOf(spot));
+      const away = Math.hypot(Math.max(left - x, 0, x - right), Math.max(z - front, 0));
+      if (away < BOX_REACH) return key;
+    }
+    return undefined;
   }
 
   /** 이 사람이 걸을 수 있는 곳. 들어갈 수 없는 차는 벽일 뿐이다. 들어가 있는 차에서는 언제든 나올 수 있다 */

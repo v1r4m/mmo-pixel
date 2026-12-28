@@ -8,6 +8,8 @@ export const WHY = {
   room: '다른 것과 겹쳐서 놓을 수 없어요',
   path: '지나갈 길이 막혀요',
   person: '그 자리에 사람이 있어요',
+  gone: '다른 사람이 먼저 가져갔어요',
+  away: '상자 곁에서만 할 수 있어요',
   lost: '서버에 닿지 않아 못 옮겼어요',
 } as const;
 

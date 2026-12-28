@@ -184,8 +184,20 @@ export const SETS: readonly (readonly (readonly [Set, x: number, w: number])[])[
   ],
 ];
 
-export function yard(picks: Exterior['yard']): BufferGeometry {
+/** 나눔 상자: 앞판, 속, 젖힌 뚜껑. full이면 든 것이 보인다 */
+function shareBox(quads: Quads, full: boolean): void {
+  const { x, back, front } = CAMPER.box;
+  const [, , , high] = YARD_SHEET.shareFront;
+  upright(quads, YARD_SHEET.shareLid, at(x, high, back));
+  leaning(quads, YARD_SHEET.shareTop, at(x, high, front), at(x, high, back));
+  if (full) upright(quads, YARD_SHEET.shareGifts, at(x + 1, high - 5, (back + front) / 2));
+  upright(quads, YARD_SHEET.shareFront, at(x, 0, front));
+}
+
+/** box가 없으면 나눔 상자가 없는 차다. 값은 든 것이 있는지 */
+export function yard(picks: Exterior['yard'], box?: boolean): BufferGeometry {
   const quads = new Quads();
+  if (box !== undefined) shareBox(quads, box);
   picks.forEach((pick, i) => {
     for (const [set, x] of SETS[pick] ?? []) set(quads, (CAMPER.yard.at[i] ?? 0) + x);
   });
@@ -193,7 +205,7 @@ export function yard(picks: Exterior['yard']): BufferGeometry {
 }
 
 /** 물건마다 바닥에 드리우는 그늘. 가운데는 넓게, 발치는 겹쳐서 짙게 */
-export function shades(picks: Exterior['yard']): BufferGeometry {
+export function shades(picks: Exterior['yard'], box?: boolean): BufferGeometry {
   const quads = new Quads();
   const none = [0, 0] as const;
   const flat = (left: number, right: number, back: number, front: number): void =>
@@ -206,6 +218,11 @@ export function shades(picks: Exterior['yard']): BufferGeometry {
       ],
       [none, none, none, none],
     );
+  if (box !== undefined) {
+    const { x, w, back, front } = CAMPER.box;
+    flat(x - 1, x + w + 1, back, front + 0.04);
+    flat(x + 1, x + w - 1, back, front + 0.08);
+  }
   picks.forEach((pick, i) => {
     for (const [, x, w] of SETS[pick] ?? []) {
       const left = (CAMPER.yard.at[i] ?? 0) + x;

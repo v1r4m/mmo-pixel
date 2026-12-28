@@ -1,5 +1,5 @@
 import type { ItemId } from '@caravan/content';
-import type { Holdings, Store, Trouble, Whereabouts } from '@caravan/shared';
+import type { Holding, Holdings, Store, Trouble, Whereabouts } from '@caravan/shared';
 import { and, asc, eq, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { characters, furniture, itemLedger, itemStacks } from '../db/schema.ts';
@@ -24,7 +24,7 @@ export interface Operation {
   readonly opId: string;
   readonly characterId: string;
   readonly epoch: number;
-  readonly reason: 'grant' | 'stow' | 'start' | 'place' | 'remove';
+  readonly reason: 'grant' | 'stow' | 'share' | 'start' | 'place' | 'remove';
   readonly lines: readonly Line[];
 }
 
@@ -189,6 +189,40 @@ export function stow(
   });
   const lines = [line(to === 'bag' ? 'storage' : 'bag', -qty), line(to, qty)];
   return applyItems(db, { opId, characterId, epoch, reason: 'stow', lines });
+}
+
+/** 나눔 상자에 든 것. camperId는 상자가 딸린 차 */
+export function boxOf(db: Db, camperId: string): Promise<Holding[]> {
+  return db
+    .select({ item: itemStacks.itemId, qty: itemStacks.qty })
+    .from(itemStacks)
+    .where(and(eq(itemStacks.ownerKind, 'box'), eq(itemStacks.ownerId, camperId)))
+    .orderBy(asc(itemStacks.itemId));
+}
+
+export interface Sharing {
+  readonly opId: string;
+  readonly item: ItemId;
+  readonly qty: number;
+  readonly to: 'bag' | 'box';
+  /** 상자가 딸린 차의 번호. 남의 차여도 된다 */
+  readonly box: string;
+}
+
+/** 내 가방과 나눔 상자 사이로 옮긴다. 마지막 하나를 여럿이 집으면 상자의 줄을 먼저 잠근 한 사람만 갖는다 */
+export function share(
+  db: Db,
+  { characterId, epoch }: Actor,
+  { opId, item, qty, to, box }: Sharing,
+): Promise<Applied> {
+  const line = (ownerKind: Sharing['to'], delta: number): Line => ({
+    ownerKind,
+    ownerId: ownerKind === 'bag' ? characterId : box,
+    itemId: item,
+    delta,
+  });
+  const lines = [line(to === 'bag' ? 'box' : 'bag', -qty), line(to, qty)];
+  return applyItems(db, { opId, characterId, epoch, reason: 'share', lines });
 }
 
 export interface Mismatch {

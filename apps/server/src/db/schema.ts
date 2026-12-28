@@ -1,6 +1,6 @@
 import type { ItemId } from '@caravan/content';
 import type { Exterior, FurnitureKind, Look, Paint, Turn } from '@caravan/shared';
-import { PLACES, REPORT_REASONS, STORES } from '@caravan/shared';
+import { PLACES, REPORT_REASONS, SHELVES } from '@caravan/shared';
 import { sql } from 'drizzle-orm';
 import {
   check,
@@ -129,15 +129,15 @@ export const reports = pgTable(
 export const itemStacks = pgTable(
   'item_stacks',
   {
-    ownerKind: text('owner_kind', { enum: STORES }).notNull(),
-    /** 가방이면 사람, 창고면 차의 번호 */
+    ownerKind: text('owner_kind', { enum: SHELVES }).notNull(),
+    /** 가방이면 사람, 창고와 나눔 상자면 차의 번호 */
     ownerId: uuid('owner_id').notNull(),
     itemId: text('item_id').$type<ItemId>().notNull(),
     qty: integer().notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.ownerKind, t.ownerId, t.itemId] }),
-    check('item_stacks_owner_kind', sql`${t.ownerKind} in ('bag', 'storage')`),
+    check('item_stacks_owner_kind', sql`${t.ownerKind} in ('bag', 'storage', 'box')`),
     check('item_stacks_qty', sql`${t.qty} > 0`),
   ],
 );

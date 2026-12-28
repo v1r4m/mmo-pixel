@@ -30,6 +30,7 @@ import {
   Camp,
   commandOf,
   copyBody,
+  footing,
   GAITS,
   LOT,
   lookFrom,
@@ -71,6 +72,16 @@ export interface Doorway {
   readonly parked: boolean;
 }
 
+export interface ShareBox {
+  readonly key: string;
+  readonly owner: string;
+  readonly mine: boolean;
+  /** 든 것. `boxCode`로 적는다 */
+  readonly holds: string;
+  /** 차가 선 x */
+  readonly at: number;
+}
+
 export interface Entrance {
   readonly url: string;
   readonly token: string;
@@ -106,6 +117,10 @@ export interface ZoneLink {
   items(): Promise<ItemReply>;
   /** 가방과 창고 사이로 옮긴다. 답이 없으면 실패하며, 옮겨졌는지는 알 수 없다. 같은 opId로 다시 부탁한다 */
   stow(move: { opId: string; item: string; qty: number; to: Store }): Promise<ItemReply>;
+  /** 내 가방과 나눔 상자 사이로 옮긴다. at은 상자가 딸린 차의 열쇠. 답이 없으면 같은 opId로 다시 부탁한다 */
+  share(move: { opId: string; at: string; item: string; qty: number; to: 'bag' | 'box' }): Promise<ItemReply>;
+  /** 손이 닿는 나눔 상자 */
+  box(): ShareBox | undefined;
   /** 가진 가구를 내 차에 놓는다. 답이 없으면 같은 opId로 다시 부탁한다 */
   place(what: { opId: string; item: string; from: Store } & Arrangement): Promise<ItemReply>;
   /** 놓아 둔 가구를 옮긴다. id는 배치에 적힌 번호. 여러 번 부탁해도 결과가 같다 */
@@ -293,6 +308,16 @@ export async function enterZone({ url, token, zone, land = LANDS[zone] }: Entran
         yield { key, x: home.door.x, owner, mine: key === own, opens, access, parked };
       }
     },
+    box() {
+      const player = room.state?.players?.get(room.sessionId);
+      if (player?.home !== '') return undefined;
+      camp.update(room.state.campers.entries());
+      const key = camp.boxNear(footing(moverOf(player)));
+      const camper = key === undefined ? undefined : room.state.campers.get(key);
+      if (key === undefined || !camper) return undefined;
+      const { owner, spot, box: holds } = camper;
+      return { key, owner, mine: key === player.own, holds, at: camp.xOf(spot) };
+    },
     perches() {
       const home = room.state?.players?.get(room.sessionId)?.home;
       if (home === undefined) return [];
@@ -315,6 +340,7 @@ export async function enterZone({ url, token, zone, land = LANDS[zone] }: Entran
     },
     items: () => room.request('items', undefined, { timeout: ANSWER }),
     stow: (move) => room.request('stow', move, { timeout: ANSWER }),
+    share: (move) => room.request('share', move, { timeout: ANSWER }),
     place: (what) => room.request('place', what, { timeout: ANSWER }),
     move: (what) => room.request('move', what, { timeout: ANSWER }),
     remove: (what) => room.request('remove', what, { timeout: ANSWER }),

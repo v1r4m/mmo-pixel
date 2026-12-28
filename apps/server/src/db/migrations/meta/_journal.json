@@ -29,6 +29,13 @@
       "when": 1798446120614,
       "tag": "0003_furniture",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798458088299,
+      "tag": "0004_share_box",
+      "breakpoints": true
     }
   ]
 }

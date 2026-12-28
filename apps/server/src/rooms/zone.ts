@@ -7,6 +7,7 @@ import type {
   Command,
   Emoted,
   Exterior,
+  Holding,
   Holdings,
   ItemReply,
   Mover,
@@ -20,6 +21,7 @@ import {
   ACCESS,
   advance,
   bodyOf,
+  boxCode,
   CHANNEL_SIZE,
   CHAT,
   canRest,
@@ -58,7 +60,7 @@ import { StateView } from '@colyseus/schema';
 import { z } from 'zod';
 import type { Arrival, Passport } from '../services/characters.ts';
 import type { Arranged, Arranging, Outside } from '../services/home.ts';
-import type { Actor, Applied, Stowing } from '../services/items.ts';
+import type { Actor, Applied, Sharing, Stowing } from '../services/items.ts';
 import type { Lease, Place } from '../services/leases.ts';
 import type { Report } from '../services/social.ts';
 import { Campground, TIDY } from '../systems/campground.ts';
@@ -93,6 +95,7 @@ const StowMessage = z.object({
   qty: z.int().min(1).max(MOST),
   to: z.enum(STORES),
 });
+const ShareMessage = StowMessage.extend({ at: z.string().max(16), to: z.enum(['bag', 'box']) });
 
 const SPOT = { column: z.int(), row: z.int(), turn: z.literal([0, 1, 2, 3]) };
 const KINDS = ITEM_IDS.filter((id) => Object.hasOwn(FURNITURE, id));
@@ -156,6 +159,8 @@ export interface Desk {
   fileReport(report: Report): Promise<void>;
   holdingsOf(who: Actor): Promise<Holdings>;
   stow(who: Actor, what: Stowing): Promise<Applied>;
+  boxOf(camperId: string): Promise<Holding[]>;
+  share(who: Actor, what: Sharing): Promise<Applied>;
   layoutOf(camperId: string): Promise<Piece[]>;
   outsideOf(camperId: string): Promise<Outside>;
   arrange(who: Actor, what: Arranging): Promise<Arranged>;
@@ -215,6 +220,8 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   readonly #left = new Map<string, Seat>();
   /** 사람마다 들은 가장 새로운 권한의 번호 */
   readonly #news = new Map<string, number>();
+  /** 나눔 상자마다 차례로 줄 선 읽기 */
+  readonly #filling = new Map<string, Promise<void>>();
   /** 시험은 더 자주 저장하고 덜 기다린다 */
   protected readonly saveEvery: number = SAVE;
   protected readonly holdFor: number = HOLD;
@@ -228,6 +235,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     report: ({ sessionId }: Client, message: unknown) => this.#report(sessionId, message),
     items: ({ sessionId }: Client) => this.#items(sessionId),
     stow: ({ sessionId }: Client, message: unknown) => this.#stow(sessionId, message),
+    share: ({ sessionId }: Client, message: unknown) => this.#share(sessionId, message),
     place: ({ sessionId }: Client, message: unknown) => this.#arrange(sessionId, 'place', message),
     move: ({ sessionId }: Client, message: unknown) => this.#arrange(sessionId, 'move', message),
     remove: ({ sessionId }: Client, message: unknown) => this.#arrange(sessionId, 'remove', message),
@@ -296,8 +304,16 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
       this.#evict(...before);
     } else copyBody(player, bodyOf(this.#arrival(this.#land, lease)));
     void this.presence.publish(LEASES, { id, epoch: lease.epoch, room: this.roomId });
-    player.own = this.#camp.arrive({ id, name, access: camper.access, layout, ...outside });
+    player.own = this.#camp.arrive({
+      id,
+      camperId: camper.id,
+      name,
+      access: camper.access,
+      layout,
+      ...outside,
+    });
     player.barred = this.#camp.barredFrom(id);
+    void this.#fill(this.#camp, player.own);
     player.name = name;
     player.look = lookCode(look);
     this.state.players.set(client.sessionId, player);
@@ -417,6 +433,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   #clear(camp: Campground, key: string): void {
     const door = camp.home(key)?.door;
     camp.remove(key);
+    this.#filling.delete(key);
     for (const { player } of this.#seats.values())
       if (door && player.home === key) this.#stand(camp, player, { x: door.x, z: door.outside });
   }
@@ -576,6 +593,49 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     if (done.reason !== 'lost') return { ok: false, reason: done.reason };
     if (this.#seats.get(sessionId) === seat) this.#evict(sessionId, seat);
     return BAD;
+  }
+
+  /** 내 가방과 길가의 나눔 상자 사이로 옮긴다. 누구의 상자든 된다. 누가 먼저 집었는지는 저장소가 가린다 */
+  async #share(sessionId: string, message: unknown): Promise<ItemReply> {
+    const seat = this.#seats.get(sessionId);
+    const parsed = ShareMessage.safeParse(message);
+    const [camp, { desk }] = [this.#camp, this];
+    if (!seat || !parsed.success || !desk || !camp) return BAD;
+    if (!seat.paces.stow.take(performance.now())) return FAST;
+    const { at, ...what } = parsed.data;
+    const box = camp.camperIdOf(at);
+    if (!box || !this.reachesBox(seat.player, at)) return { ok: false, reason: 'far' };
+    const done = await desk.share(actorOf(seat), { ...what, box });
+    // 남이 먼저 집어 가 못 집었어도 지금 든 것을 다시 보인다
+    await this.#fill(camp, at);
+    if (!done.ok) {
+      if (done.reason !== 'lost') return { ok: false, reason: done.reason };
+      if (this.#seats.get(sessionId) === seat) this.#evict(sessionId, seat);
+      return BAD;
+    }
+    const held = await desk.holdingsOf(actorOf(seat));
+    // 상태보다 묵은 것을 답하지 않게 보내는 순간에 읽는다
+    return { ok: true, ...held, box: this.state.campers.get(at)?.box ?? '' };
+  }
+
+  /** 상자 속을 저장소에서 읽어 보인다. 한 상자는 차례로 읽어, 먼저 읽은 묵은 것이 새것을 덮지 않게 한다 */
+  #fill(camp: Campground, key: string): Promise<void> {
+    const next = (this.#filling.get(key) ?? Promise.resolve()).then(async () => {
+      const box = camp.camperIdOf(key);
+      if (!box || !this.desk) return;
+      try {
+        camp.fill(key, boxCode(await this.desk.boxOf(box)));
+      } catch (error) {
+        // 다음에 누가 만질 때 다시 읽는다
+        console.error('나눔 상자를 읽지 못했다:', error instanceof Error ? error.message : error);
+      }
+    });
+    this.#filling.set(key, next);
+    return next;
+  }
+
+  protected reachesBox(player: Player, key: string): boolean {
+    return player.home === '' && this.#camp?.boxNear(footing(moverOf(player))) === key;
   }
 
   /** 가구를 놓고 옮기고 치운다. 배치의 규칙은 저장소가 최신 배치로 따지고, 방은 사람만 살핀다 */

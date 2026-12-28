@@ -1,4 +1,13 @@
-import { DEFAULT_LOOKS, floorplan, homeBlocks, ONLY_HOME, perchesBy, perchesIn, post } from '@caravan/shared';
+import {
+  boxBlock,
+  DEFAULT_LOOKS,
+  floorplan,
+  homeBlocks,
+  ONLY_HOME,
+  perchesBy,
+  perchesIn,
+  post,
+} from '@caravan/shared';
 import type { Zone } from '../engine/framing.ts';
 import { Lamp } from '../engine/lamps.ts';
 import type { Params } from '../engine/params.ts';
@@ -23,6 +32,7 @@ const street = (params: Params): Ground => ({
   bounds: { left: -12, right: 9, back: -4.9, front: 4.8 },
   blocks: [
     ...homeBlocks(HOME_X, params.exterior),
+    boxBlock(HOME_X),
     // 여관과 간판 기둥, 가로등
     { left: 6.9, right: 12, back: -6.2, front: -1.9 },
     post(7.5, -2.2),
@@ -101,7 +111,7 @@ export async function createCamp(params: Params): Promise<Stage> {
   set.wire(48, [-1, 8, 2.4], 1.45);
 
   const fleet = await parkFleet(set, [HOME_X]);
-  fleet.park([{ x: HOME_X, livery: { make: 0, paint: params.paint, exterior: params.exterior } }]);
+  fleet.park([{ x: HOME_X, livery: { make: 0, paint: params.paint, exterior: params.exterior, box: true } }]);
   set.scene.add(mirrored(await createSkyline(set.air.now)));
 
   const bank = new LookBank(8 + params.crowd);

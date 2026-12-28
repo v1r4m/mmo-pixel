@@ -1,5 +1,7 @@
-import type { Holdings, ItemReply } from '@caravan/shared';
+import type { Holding, Holdings, ItemReply } from '@caravan/shared';
+import { boxCode, boxFrom } from '@caravan/shared';
 import { expect, test, vi } from 'vitest';
+import type { ZoneLink } from '../src/net/zone.ts';
 import type { Move } from '../src/ui/bagModel.ts';
 import { BagModel, moved } from '../src/ui/bagModel.ts';
 
@@ -17,21 +19,33 @@ class Server {
 
   items = async (): Promise<ItemReply> => ({ ok: true, ...this.held });
 
-  stow = async (move: Move): Promise<ItemReply> => {
+  /** 곁의 나눔 상자 */
+  box: Holding[] = [];
+
+  stow = ({ to, ...what }: Parameters<ZoneLink['stow']>[0]): Promise<ItemReply> =>
+    this.#move({ ...what, from: to === 'bag' ? 'storage' : 'bag', to } as Move);
+
+  share = ({ to, ...what }: Parameters<ZoneLink['share']>[0]): Promise<ItemReply> =>
+    this.#move({ ...what, from: to === 'bag' ? 'box' : 'bag', to } as Move);
+
+  #move = async (move: Move): Promise<ItemReply> => {
     this.asked.push(move.opId);
     await new Promise((done) => setTimeout(done, 5));
     const fate = this.fate.shift();
     if (fate === 'drop') throw new Error('끊겼다');
     if (fate === 'fast') return { ok: false, reason: 'fast' };
     if (!this.#done.has(move.opId)) {
-      const from = move.to === 'bag' ? this.held.storage : this.held.bag;
+      const all = { ...this.held, box: this.box };
+      const from = all[move.from];
       if ((from.find(({ item }) => item === move.item)?.qty ?? 0) < move.qty)
         return { ok: false, reason: 'short' };
-      this.held = moved(this.held, move);
+      const { box, ...held } = moved(all, move);
+      this.held = held;
+      this.box = [...box];
       this.#done.add(move.opId);
     }
     if (fate === 'lose') throw new Error('답을 잃었다');
-    return { ok: true, ...this.held };
+    return { ok: true, ...this.held, box: boxCode(this.box) };
   };
 }
 
@@ -89,4 +103,37 @@ test('끝내 닿지 않으면 그만두고 알린다', async () => {
   model.move('lamp', 'storage', false);
   await vi.waitFor(() => expect(model.note.value).toContain('닿지 않아'), 3000);
   expect(model.held.value).toEqual(lamps(1, 0));
+});
+
+const near = (holds: string, key = 'c1') => ({ key, owner: '이웃', mine: false, holds, at: 0 });
+
+test('나눔 상자 곁에서는 창고 대신 상자와 주고받는다', async () => {
+  const { server, model } = await opened(lamps(2, 3));
+  server.box = [{ item: 'bed', qty: 1 }];
+  model.approach(near('bed:1'));
+  model.move('lamp', 'box', false);
+  model.move('bed', 'bag', true);
+  expect(model.shared.value).toEqual([{ item: 'lamp', qty: 1 }]);
+  await vi.waitFor(() => expect(server.asked).toHaveLength(2));
+  await vi.waitFor(() => expect(server.box).toEqual([{ item: 'lamp', qty: 1 }]));
+  // 답을 받은 뒤 상태가 아직 옛것이어도 되돌아가 보이지 않는다
+  await vi.waitFor(() => expect(model.held.value.bag).toHaveLength(2));
+  model.approach(near('bed:1'));
+  expect(model.shared.value).toEqual([{ item: 'lamp', qty: 1 }]);
+  expect(server.held.storage).toEqual([{ item: 'lamp', qty: 3 }]);
+  // 남이 넣으면 바로 보이고, 떠나면 비운다
+  model.approach(near('lamp:1 sofa:2'));
+  expect(model.shared.value).toEqual(boxFrom('lamp:1 sofa:2'));
+  model.approach(undefined);
+  expect([model.shared.value, model.box.value]).toEqual([[], undefined]);
+});
+
+test('남이 먼저 집어 가면 그렇게 알린다', async () => {
+  const { server, model } = await opened(lamps(0, 0));
+  model.approach(near('lamp:1'));
+  model.move('lamp', 'bag', false);
+  expect(model.held.value).toEqual(lamps(1, 0));
+  await vi.waitFor(() => expect(model.note.value).toContain('먼저 가져갔'));
+  expect(model.held.value).toEqual(lamps(0, 0));
+  expect(server.asked).toHaveLength(1);
 });

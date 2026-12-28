@@ -5,7 +5,7 @@ import { itemLedger, itemStacks } from '../src/db/schema.ts';
 import { createGuest } from '../src/services/auth.ts';
 import { arrive } from '../src/services/characters.ts';
 import type { Actor, Line } from '../src/services/items.ts';
-import { applyItems, audit, holdingsOf, stow } from '../src/services/items.ts';
+import { applyItems, audit, boxOf, holdingsOf, share, stow } from '../src/services/items.ts';
 import { claimLease } from '../src/services/leases.ts';
 import { freshDatabase } from './database.ts';
 
@@ -64,6 +64,33 @@ test('가진 것보다 많이 한꺼번에 꺼내도 있는 만큼만 나간다'
   expect(done.filter((one) => !one.ok && one.reason === 'short')).toHaveLength(70);
   expect(await lamps(me)).toEqual([0, 30]);
   expect((await holdingsOf(database.db, me)).bag).toEqual([]);
+});
+
+test('나눔 상자의 마지막 하나를 여럿이 한꺼번에 집어도 한 사람만 갖는다', async () => {
+  const people = await times(8, someone);
+  const [owner] = people as [Actor];
+  const box = owner.camperId;
+  const move = (who: Actor, to: 'bag' | 'box', opId: string = randomUUID()) =>
+    share(database.db, who, { opId, item: 'lamp', qty: 1, to, box });
+  await give(owner, [inBag(owner, 20)]);
+  for (let round = 0; round < 20; round++) {
+    expect((await move(owner, 'box')).ok).toBe(true);
+    const done = await Promise.all(people.map((who) => move(who, 'bag')));
+    expect(done.filter(({ ok }) => ok)).toHaveLength(1);
+    expect(done.filter((one) => !one.ok && one.reason === 'short')).toHaveLength(7);
+    expect(await boxOf(database.db, box)).toEqual([]);
+  }
+  const held = await Promise.all(people.map(async (who) => (await lamps(who))[0] ?? 0));
+  expect(held.reduce((a, b) => a + b)).toBe(20);
+  // 여럿이 넣고 꺼내기를 뒤섞어도 멈추지 않고, 같은 번호는 한 번이다
+  await Promise.all(people.map((who) => give(who, [inBag(who, 5)])));
+  const opId = randomUUID();
+  await times(10, () => move(owner, 'box', opId));
+  expect(await boxOf(database.db, box)).toEqual([{ item: 'lamp', qty: 1 }]);
+  await times(80, (i) => move(people[i % 8] as Actor, i % 3 ? 'box' : 'bag'));
+  const left = await Promise.all(people.map(async (who) => (await lamps(who))[0] ?? 0));
+  const [stack] = await boxOf(database.db, box);
+  expect(left.reduce((a, b) => a + b) + (stack?.qty ?? 0)).toBe(60);
 });
 
 test('모자라면 앞에서 바꾼 것도 되돌리고, 채운 뒤에는 같은 번호로 다시 된다', async () => {

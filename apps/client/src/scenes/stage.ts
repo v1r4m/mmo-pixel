@@ -22,6 +22,8 @@ export interface ParkedVan {
   readonly paint: string;
   /** `exteriorCode`로 적은 바깥 꾸밈 */
   readonly exterior: string;
+  /** `boxCode`로 적은 나눔 상자 속 */
+  readonly box: string;
 }
 
 /** 아직 정하지 않은 배치 */

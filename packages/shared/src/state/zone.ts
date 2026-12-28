@@ -53,6 +53,8 @@ export const Camper = schema(
     paint: t.string(),
     /** `exteriorCode`로 적은 지붕 짐, 어닝, 마당, 전구 */
     exterior: t.string(),
+    /** `boxCode`로 적은 나눔 상자 속 */
+    box: t.string(),
   },
   'Camper',
 );

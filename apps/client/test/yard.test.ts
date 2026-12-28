@@ -43,6 +43,19 @@ test('마당의 물건은 길을 막는 네모 안에 있다', () => {
     });
 });
 
+test('나눔 상자는 길을 막는 네모 안에 있고, 없는 차에는 그리지 않는다', () => {
+  const { x, w, back, front } = CAMPER.box;
+  expect(yard([0, 0]).getAttribute('position').count).toBe(0);
+  for (const full of [true, false]) {
+    const geometry = yard([0, 0], full);
+    expect(wide(geometry)).toEqual([x, x + w]);
+    expect(geometry.boundingBox?.min.z).toBeCloseTo(back);
+    expect(geometry.boundingBox?.max.z).toBeCloseTo(front);
+  }
+  // 옆의 마당과 어닝 기둥에 닿지 않는다
+  expect(x).toBeGreaterThan(CAMPER.awning.x + CAMPER.awning.w);
+});
+
 test('전구는 어닝을 폈든 접었든 차의 끝을 넘지 않는다', () => {
   expect(strand(0, true).getAttribute('position').count).toBe(0);
   for (let lights = 1; lights < STRANDS.length; lights++)

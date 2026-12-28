@@ -107,7 +107,7 @@ export class Fleet {
   #dress({ dress }: { readonly dress: Dress }, at: number | undefined): void {
     const livery = at === undefined ? undefined : this.#vans.get(at);
     if (!livery) return;
-    const code = `${livery.make}/${paintCode(livery.paint)}/${exteriorCode(livery.exterior)}`;
+    const code = `${livery.make}/${paintCode(livery.paint)}/${exteriorCode(livery.exterior)}/${livery.box}`;
     if (this.#worn.get(dress) === code) return;
     this.#worn.set(dress, code);
     dress(livery);

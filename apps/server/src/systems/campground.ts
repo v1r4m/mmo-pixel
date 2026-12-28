@@ -7,6 +7,8 @@ export const TIDY = 5 * 60_000;
 export interface Owner {
   /** 사람의 번호 */
   readonly id: string;
+  /** 차의 번호 */
+  readonly camperId: string;
   readonly name: string;
   readonly access: Access;
   readonly layout: readonly Piece[];
@@ -16,6 +18,7 @@ export interface Owner {
 
 interface Pitch {
   readonly ownerId: string;
+  readonly camperId: string;
   readonly camper: Camper;
   /** 주인이 내보낸 사람들. 출입을 다시 정하면 지운다 */
   readonly barred: Set<string>;
@@ -58,7 +61,7 @@ export class Campground {
   }
 
   /** 주인이 왔다. 서 있던 차가 있으면 그 차이고, 없으면 빈 자리나 주차장에 세운다 */
-  arrive({ id, name, access, layout, paint, exterior }: Owner): string {
+  arrive({ id, camperId, name, access, layout, paint, exterior }: Owner): string {
     const known = this.#of(id);
     if (known) {
       known[1].left = undefined;
@@ -75,7 +78,7 @@ export class Campground {
     camper.paint = paintCode(paint);
     camper.exterior = exteriorCode(exterior);
     const key = `c${++this.#made}`;
-    this.#pitches.set(key, { ownerId: id, camper, barred: new Set(), left: undefined });
+    this.#pitches.set(key, { ownerId: id, camperId, camper, barred: new Set(), left: undefined });
     this.#state.set(key, camper);
     this.#changed();
     return key;
@@ -154,6 +157,21 @@ export class Campground {
 
   perches(key: string): ReturnType<Camp['perches']> {
     return this.#camp.perches(key);
+  }
+
+  boxNear(who: { readonly x: number; readonly z: number }): string | undefined {
+    return this.#camp.boxNear(who);
+  }
+
+  /** 차의 번호. 밖으로 내보내지 않는다 */
+  camperIdOf(key: string): string | undefined {
+    return this.#pitches.get(key)?.camperId;
+  }
+
+  /** 나눔 상자 속을 모두에게 보인다 */
+  fill(key: string, box: string): void {
+    const camper = this.#pitches.get(key)?.camper;
+    if (camper) camper.box = box;
   }
 
   bar(key: string, id: string): void {

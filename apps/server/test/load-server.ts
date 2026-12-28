@@ -29,8 +29,12 @@ class TimedRoom extends ZoneRoom {
     this.onMessage('grant', (client) => grant(database.db, client, 'lamp', GIVEN));
   }
 
-  /** 봇은 집을 찾아가지 않으므로 어디서든 창고를 연다 */
+  /** 봇은 집을 찾아가지 않으므로 어디서든 창고와 상자를 연다 */
   protected override reachesStorage(): boolean {
+    return true;
+  }
+
+  protected override reachesBox(): boolean {
     return true;
   }
 

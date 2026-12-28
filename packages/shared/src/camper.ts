@@ -64,6 +64,8 @@ export const CAMPER = {
   loadHeight: 32,
   /** 마당에 내놓는 자리의 왼쪽 끝과 폭, 그리고 깊이(m). 차례는 `Exterior.yard` */
   yard: { at: [18, 90], w: 56, back: 0.3, front: 0.86 },
+  /** 앞바퀴 앞의 나눔 상자. 어닝 기둥과 기대는 자리를 비킨다 */
+  box: { x: 212, w: 26, back: 0.3, front: 0.72 },
 } as const;
 
 /** 짐 그림에서 물건의 왼쪽 끝 */
@@ -100,6 +102,10 @@ export const YARD_SHEET = {
   radio: [186, 12, 16, 12],
   boxFront: [208, 0, 18, 15],
   boxTop: [208, 15, 18, 13],
+  shareFront: [178, 26, 26, 14],
+  shareLid: [178, 42, 26, 13],
+  shareTop: [208, 30, 26, 13],
+  shareGifts: [208, 45, 24, 11],
   wire: [240, 0, 8, 8],
   bulbWarm: [90, 40, 6, 9],
   bulbRose: [98, 40, 6, 9],
