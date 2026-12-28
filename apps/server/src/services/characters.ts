@@ -7,6 +7,7 @@ import type { Db } from '../db/client.ts';
 import { characters } from '../db/schema.ts';
 import type { Entry } from './auth.ts';
 import { authenticate } from './auth.ts';
+import { blockedBy } from './social.ts';
 
 export interface Character {
   readonly id: string;
@@ -14,7 +15,14 @@ export interface Character {
   readonly look: Look;
 }
 
-export type Arrival = (Entry & { ok: false }) | { readonly ok: true; readonly character: Character };
+/** 방에 들고 들어가는 것 */
+export interface Passport {
+  readonly character: Character;
+  /** 말을 가린 사람들 */
+  readonly blocked: readonly string[];
+}
+
+export type Arrival = (Entry & { ok: false }) | ({ readonly ok: true } & Passport);
 
 /** 이름을 고르는 화면이 생기기 전까지(ROADMAP M7-1) 붙이는 이름 */
 const HOW = '젖은 느린 푸른 조용한 졸린 낡은 길잃은 반짝이는 늦은 따뜻한 녹슨 떠도는'.split(' ');
@@ -66,5 +74,7 @@ export async function characterOf(
 /** 토큰의 주인을 들인다 */
 export async function arrive(db: Db, token: string): Promise<Arrival> {
   const entry = await authenticate(db, token);
-  return entry.ok ? { ok: true, character: await characterOf(db, entry.accountId) } : entry;
+  if (!entry.ok) return entry;
+  const character = await characterOf(db, entry.accountId);
+  return { ok: true, character, blocked: await blockedBy(db, character.id) };
 }

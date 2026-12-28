@@ -2,10 +2,11 @@
 import type { Look } from '@caravan/shared';
 import { TEXELS_PER_METER } from '@caravan/shared';
 import type { Lens } from '../engine/lens.ts';
-import { onScreen } from '../engine/lens.ts';
+import { onScreen, texelScale } from '../engine/lens.ts';
 import { BUILDS } from '../looks/wardrobe.ts';
+import { emoteIcon } from './emotes.ts';
 import { EM, FAMILY, INK, LINE, letterScale, loadFont, outlined } from './font.ts';
-import type { Speech } from './speech.ts';
+import type { Line, Speech } from './speech.ts';
 import { stack } from './stack.ts';
 
 /** 머리 위로 띄우는 틈, 텍셀 */
@@ -37,7 +38,7 @@ interface Label {
 }
 
 /** 키, 텍셀 */
-const tall = ({ look }: Head): number => BUILDS[look?.build ?? 1]?.size ?? 56;
+export const tall = ({ look }: Head): number => BUILDS[look?.build ?? 1]?.size ?? 56;
 
 export class Overheads {
   readonly #layer = document.createElement('div');
@@ -100,7 +101,7 @@ export class Overheads {
       }
   }
 
-  #label({ id, name }: Head, lines: readonly string[], scale: number): Label {
+  #label({ id, name }: Head, lines: readonly Line[], scale: number): Label {
     let label = this.#labels.get(id);
     if (!label) {
       const element = document.createElement('div');
@@ -115,7 +116,7 @@ export class Overheads {
     element.style.cssText = `position:absolute;left:0;top:0;width:max-content;display:flex;flex-direction:column;align-items:center;font-size:${EM * px}px;line-height:${LINE * px}px`;
     element.replaceChildren(
       // 말할 때는 이름이 말풍선 안으로 들어간다. 밖에 두면 여럿이 말할 때 누구의 것인지 헷갈린다
-      ...lines.map((text, i) => bubble(i === 0 ? name : '', text, px, i === lines.length - 1)),
+      ...lines.map((line, i) => bubble(i === 0 ? name : '', line, px, i === lines.length - 1)),
       ...(name && !lines.length ? [nameTag(name, px)] : []),
     );
     const box = element.getBoundingClientRect();
@@ -135,7 +136,7 @@ function nameTag(name: string, px: number): HTMLElement {
 }
 
 /** 모서리가 1픽셀 깎인 판. 마지막 말에만 꼬리가 달린다 */
-function bubble(name: string, text: string, px: number, last: boolean): HTMLElement {
+function bubble(name: string, line: Line, px: number, last: boolean): HTMLElement {
   const element = document.createElement('div');
   if (name) {
     const who = document.createElement('div');
@@ -143,7 +144,10 @@ function bubble(name: string, text: string, px: number, last: boolean): HTMLElem
     who.style.color = INK.warm;
     element.append(who);
   }
-  element.append(text);
+  // 아이콘은 글자가 아니라 세상의 텍셀에 맞춘다
+  element.append(
+    typeof line === 'number' ? emoteIcon(line, texelScale(innerHeight * devicePixelRatio)) : line,
+  );
   const n = (count: number): string => `${count * px}px`;
   element.style.cssText = `position:relative;box-sizing:border-box;max-width:${n(WIDE * EM)};margin:${n(1)} ${n(1)} ${n(last ? 6 : 2)};padding:${n(2)} ${n(5)};background:${INK.plate};box-shadow:0 ${n(-1)} ${INK.line},0 ${n(1)} ${INK.line},${n(-1)} 0 ${INK.line},${n(1)} 0 ${INK.line};word-break:keep-all;overflow-wrap:anywhere`;
   if (last)

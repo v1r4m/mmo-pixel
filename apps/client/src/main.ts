@@ -21,7 +21,9 @@ import type { Neighbor, ZoneLink } from './net/zone.ts';
 import { STAGES } from './scenes/index.ts';
 import type { Tour } from './scenes/stage.ts';
 import { ChatBox } from './ui/chatBox.ts';
+import { EmoteBar } from './ui/emotes.ts';
 import { Overheads } from './ui/overheads.ts';
+import { PersonMenu } from './ui/personMenu.ts';
 import { Speech } from './ui/speech.ts';
 
 declare global {
@@ -91,6 +93,18 @@ async function start(host: HTMLElement): Promise<void> {
   const heads = online && new Overheads(host, speech);
   const chat = online && new ChatBox(host, (text) => online.say(text));
   online?.onSaid(({ from, text }) => speech.hear(from, text, performance.now()));
+  online?.onEmoted(({ from, kind }) => speech.hear(from, kind, performance.now()));
+  const emotes =
+    online &&
+    new EmoteBar(host, (kind) => {
+      online.emote(kind).then(
+        (reply) => {
+          if (!reply.ok && reply.reason === 'fast') chat?.tell('조금 천천히 해 주세요');
+        },
+        () => {},
+      );
+    });
+  const menu = online && new PersonMenu(host, renderer.domElement, online);
   let others: (readonly [id: string, who: Neighbor])[] = [];
   const pan = { ...stage.focus, ...params.focus };
   /** 지금 볼 곳과 다가간 정도 */
@@ -148,6 +162,8 @@ async function start(host: HTMLElement): Promise<void> {
       const them = others.map(([id, who]) => ({ ...who, id }));
       heads?.update(me, them, lens, size.height, now);
       chat?.fit(size.height);
+      emotes?.fit(size.height);
+      menu?.update(me, them, lens, size.height);
     }
     return lens;
   };

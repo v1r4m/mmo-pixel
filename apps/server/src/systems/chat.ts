@@ -32,9 +32,9 @@ const RUDE = new RegExp(
 /** 욕을 별표로 가린다 */
 export const mask = (text: string): string => text.replace(RUDE, (found) => '*'.repeat([...found].length));
 
-/** 보낼 수 있는 글로 다듬는다. 빈 글이나 너무 긴 글이면 없다 */
-export function tidy(text: string): string | undefined {
-  const clean = text
+/** 보낼 수 있는 글로 다듬는다. 욕은 그대로 둔다. 빈 글이나 너무 긴 글이면 없다 */
+export function clean(text: string): string | undefined {
+  const tidied = text
     .normalize('NFC')
     // 줄바꿈과 탭은 띄어쓰기로, 보이지 않는 글자와 글의 방향을 뒤집는 글자는 지운다
     .replace(/\s+/gu, ' ')
@@ -42,7 +42,7 @@ export function tidy(text: string): string | undefined {
     // 한 글자에 기호를 쌓아 화면을 덮지 못하게 한다
     .replace(/(\p{M}{2})\p{M}+/gu, '$1')
     .trim();
-  return clean && [...clean].length <= CHAT.length ? mask(clean) : undefined;
+  return tidied && [...tidied].length <= CHAT.length ? tidied : undefined;
 }
 
 /** window ms마다 burst번까지. 어느 구간을 잘라도 넘지 않는다 */

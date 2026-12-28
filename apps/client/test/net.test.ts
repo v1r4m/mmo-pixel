@@ -357,3 +357,55 @@ test.concurrent('말은 가까운 사람에게만 다듬어져 가고, 너무 �
   await new Promise((done) => setTimeout(done, 200));
   expect(heard).toEqual([['안녕, **', '2', '3', '4', '5'], ['안녕, **', '2', '3', '4', '5'], []]);
 });
+
+test.concurrent('차단한 사람의 말과 감정표현은 다시 접속해도 오지 않고, 풀면 다시 온다', async () => {
+  const url = await wire(5, 0);
+  const guest = (await (await fetch(`${url}/auth/guest`, { method: 'POST' })).json()) as { token: string };
+  const come = async (): Promise<{ link: ZoneLink; got: (string | number)[] }> => {
+    const link = await enterZone({ url, token: guest.token, zone: 'neon-shallows' });
+    links.push(link);
+    const got: (string | number)[] = [];
+    link.onSaid(({ from, text }) => from === rude.room.sessionId && got.push(text));
+    link.onEmoted(({ from, kind }) => from === rude.room.sessionId && got.push(kind));
+    await pause();
+    return { link, got };
+  };
+  const pause = () => new Promise((done) => setTimeout(done, 200));
+  const rude = await enter(url);
+  const id = rude.room.sessionId;
+  const first = await come();
+  expect(await first.link.about(id)).toEqual({ ok: true, blocked: false });
+  await rude.say('하나');
+  expect(await rude.emote(4)).toEqual({ ok: true });
+  expect(await first.link.block(id, true)).toEqual({ ok: true, blocked: true });
+  await rude.say('둘');
+  await pause();
+  expect(first.got).toEqual(['하나', 4]);
+  await first.link.leave();
+  links.splice(links.indexOf(first.link), 1);
+
+  const second = await come();
+  expect(await second.link.about(id)).toEqual({ ok: true, blocked: true });
+  await rude.emote(1);
+  expect(await second.link.block(id, false)).toEqual({ ok: true, blocked: false });
+  await rude.say('셋 시발');
+  await pause();
+  expect(second.got).toEqual(['셋 **']);
+
+  // 신고는 되고, 잘못된 부탁과 나 자신에 대한 부탁은 되지 않는다
+  expect(await second.link.report(id, 'abuse')).toEqual({ ok: true, blocked: false });
+  const { room } = second.link;
+  // 듣지 않은 '둘'은 붙지 않고, 지난 접속에서 들은 '하나'는 붙는다
+  const filed = await room.request('reports');
+  expect(filed).toMatchObject([{ reason: 'abuse', said: [{ text: '하나' }, { text: '셋 시발' }] }]);
+  for (const [type, message] of [
+    ['report', { id, reason: 'hate' }],
+    ['report', { id: 'nobody', reason: 'spam' }],
+    ['block', { id: room.sessionId, on: true }],
+    ['block', { id }],
+    ['emote', { kind: 8 }],
+    ['emote', { kind: -1 }],
+    ['emote', null],
+  ] as const)
+    expect(await room.request(type, message)).toEqual({ ok: false, reason: 'bad' });
+});

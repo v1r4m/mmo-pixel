@@ -1,7 +1,8 @@
 /**
  * 클라이언트의 접속 시험이 띄우는 서버. 새 데이터베이스로 켜고, 표준 입력이 닫히면 지우고 끝낸다.
- * 방에는 서버만 아는 힘으로 사람을 미는 시험용 메시지가 하나 더 있다
+ * 방에는 사람을 미는 메시지와 쌓인 신고를 보는 메시지가 더 있다
  */
+import { reports } from '../src/db/schema.ts';
 import { ZoneRoom } from '../src/rooms/zone.ts';
 import { startServer } from '../src/server.ts';
 import { freshDatabase } from './database.ts';
@@ -13,6 +14,7 @@ class ShovingRoom extends ZoneRoom {
       const player = this.state.players.get(sessionId);
       if (player) player.x += metres;
     });
+    this.onMessage('reports', () => database.db.select().from(reports));
   }
 }
 

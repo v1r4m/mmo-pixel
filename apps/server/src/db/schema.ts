@@ -1,10 +1,13 @@
 import type { Look } from '@caravan/shared';
+import { REPORT_REASONS } from '@caravan/shared';
 import { sql } from 'drizzle-orm';
 import {
   check,
+  index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   real,
   text,
   timestamp,
@@ -80,5 +83,42 @@ export const campers = pgTable(
   (t) => [
     check('campers_status', sql`${t.status} in ('settled', 'traveling')`),
     check('campers_access', sql`${t.access} in ('solo', 'party', 'anyone')`),
+  ],
+);
+
+/** 말과 감정표현을 가린 사람. 가려진 쪽에는 알리지 않는다 */
+export const blocks = pgTable(
+  'blocks',
+  {
+    characterId: uuid('character_id')
+      .notNull()
+      .references(() => characters.id),
+    targetId: uuid('target_id')
+      .notNull()
+      .references(() => characters.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.characterId, t.targetId] })],
+);
+
+export const reports = pgTable(
+  'reports',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    reporterId: uuid('reporter_id')
+      .notNull()
+      .references(() => characters.id),
+    targetId: uuid('target_id')
+      .notNull()
+      .references(() => characters.id),
+    zoneId: text('zone_id').notNull(),
+    reason: text({ enum: REPORT_REASONS }).notNull(),
+    /** 신고한 사람이 들은 직전의 말들 */
+    said: jsonb().$type<{ at: string; text: string }[]>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('reports_target').on(t.targetId, t.createdAt),
+    check('reports_reason', sql`${t.reason} in ('abuse', 'spam', 'name')`),
   ],
 );

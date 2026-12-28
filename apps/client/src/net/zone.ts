@@ -1,6 +1,19 @@
 import type { ZoneId } from '@caravan/content';
 import { LANDS } from '@caravan/content';
-import type { Body, ChatReply, Look, Mover, Player, Said, Seen, Steer, ZoneState } from '@caravan/shared';
+import type {
+  Body,
+  ChatReply,
+  Emoted,
+  Look,
+  Mover,
+  PersonReply,
+  Player,
+  ReportReason,
+  Said,
+  Seen,
+  Steer,
+  ZoneState,
+} from '@caravan/shared';
 import {
   advance,
   bodyOf,
@@ -57,6 +70,13 @@ export interface ZoneLink {
   say(text: string): Promise<ChatReply>;
   /** 들린 말. 내 말도 서버가 다듬은 대로 온다 */
   onSaid(listener: (said: Said) => void): void;
+  /** kind는 EMOTES의 번호 */
+  emote(kind: number): Promise<ChatReply>;
+  onEmoted(listener: (emoted: Emoted) => void): void;
+  /** 그 사람의 말을 가렸는지 묻고, 가리거나 풀고, 신고한다. id는 접속 번호 */
+  about(id: string): Promise<PersonReply>;
+  block(id: string, on: boolean): Promise<PersonReply>;
+  report(id: string, reason: ReportReason): Promise<PersonReply>;
   /** 끊기면 false. 다시 잇는 일은 아직 하지 않는다(ROADMAP M2-7) */
   readonly alive: boolean;
   leave(): Promise<void>;
@@ -106,6 +126,8 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
   let me: ReturnType<typeof follow> | undefined;
   let heard: (said: Said) => void = () => {};
   room.onMessage('chat', (said: Said) => heard(said));
+  let felt: (emoted: Emoted) => void = () => {};
+  room.onMessage('emote', (emoted: Emoted) => felt(emoted));
   const look = new Promise<Look | undefined>((done) => {
     const check = (): void => {
       const mine = room.state?.players?.get(room.sessionId);
@@ -179,6 +201,13 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
     onSaid(next) {
       heard = next;
     },
+    emote: (kind) => room.request('emote', { kind }),
+    onEmoted(next) {
+      felt = next;
+    },
+    about: (id) => room.request('about', { id }),
+    block: (id, on) => room.request('block', { id, on }),
+    report: (id, reason) => room.request('report', { id, reason }),
     async leave() {
       await room.leave();
     },

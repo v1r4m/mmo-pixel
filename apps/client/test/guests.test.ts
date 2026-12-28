@@ -1,10 +1,13 @@
 import type { Look } from '@caravan/shared';
 import { DEFAULT_LOOKS, lookCode } from '@caravan/shared';
 import { expect, test } from 'vitest';
+import { computeLens, onScreen } from '../src/engine/lens.ts';
 import { Guests } from '../src/entities/guests.ts';
 import type { LookBank } from '../src/looks/bank.ts';
 import { Slots } from '../src/looks/slots.ts';
 import type { Neighbor } from '../src/net/zone.ts';
+import type { Head } from '../src/ui/overheads.ts';
+import { pick } from '../src/ui/personMenu.ts';
 import { lasting, Speech } from '../src/ui/speech.ts';
 import type { Tag } from '../src/ui/stack.ts';
 import { stack } from '../src/ui/stack.ts';
@@ -115,4 +118,28 @@ test('말은 읽을 만큼 떠 있다가 사라지고, 한 사람에 세 마디�
   expect(speech.of('a', 3 + lasting('넷') - 0.5)).toEqual(['넷']);
   expect(speech.of('a', 3 + lasting('넷'))).toEqual([]);
   expect(lasting('가'.repeat(200))).toBe(12_000);
+  // 감정표현은 새것이 옛것을 대신한다
+  for (const kind of [3, 5]) speech.hear('b', kind, 0);
+  expect(speech.of('b', 1)).toEqual([5]);
+});
+
+test('겹쳐 선 사람을 누르면 앞사람을 고르고, 나와 벽 너머의 사람은 고르지 않는다', () => {
+  const lens = computeLens(1920, 1080, { x: 0, y: 1, z: 0 });
+  const head = (id: string, x: number, z: number, within = 0): Head => ({
+    id,
+    name: id,
+    look: coat,
+    x,
+    y: 0,
+    z,
+    within,
+  });
+  const me = head('me', 0, 1);
+  const others = [head('back', 0, -1), head('front', 0.1, 0), head('inside', 3, 0, 1), head('far', -3, 0)];
+  const chest = (who: Head | undefined) => onScreen(lens, { x: who?.x ?? 0, y: 1, z: who?.z ?? 0 });
+  const [, front, inside, far] = others;
+  expect(pick(chest(front), me, others, lens)?.id).toBe('front');
+  expect(pick(chest(far), me, others, lens)?.id).toBe('far');
+  expect(pick(chest(inside), me, others, lens)).toBeUndefined();
+  expect(pick([5, 5], me, others, lens)).toBeUndefined();
 });

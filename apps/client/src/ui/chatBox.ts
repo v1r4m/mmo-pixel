@@ -27,7 +27,7 @@ export class ChatBox {
     this.#box.append(this.#note, this.#input);
     host.append(this.#box);
     void loadFont();
-    this.#show(false, 'Enter를 눌러 말하기');
+    this.#show(false, 'Enter 말하기   Q 감정표현');
     this.#hint = setTimeout(() => this.#show(this.#open, ''), HINT);
     addEventListener('keydown', this.#key);
     // 다른 곳을 눌러 떠나도 닫는다
@@ -48,7 +48,7 @@ export class ChatBox {
     this.#ratio = devicePixelRatio;
     const px = letterScale(height) / devicePixelRatio;
     this.#box.style.cssText = `position:absolute;left:50%;bottom:${24 * px}px;width:${240 * px}px;margin-left:${-120 * px}px;font:${EM * px}px/${LINE * px}px ${FAMILY};color:${INK.text};text-align:center;pointer-events:none`;
-    this.#note.style.cssText = `min-height:${LINE * px}px;margin-bottom:${4 * px}px;text-shadow:${outlined(px)}`;
+    this.#note.style.cssText = `white-space:pre;min-height:${LINE * px}px;margin-bottom:${4 * px}px;text-shadow:${outlined(px)}`;
     const shown = this.#input.style.opacity;
     this.#input.style.cssText = `box-sizing:border-box;width:100%;padding:${4 * px}px ${6 * px}px;border:${px}px solid ${INK.warm};border-radius:0;outline:0;background:${INK.plate};color:inherit;font:inherit;caret-color:${INK.warm}`;
     this.#input.style.opacity = shown;
@@ -56,8 +56,10 @@ export class ChatBox {
 
   readonly #key = (e: KeyboardEvent): void => {
     // 한글을 조합하는 중의 Enter는 글자를 맺는 것이지 보내는 것이 아니다
-    if (e.isComposing || e.repeat) return;
+    if (e.isComposing || e.repeat || e.target instanceof HTMLButtonElement) return;
     if (e.code === 'Escape' && this.#open) this.#show(false, '');
+    // 감정표현 줄이 같은 자리에 뜬다
+    if (e.code === 'KeyQ' && !this.#open) this.#show(false, '');
     if (e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
     e.preventDefault();
     if (!this.#open) {
@@ -76,6 +78,12 @@ export class ChatBox {
     // 그 사이에 새로 쓰기 시작했으면 덮지 않는다
     if (!this.#input.value) this.#input.value = text;
     this.#show(true, WHY[reply.reason]);
+  }
+
+  /** 잠깐 알린다 */
+  tell(note: string): void {
+    this.#show(this.#open, note);
+    this.#hint = setTimeout(() => this.#show(this.#open, ''), 3000);
   }
 
   #show(open: boolean, note: string): void {

@@ -1,5 +1,10 @@
 import { expect, test } from 'vitest';
-import { Pace, tidy } from '../src/systems/chat.ts';
+import { clean, mask, Pace } from '../src/systems/chat.ts';
+
+const tidy = (text: string): string | undefined => {
+  const tidied = clean(text);
+  return tidied && mask(tidied);
+};
 
 test('욕을 가리고, 비슷하게 생긴 멀쩡한 말은 그대로 둔다', () => {
   expect(tidy('야 씨발 뭐야')).toBe('야 ** 뭐야');
