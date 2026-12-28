@@ -1,6 +1,7 @@
 import type { Place } from '@caravan/shared';
 import { MARKET } from './zones/market.ts';
 
+export * from './items.ts';
 export { MARKET } from './zones/market.ts';
 
 export const ZONE_IDS = ['neon-shallows', 'salt-highway', 'greenhouse-dome'] as const;

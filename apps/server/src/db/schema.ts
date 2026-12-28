@@ -1,5 +1,6 @@
+import type { ItemId } from '@caravan/content';
 import type { Look } from '@caravan/shared';
-import { REPORT_REASONS } from '@caravan/shared';
+import { REPORT_REASONS, STORES } from '@caravan/shared';
 import { sql } from 'drizzle-orm';
 import {
   check,
@@ -120,5 +121,48 @@ export const reports = pgTable(
   (t) => [
     index('reports_target').on(t.targetId, t.createdAt),
     check('reports_reason', sql`${t.reason} in ('abuse', 'spam', 'name')`),
+  ],
+);
+
+/** 가진 것. 0이 되면 줄을 지운다. 바꾸는 일은 `services/items.ts`만 한다 */
+export const itemStacks = pgTable(
+  'item_stacks',
+  {
+    ownerKind: text('owner_kind', { enum: STORES }).notNull(),
+    /** 가방이면 사람, 창고면 차의 번호 */
+    ownerId: uuid('owner_id').notNull(),
+    itemId: text('item_id').$type<ItemId>().notNull(),
+    qty: integer().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ownerKind, t.ownerId, t.itemId] }),
+    check('item_stacks_owner_kind', sql`${t.ownerKind} in ('bag', 'storage')`),
+    check('item_stacks_qty', sql`${t.qty} > 0`),
+  ],
+);
+
+/** 장부. 더하기만 하고 고치지 않는다. 가진 것은 언제나 이것의 합과 같다 */
+export const itemLedger = pgTable(
+  'item_ledger',
+  {
+    /** 한 부탁의 번호. 다시 보내도 같다 */
+    opId: uuid('op_id').notNull(),
+    line: integer().notNull(),
+    /** 부탁한 사람 */
+    characterId: uuid('character_id')
+      .notNull()
+      .references(() => characters.id),
+    ownerKind: text('owner_kind', { enum: STORES }).notNull(),
+    ownerId: uuid('owner_id').notNull(),
+    itemId: text('item_id').$type<ItemId>().notNull(),
+    delta: integer().notNull(),
+    reason: text().notNull(),
+    at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.opId, t.line] }),
+    index('item_ledger_owner').on(t.ownerKind, t.ownerId, t.itemId),
+    index('item_ledger_character').on(t.characterId, t.at),
+    check('item_ledger_delta', sql`${t.delta} <> 0`),
   ],
 );

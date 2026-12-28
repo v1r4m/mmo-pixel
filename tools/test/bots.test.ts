@@ -10,6 +10,7 @@ test('봇이 잠깐 살아도 걷고 말하고 끊겼다 돌아온다', async ()
   expect(wrong(outcome, CHANNEL_SIZE)).toEqual([]);
   expect(outcome.ticks.work.length).toBeGreaterThan(60);
   expect(outcome.tally.rejoined).toBeGreaterThan(0);
+  expect(outcome.tally.stowed).toBeGreaterThan(0);
   expect(outcome.tally.sent).toBeGreaterThan(CHANNEL_SIZE * 20 * 2);
 }, 30_000);
 
@@ -24,8 +25,18 @@ test('느리거나 탈이 나면 통과시키지 않는다', () => {
       cpu: 0.1,
       memory: 1,
     },
-    tally: { sent: 1, said: 0, heard: 0, hushed: 0, rejoined: 0, gaps: [], pings: [], troubles: [] },
-    left: { made: 1, held: 0 },
+    tally: {
+      sent: 1,
+      said: 0,
+      heard: 0,
+      hushed: 0,
+      stowed: 0,
+      rejoined: 0,
+      gaps: [],
+      pings: [],
+      troubles: [],
+    },
+    left: { made: 1, held: 0, wrong: [], astray: 0 },
   };
   const { ticks, tally } = good;
   const verdict = (outcome: Outcome, count: number) => [...slow(outcome), ...wrong(outcome, count)];
@@ -35,7 +46,7 @@ test('느리거나 탈이 나면 통과시키지 않는다', () => {
   expect(verdict({ ...good, ticks: { ...ticks, work: [], gaps: [] } }, 1)).toHaveLength(2);
   expect(verdict({ ...good, ticks: { ...ticks, people: { most: 1, mean: 0.5 } } }, 1)).toHaveLength(1);
   expect(verdict({ ...good, tally: { ...tally, troubles: ['끊김'] } }, 1)).toHaveLength(1);
-  expect(verdict({ ...good, left: { made: 2, held: 1 } }, 1)).toHaveLength(2);
+  expect(verdict({ ...good, left: { made: 2, held: 1, wrong: [{}], astray: -3 } }, 1)).toHaveLength(4);
 });
 
 test('백분위', () => {

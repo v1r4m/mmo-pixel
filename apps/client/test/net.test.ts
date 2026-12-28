@@ -409,3 +409,41 @@ test.concurrent('차단한 사람의 말과 감정표현은 다시 접속해도 
   ] as const)
     expect(await room.request(type, message)).toEqual({ ok: false, reason: 'bad' });
 });
+
+test.concurrent('같은 요청 100개를 한꺼번에 보내도 물건은 한 번만 옮겨지고, 다시 접속해도 그대로다', async () => {
+  const url = await wire(5, 0);
+  const guest = (await (await fetch(`${url}/auth/guest`, { method: 'POST' })).json()) as { token: string };
+  const come = () => enterZone({ url, token: guest.token, zone: 'neon-shallows' });
+  const { room } = await come();
+  const opId = '3f0c5b0e-6c1d-4a57-9a0b-3a1f4f1d2c55';
+  const move = { opId, item: 'lamp', qty: 1, to: 'storage' };
+  expect(await room.request('items')).toEqual({ ok: true, bag: [], storage: [] });
+  await room.request('grant', 3);
+  // 밖에서는 창고에 손이 닿지 않는다
+  expect(await room.request('stow', move)).toEqual({ ok: false, reason: 'far' });
+  room.send('indoors');
+  const moved = { ok: true, bag: [{ item: 'lamp', qty: 2 }], storage: [{ item: 'lamp', qty: 1 }] };
+  const replies = await Promise.all(Array.from({ length: 100 }, () => room.request('stow', move)));
+  // 너무 잦은 것은 돌려보낸다. 받아들인 것은 모두 같은 답이다
+  const taken = replies.filter((reply) => (reply as { reason?: string }).reason !== 'fast');
+  expect(taken.length).toBeGreaterThan(10);
+  for (const reply of taken) expect(reply).toEqual(moved);
+
+  const again = await come();
+  links.push(again);
+  expect(await again.room.request('items')).toEqual(moved);
+  expect(await again.room.request('stow', move)).toEqual(moved);
+  for (const wrong of [
+    { ...move, qty: 0 },
+    { ...move, qty: 1.5 },
+    { ...move, qty: 2 },
+    { ...move, item: 'toString' },
+    { ...move, to: 'box' },
+    { ...move, opId: 'again' },
+    null,
+  ])
+    expect(await again.room.request('stow', wrong)).toEqual({ ok: false, reason: 'bad' });
+  const more = { ...move, opId: '3f0c5b0e-6c1d-4a57-9a0b-3a1f4f1d2c56', qty: 3 };
+  expect(await again.room.request('stow', more)).toEqual({ ok: false, reason: 'short' });
+  expect(await again.room.request('items')).toEqual(moved);
+});

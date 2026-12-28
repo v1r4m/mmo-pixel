@@ -130,11 +130,13 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 | `fish.cast / fish.tension / fish.end` | 장력 기록이 가능한 값인지, 최소 시간 |
 | `craft / cook {recipe}` | 재료, 작업대 거리 |
 | `furniture.place / move / remove` | 주인, 격자, 겹침, 문까지 통로 |
+| `items` | 없음. 가방과 창고에 든 것을 답한다 |
+| `stow {opId, item, qty, to}` | 차 안인지, 잔량, 5초 30번. 가방과 창고 사이로 옮기고, DB가 받아들인 뒤의 가방과 창고를 답한다 |
 | `box.put / box.take` | 거리, 잔량 |
 | `camper.access / camper.kick`, `travel.request / ready / skip` | 권한 |
 | `chat {text}`(일행을 만들 때 `channel`을 더한다), `emote`, `report`, `block` | 200자, 5초 5개, 금칙어는 별표로 가림. 서로 보이고 집 안팎이 같고 가리지 않은 사람에게만 전함. 감정표현은 말과 같은 몫을 쓴다. `block`은 10초 10번, `report`는 1분 3번이며 신고한 사람이 들은 직전의 말 10개까지 함께 저장 |
 
-모든 메시지는 zod로 검사하고 실패는 무시하고 센다. 아이템을 바꾸는 요청에는 `opId`(UUID)가 붙어 재전송해도 한 번만 처리된다.
+모든 메시지는 zod로 검사하고 실패는 무시하고 센다. 아이템을 바꾸는 요청에는 `opId`(UUID)가 붙어 재전송해도 한 번만 처리된다. 아이템은 `services/items.ts`의 `applyItems` 하나로만 바꾼다: 사람을 잠그고 임대를 확인 → 장부에 적기(이미 있는 번호면 여기서 끝) → 가진 것 고치기. 거절된 부탁은 장부에 남지 않으므로 같은 번호로 다시 할 수 있고, 쓰인 번호로 다른 부탁을 하면 거절한다.
 
 ### 5.5 방 옮기기
 
@@ -166,7 +168,7 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 | `furniture_placed` | id, camper_id, kind, gx, gy, layer, rot, tint |
 | `planters` | furniture_id, crop, planted_at, watered_at |
 | `discoveries` | character_id, kind, ref_id, first_at |
-| `item_ledger` | op_id + line PK, character_id, item_id, delta, reason, at |
+| `item_ledger` | op_id + line PK, character_id(부탁한 사람), owner_kind, owner_id, item_id, delta, reason, at. 주인까지 적어 가방과 창고를 따로 대조한다 |
 | `reports`, `blocks` | 신고, 차단 |
 
 표는 그것을 쓰는 기능을 만들 때 더한다. 토큰과 복구 코드는 해시만 저장한다. 복구하면 토큰만 새로 나오고(옛 기기는 끊긴다) 복구 코드는 그대로다: 바꾸면 응답을 받지 못한 사람이 계정을 잃는다. 아이템 변화는 반드시 `item_ledger`와 한 트랜잭션이며, 봇 시험 끝에 **장부 합계 = 보유량 + 배치된 가구**를 대조한다.

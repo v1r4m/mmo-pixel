@@ -1,4 +1,4 @@
-import type { MoveInput as Input, Steer, ZoneState } from '@caravan/shared';
+import type { MoveInput as Input, ItemReply, Steer, ZoneState } from '@caravan/shared';
 import { commandOf, createRng, EMOTES, MoveInput, TICK_RATE } from '@caravan/shared';
 import type { Room } from '@colyseus/sdk';
 import { Client } from '@colyseus/sdk';
@@ -10,6 +10,8 @@ export interface Tally {
   heard: number;
   /** 답이 '너무 빠르다'였던 말 */
   hushed: number;
+  /** 옮긴 물건. 같은 부탁을 여럿 보낸 것은 한 번으로 센다 */
+  stowed: number;
   /** 새로 고침이나 끊김을 흉내 내어 다시 들어간 횟수 */
   rejoined: number;
   /** 서버의 상태가 온 간격, ms */
@@ -25,6 +27,7 @@ export const newTally = (): Tally => ({
   said: 0,
   heard: 0,
   hushed: 0,
+  stowed: 0,
   rejoined: 0,
   gaps: [],
   pings: [],
@@ -66,6 +69,7 @@ export class Bot {
     if (!answer.ok) throw new Error(`계정을 받지 못했다: ${answer.status}`);
     this.#token = ((await answer.json()) as { token: string }).token;
     await this.#enter();
+    if (!(await this.#room?.request('grant'))) this.#tally.troubles.push('물건을 받지 못했다');
   }
 
   async stop(): Promise<void> {
@@ -108,6 +112,7 @@ export class Bot {
     let turn = 0;
     let talk = this.#within(10);
     let ping = this.#within(5);
+    let stow = this.#within(5);
     let quit = this.#within(this.#churn);
     const began = performance.now();
     let ticks = 0;
@@ -127,6 +132,10 @@ export class Bot {
       if (t >= talk) {
         talk = t + this.#within(10);
         void this.#speak(room);
+      }
+      if (t >= stow) {
+        stow = t + this.#within(5);
+        void this.#stow(room);
       }
       if (t >= ping) {
         ping = t + this.#within(5);
@@ -162,6 +171,25 @@ export class Bot {
       else this.#tally.troubles.push(`말을 받지 않았다: ${reply.reason}`);
     } catch (error) {
       if (this.#room === room && !this.#leaving) this.#tally.troubles.push(`말에 답이 없다: ${error}`);
+    }
+  }
+
+  /** 가방과 창고 사이로 옮긴다. 답을 못 들은 것처럼 같은 부탁을 세 번 보낸다. 끊기는 틈에도 걸린다 */
+  async #stow(room: Room<unknown, ZoneState>): Promise<void> {
+    const rng = this.#rng;
+    const move = {
+      opId: crypto.randomUUID(),
+      item: 'lamp',
+      qty: 1 + Math.floor(rng() * 8),
+      to: rng() < 0.5 ? 'bag' : 'storage',
+    };
+    try {
+      const replies = (await Promise.all([1, 2, 3].map(() => room.request('stow', move)))) as ItemReply[];
+      const bad = replies.find((reply) => !reply.ok && reply.reason !== 'short');
+      if (bad && this.#room === room) this.#tally.troubles.push(`옮기지 못했다: ${JSON.stringify(bad)}`);
+      else if (replies[0]?.ok) this.#tally.stowed++;
+    } catch (error) {
+      if (this.#room === room && !this.#leaving) this.#tally.troubles.push(`옮기기에 답이 없다: ${error}`);
     }
   }
 

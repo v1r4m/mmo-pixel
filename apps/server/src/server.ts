@@ -9,6 +9,7 @@ import { createApp } from './http/app.ts';
 import type { Zone } from './rooms/zone.ts';
 import { staffed, ZoneRoom } from './rooms/zone.ts';
 import { arrive } from './services/characters.ts';
+import { holdingsOf, stow } from './services/items.ts';
 import { claimLease, savePlace } from './services/leases.ts';
 import { fileReport, setBlocked } from './services/social.ts';
 
@@ -37,6 +38,8 @@ export async function startServer({ databaseUrl, port }: Config, room: Zone = Zo
     setBlocked: (...who) => setBlocked(db, ...who),
     claimLease: (...who) => claimLease(db, ...who),
     savePlace: (...place) => savePlace(db, ...place),
+    holdingsOf: (who) => holdingsOf(db, who),
+    stow: (...what) => stow(db, ...what),
     fileReport: (report) => fileReport(db, report),
   });
   for (const [id, land] of Object.entries(LANDS)) {

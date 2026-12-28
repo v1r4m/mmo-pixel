@@ -22,7 +22,14 @@ export interface Outcome {
   readonly ticks: Ticks;
   readonly tally: Tally;
   /** 끝난 뒤 저장소에 남은 사람의 수와, 내려놓지 않은 권한의 수 */
-  readonly left: { readonly made: number; readonly held: number };
+  readonly left: {
+    readonly made: number;
+    readonly held: number;
+    /** 장부의 합과 가진 것이 다른 곳 */
+    readonly wrong: readonly unknown[];
+    /** 나눠 준 것보다 늘거나 준 수 */
+    readonly astray: number;
+  };
 }
 
 export const percentile = (values: readonly number[], p: number): number => {
@@ -110,6 +117,8 @@ export function wrong({ ticks, tally, left }: Outcome, count: number): string[] 
   if (count <= CHANNEL_SIZE && !(ticks.people.mean >= count * 0.9))
     why.push(`${count}명이 갈라졌다: 방마다 평균 ${ticks.people.mean.toFixed(1)}명`);
   if (left.made !== count) why.push(`사람 ${count}명이 ${left.made}명으로 저장됐다`);
+  if (left.wrong.length) why.push(`장부와 다른 곳 ${left.wrong.length}: ${JSON.stringify(left.wrong[0])}`);
+  if (left.astray) why.push(`물건이 ${left.astray}개 늘거나 줄었다`);
   if (left.held) why.push(`모두 나갔는데 권한 ${left.held}개가 남았다`);
   return why;
 }

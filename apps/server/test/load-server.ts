@@ -5,11 +5,13 @@
  */
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { createInterface } from 'node:readline';
-import { isNotNull } from 'drizzle-orm';
-import { characters } from '../src/db/schema.ts';
+import { isNotNull, sum } from 'drizzle-orm';
+import { characters, itemStacks } from '../src/db/schema.ts';
 import { ZoneRoom } from '../src/rooms/zone.ts';
 import { startServer } from '../src/server.ts';
+import { audit } from '../src/services/items.ts';
 import { freshDatabase } from './database.ts';
+import { grant } from './grant.ts';
 
 /** 틱마다 한 일의 시간, ms. 상태를 묶어 보내는 것까지 들어간다 */
 let work: number[] = [];
@@ -17,7 +19,20 @@ let work: number[] = [];
 let gaps: number[] = [];
 let people = { most: 0, sum: 0 };
 
+/** 봇마다 받는 물건의 수. 옮기기만 하므로 끝까지 그대로여야 한다 */
+const GIVEN = 20;
+
 class TimedRoom extends ZoneRoom {
+  override onCreate(options: Parameters<ZoneRoom['onCreate']>[0]): void {
+    super.onCreate(options);
+    this.onMessage('grant', (client) => grant(database.db, client, 'lamp', GIVEN));
+  }
+
+  /** 봇은 집을 찾아가지 않으므로 어디서든 창고를 연다 */
+  protected override reachesStorage(): boolean {
+    return true;
+  }
+
   override setFixedTimestep(...[step, ...rest]: Parameters<ZoneRoom['setFixedTimestep']>): void {
     let last: number | undefined;
     super.setFixedTimestep(
@@ -68,10 +83,12 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
 }
 await server.close();
-const [made, held] = await Promise.all([
+const [made, held, wrong, [stacks]] = await Promise.all([
   database.db.$count(characters),
   database.db.$count(characters, isNotNull(characters.leaseOwner)),
+  audit(database.db),
+  database.db.select({ total: sum(itemStacks.qty) }).from(itemStacks),
 ]);
 await database.close();
-say('LEFT', { made, held });
+say('LEFT', { made, held, wrong, astray: Number(stacks?.total ?? 0) - made * GIVEN });
 process.exit(0);

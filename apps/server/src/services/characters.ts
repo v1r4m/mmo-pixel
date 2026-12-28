@@ -7,6 +7,7 @@ import type { Db } from '../db/client.ts';
 import { characters } from '../db/schema.ts';
 import type { Entry } from './auth.ts';
 import { authenticate } from './auth.ts';
+import { camperOf } from './items.ts';
 import { blockedBy } from './social.ts';
 
 export interface Character {
@@ -20,6 +21,7 @@ export interface Character {
 /** 방에 들고 들어가는 것 */
 export interface Passport {
   readonly character: Character;
+  readonly camperId: string;
   /** 말을 가린 사람들 */
   readonly blocked: readonly string[];
 }
@@ -83,5 +85,9 @@ export async function arrive(db: Db, token: string): Promise<Arrival> {
   const entry = await authenticate(db, token);
   if (!entry.ok) return entry;
   const character = await characterOf(db, entry.accountId);
-  return { ok: true, character, blocked: await blockedBy(db, character.id) };
+  const [camperId, blocked] = await Promise.all([
+    camperOf(db, character.id, FIRST_ZONE),
+    blockedBy(db, character.id),
+  ]);
+  return { ok: true, character, camperId, blocked };
 }
