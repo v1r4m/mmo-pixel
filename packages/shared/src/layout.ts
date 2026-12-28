@@ -117,6 +117,17 @@ function fits(seat: Seat): boolean {
   );
 }
 
+/** 그 가구를 놓아 볼 만한 칸들. 겹치거나 길을 막는지는 `trouble`이 본다. 가구 위의 것은 받쳐 줄 곳만이다 */
+export function spots(kind: FurnitureKind, turn: Turn, layout: readonly Seat[]): Required<Seat>[] {
+  const found: Required<Seat>[] = [];
+  for (let row = 0; row < Math.max(ROOM.rows, WALL_ROWS); row++)
+    for (let column = 0; column < ROOM.columns; column++) {
+      const seat = { kind, column, row, turn };
+      if (fits(seat) && spaceOf(seat, layout)) found.push(seat);
+    }
+  return found;
+}
+
 /** 걸어 볼 자리의 간격, m. 가장 좁은 통로(앞뒤로 한 칸)의 여유 0.05m보다 촘촘하다 */
 const STEP = 1 / 32;
 /** 발에서 이만큼 안에 있으면 손이 닿는다, m */

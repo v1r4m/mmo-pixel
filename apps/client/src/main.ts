@@ -1,3 +1,4 @@
+import { floorplan } from '@caravan/shared';
 import { TexelCamera } from './engine/camera.ts';
 import { clock } from './engine/clock.ts';
 import { heroAt } from './engine/dither.ts';
@@ -26,6 +27,8 @@ import { BagModel } from './ui/bagModel.ts';
 import { ChatBox } from './ui/chatBox.ts';
 import { DoorPanel } from './ui/door.tsx';
 import { DoorPlates } from './ui/doorPlates.ts';
+import { EditPanel } from './ui/edit.tsx';
+import { EditModel } from './ui/editModel.ts';
 import { EmoteBar } from './ui/emotes.ts';
 import { Overheads } from './ui/overheads.ts';
 import { PersonMenu } from './ui/personMenu.ts';
@@ -77,6 +80,14 @@ async function link(
     console.info('서버에 잇지 못해 혼자 걷는다:', error instanceof Error ? error.message : error);
     return undefined;
   }
+}
+
+/** 다 들어와 있는 내 차. 꾸밀 수 있는 것은 이때뿐이다 */
+function homeOf(link: ZoneLink, { within, home }: Hero): { x: number; layout: string } | undefined {
+  if (!link.alive || within < 1 || home !== link.own) return undefined;
+  const door = [...link.doors()].find(({ mine }) => mine);
+  const van = [...link.campers].find(([key]) => key === home)?.[1];
+  return door && van && { x: door.x - floorplan([], 0).door.x, layout: van.layout };
 }
 
 /** 이어지지 않은 동안 알리는 글 */
@@ -131,7 +142,10 @@ async function start(host: HTMLElement): Promise<void> {
     });
   const menu = session && new PersonMenu(host, renderer.domElement, () => session.link);
   const bag = session && new BagModel(() => session.link);
+  const edit = session && bag && new EditModel(() => session.link, bag);
+  const editor = edit && new EditPanel(host, renderer.domElement, edit);
   const door = session && new DoorPanel(host, (to) => session.link.allow(to));
+  let editing = false;
   let barred: string | undefined;
   const panel = bag && new BagPanel(host, bag);
   let others: (readonly [id: string, who: Neighbor])[] = [];
@@ -152,6 +166,18 @@ async function start(host: HTMLElement): Promise<void> {
       if (params.frozenAt === null) hero = walk(hero, keys, dt, tour.place);
     } else hero = follow(hero, { ...hero, gait: 'idle' }, dt); // 여기서 걸어도 서버의 자리로 되돌아간다
     if (session?.link.alive) tour.park?.(session.link.campers);
+    if (session && edit) {
+      const van = homeOf(session.link, hero);
+      const near = others.flatMap(([, who]) => (who.home === hero?.home && who.within === 1 ? [who] : []));
+      const people = van ? [hero, ...near].map(({ x, z }) => ({ x: x - van.x, z })) : [];
+      edit.update(van?.layout ?? '', people);
+      // 가방과 꾸미기는 하나만 연다. 나중에 연 것이 남는다
+      if (edit.on.value && bag?.open.value) (editing ? edit : bag).toggle(false);
+      // 조작 안내가 판 뒤로 비치지 않게 거둔다
+      if (edit.on.value && !editing) chat?.tell('');
+      editing = edit.on.value;
+      tour.arrange?.(edit.preview.value);
+    }
     if (session) {
       // 다시 잇는 동안에는 남들이 본 자리에 서 있는다. 포기하면 떠난 것으로 본다: 허깨비를 남기지 않는다
       if (session.link.alive) others = [...session.link.others()];
@@ -197,12 +223,7 @@ async function start(host: HTMLElement): Promise<void> {
       const me = { ...hero, id: session.link.room.sessionId, name: '', look };
       const doors = session.link.alive ? [...session.link.doors()] : [];
       plates?.update(me, doors, lens, size);
-      door?.update(
-        me,
-        doors.find(({ mine }) => mine),
-        lens,
-        size.height,
-      );
+      door?.update(me, editing ? undefined : doors.find(({ mine }) => mine), lens, size.height);
       const before = barred?.split(' ');
       barred = session.link.barred;
       if (barred && before && barred.split(' ').some((key) => !before.includes(key)))
@@ -214,6 +235,7 @@ async function start(host: HTMLElement): Promise<void> {
       if (bag) bag.home.value = hero.within > 0.5 && hero.home === session.link.own;
       panel?.fit(size.height);
       menu?.update(me, them, lens, size.height);
+      editor?.update(lens, homeOf(session.link, hero)?.x ?? 0, size.height);
     }
     return lens;
   };

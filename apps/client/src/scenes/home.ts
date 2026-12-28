@@ -10,7 +10,7 @@ import { pass, standing, stepped } from '../entities/hero.ts';
 import { createCamper, createShells, HOME_SLOTS } from '../world/camper.ts';
 import { Fleet, SHELLS } from '../world/fleet.ts';
 import type { StageSet } from './set.ts';
-import type { Stage, Tour } from './stage.ts';
+import type { Draft, Stage, Tour } from './stage.ts';
 
 export const EIGHTH = Math.PI / 4;
 
@@ -82,6 +82,7 @@ export function tourFrom(fleet: Fleet, params: Params, about: Walkabout): Tour {
       phase: stepped(0, 'walk', inside * (door.outside - door.inside)),
     };
   };
+  let draft: Draft | undefined;
   return {
     start: from(),
     place: about.place,
@@ -92,12 +93,17 @@ export function tourFrom(fleet: Fleet, params: Params, about: Walkabout): Tour {
       lift: 1.42,
       toward: { x: about.siteOf(home) - 0.3, pull: 0.75 },
     }),
+    arrange(preview) {
+      draft = preview;
+    },
     show(hero) {
       const { home } = hero;
       fleet.show(
         hero.x,
         hero.within,
-        home ? { x: about.siteOf(home), layout: about.layoutOf(home) } : undefined,
+        home
+          ? { x: about.siteOf(home), layout: draft?.layout ?? about.layoutOf(home), hand: draft }
+          : undefined,
       );
       about.show(hero);
     },

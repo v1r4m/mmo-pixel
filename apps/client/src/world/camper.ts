@@ -4,20 +4,24 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   attribute,
   float,
+  floor,
   hue,
   lights,
+  min,
   modelWorldMatrix,
   mrt,
   positionLocal,
   saturation,
   select,
   uniform,
+  uv,
   vec3,
   vec4,
 } from 'three/tsl';
 import type { BufferGeometry, Light, Material, Node, Object3D, UniformNode } from 'three/webgpu';
 import {
   Box3,
+  Color,
   CylinderGeometry,
   DirectionalLight,
   DoubleSide,
@@ -35,7 +39,7 @@ import type { Uv, Vec } from '../engine/geometry.ts';
 import { box, plane, Quads } from '../engine/geometry.ts';
 import { Lamp, SHADOW_ONLY } from '../engine/lamps.ts';
 import { bakedMaterial, loadBakedMaps } from '../engine/textures.ts';
-import { CUT, furnish, lampSpot } from './furniture.ts';
+import { CUT, furnish, lampSpot, MARK, outline } from './furniture.ts';
 
 type Item = keyof typeof CAMPER.load;
 
@@ -192,12 +196,25 @@ function awning(): BufferGeometry {
   return quads.build();
 }
 
+/** 여덟 텍셀마다 한 줄씩 긋는 빗금. 성글어야 밑의 재질이 읽힌다 */
+const stripes = (at: Node<'vec2'>): Node<'bool'> => at.x.add(at.y).mod(8).lessThan(1);
+/** 든 것을 바닥에서 띄우는 높이, 텍셀 */
+const RAISED = 3;
+
+/** 꾸미는 동안 도드라져 보이는 가구들. 첫째의 둘레에 자리를 표시한다 */
+export interface Hand {
+  readonly marked: readonly Seat[];
+  readonly tone: keyof typeof TONES;
+}
+/** aim: 가리킨 것, fine: 놓을 수 있다, wrong: 놓을 수 없다. 든 것은 방에 없는 차가운 빛이라 가리킨 것과 다르게 보인다 */
+const TONES = { aim: 0xffe2b8, fine: 0x8ff0ff, wrong: 0xff3b30 } as const;
+
 export interface Camper {
   readonly object: Group;
   /** 앞벽과 지붕을 사라지게 한다, 0..1. 천장 등이 켜지고 실내가 드러난다 */
   open(amount: number): void;
   /** 방의 가구를 바꾼다. 스탠드의 빛도 따라간다. 같은 배치면 아무 일도 하지 않는다 */
-  furnish(layout: readonly Seat[]): void;
+  furnish(layout: readonly Seat[], hand?: Hand): void;
   /** 방의 재질이 받는 빛을 정한다: 하늘빛과 `HOME_SLOTS`. 바깥의 등이 벽을 뚫고 들지 않게 한다 */
   wire(sources: readonly Light[]): void;
   readonly gone: UniformNode<'float', number>;
@@ -491,6 +508,30 @@ export async function createCamper(): Promise<Camper> {
   const cut = attribute<'vec3'>(CUT, 'vec3');
   stepAside(paint.furniture, modelWorldMatrix.mul(vec4(cut.x, 0, cut.y, 1)).xyz, cut.z);
   const furniture = put(inner, furnish(FIRST_HOME), paint.furniture, [X(0), 0, 0]);
+  // 꾸미는 동안: 든 가구가 스스로 옅게 빛나고, 차지할 칸의 둘레가 보인다
+  const tone = uniform(new Color(TONES.aim));
+  const [wrong, strength] = [uniform(0), uniform(0)];
+  const { colorNode, emissiveNode } = paint.furniture;
+  if (colorNode && emissiveNode)
+    paint.furniture.emissiveNode = (emissiveNode as Node<'vec3'>).add(
+      (tone as unknown as Node<'vec3'>)
+        .mul((colorNode as Node<'vec4'>).rgb.mul(0.7).add(0.05))
+        .mul(attribute<'float'>(MARK, 'float'))
+        // 놓을 수 없으면 색을 못 가려도 알 수 있게 몸과 자리에 빗금을 친다
+        .mul(select(wrong.greaterThan(0.5).and(stripes(floor(uv().mul(TEXELS_PER_METER)))), 2.2, strength)),
+    );
+  const ringed = new MeshBasicNodeMaterial({ depthWrite: false });
+  ringed.colorNode = tone;
+  const cellAt = floor(uv());
+  const edge = min(cellAt, attribute<'vec2'>('span', 'vec2').sub(1).sub(cellAt));
+  const hatch = wrong.greaterThan(0.5).and(stripes(cellAt));
+  ringed.maskNode = edge.x
+    .lessThan(1)
+    .or(edge.y.lessThan(attribute<'float'>('thick', 'float')))
+    .or(hatch);
+  const ring = put(inner, outline([], []), ringed, [X(0), 0, 0]);
+  ring.castShadow = ring.receiveShadow = ring.visible = false;
+  ring.renderOrder = 1;
   for (const x of CAMPER.wheels) put(inner, box(40 * M, M, 0.44), paint.floor, [X(x), 32.5 * M, -0.24]);
   // 천장에 매단 등
   const shine = new MeshStandardNodeMaterial({ color: 0x000000, emissive: 0xffd08a });
@@ -527,12 +568,25 @@ export async function createCamper(): Promise<Camper> {
     yard.level = amount;
   };
   let drawn: readonly Seat[] = FIRST_HOME;
+  let marked: readonly Seat[] | undefined;
+  let raised = 0;
   stand.in = lampSpot(drawn);
-  const arrange = (layout: readonly Seat[]): void => {
-    if (layout === drawn) return;
+  const arrange = (layout: readonly Seat[], hand?: Hand): void => {
+    if (hand) {
+      tone.value.set(TONES[hand.tone]);
+      strength.value = { aim: 0.5, fine: 0.32, wrong: 0.3 }[hand.tone];
+      wrong.value = Number(hand.tone === 'wrong');
+    }
+    const up = hand && hand.tone !== 'aim' ? RAISED : 0;
+    if (layout === drawn && hand?.marked === marked && up === raised) return;
+    raised = up;
     drawn = layout;
+    marked = hand?.marked;
     furniture.geometry.dispose();
-    furniture.geometry = furnish(layout);
+    furniture.geometry = furnish(layout, marked, raised);
+    ring.geometry.dispose();
+    ring.geometry = outline(marked ?? [], layout);
+    ring.visible = ring.geometry.getAttribute('position').count > 0;
     stand.in = lampSpot(layout);
   };
   open(0);

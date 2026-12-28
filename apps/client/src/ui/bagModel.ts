@@ -1,8 +1,9 @@
 import type { ItemId } from '@caravan/content';
-import type { Holding, Holdings, ItemReply, Store } from '@caravan/shared';
+import type { Holding, Holdings, Store } from '@caravan/shared';
 import { HOLD, MOST } from '@caravan/shared';
 import { computed, signal } from '@preact/signals';
 import type { ZoneLink } from '../net/zone.ts';
+import { insist, WHY } from './ask.ts';
 
 /** 창고로, 또는 가방으로 옮겨 달라는 부탁. opId는 다시 보내도 같다 */
 export interface Move {
@@ -13,19 +14,6 @@ export interface Move {
 }
 
 const NONE: Holdings = { bag: [], storage: [] };
-const WHY = {
-  short: '그만큼 남아 있지 않아요',
-  far: '창고는 차 안에서 열 수 있어요',
-  bad: '옮길 수 없어요',
-  room: '여기에는 놓을 수 없어요',
-  path: '지나갈 길이 막혀요',
-  person: '그 자리에 사람이 있어요',
-  lost: '서버에 닿지 않아 못 옮겼어요',
-} as const;
-/** 답이 없거나 너무 빠를 때 다시 부탁하기까지, ms */
-const AGAIN = 400;
-
-const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 const count = (held: readonly Holding[], item: string): number =>
   held.find((one) => one.item === item)?.qty ?? 0;
 
@@ -76,7 +64,7 @@ export class BagModel {
       .items()
       .catch(() => undefined);
     // 기다리는 사이에 옮기기 시작했으면 그 답이 더 새것이다
-    if (!this.#busy && reply?.ok) this.#take(reply);
+    if (!this.#busy && reply?.ok) this.take(reply);
   }
 
   /** 하나, 또는 모두를 반대쪽으로 옮긴다 */
@@ -89,7 +77,8 @@ export class BagModel {
     if (!this.#busy) void this.#work();
   }
 
-  #take({ bag, storage }: Holdings): void {
+  /** 서버가 알려 준 가진 것 */
+  take({ bag, storage }: Holdings): void {
     this.#server.value = { bag, storage };
     this.known.value = true;
   }
@@ -98,9 +87,9 @@ export class BagModel {
   async #work(): Promise<void> {
     this.#busy = true;
     for (let next = this.#queue.value[0]; next; next = this.#queue.value[0]) {
-      const reply = await this.#ask(next);
+      const reply = await insist(() => this.#link().stow(next), this.#patience);
       if (reply.ok) {
-        this.#take(reply);
+        this.take(reply);
         this.#queue.value = this.#queue.value.slice(1);
         continue;
       }
@@ -111,19 +100,5 @@ export class BagModel {
     }
     this.#busy = false;
     if (this.note.value) await this.refresh();
-  }
-
-  /** 답을 못 들으면 이미 옮겨졌는지 알 수 없다. 같은 번호로 다시 부탁하면 두 번 옮겨지지 않는다 */
-  async #ask(move: Move): Promise<(ItemReply & { ok: true }) | { ok: false; reason: keyof typeof WHY }> {
-    const end = performance.now() + this.#patience;
-    do {
-      const reply = await this.#link()
-        .stow(move)
-        .catch(() => undefined);
-      if (reply?.ok) return reply;
-      if (reply && reply.reason !== 'fast') return { ok: false, reason: reply.reason };
-      await sleep(AGAIN);
-    } while (performance.now() < end);
-    return { ok: false, reason: 'lost' };
   }
 }

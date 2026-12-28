@@ -1,7 +1,7 @@
 import type { Seat } from '@caravan/shared';
 import type { Object3D, UniformNode, Vector3 } from 'three/webgpu';
 import { LIT } from '../engine/lamps.ts';
-import type { Camper, Shell } from './camper.ts';
+import type { Camper, Hand, Shell } from './camper.ts';
 import { CHIMNEY, dress, glimmer } from './camper.ts';
 
 /** 한 화면에 함께 보일 수 있는 차의 수. 이웃한 자리는 11m 넘게 떨어져 있다 */
@@ -68,6 +68,8 @@ export function posts(sites: readonly number[], shells: number, at: number): (nu
 export interface Visit {
   readonly x: number;
   readonly layout: readonly Seat[];
+  /** 꾸미는 중이면 들었거나 가리킨 것 */
+  readonly hand?: Hand | undefined;
 }
 
 /** 길에 선 차들 */
@@ -109,7 +111,7 @@ export class Fleet {
   show(at: number, within: number, home?: Visit): void {
     const focus = home === undefined ? nearest([...this.#vans.keys()], at) : { x: home.x, share: 1 };
     const { camper } = this;
-    if (home) camper.furnish(home.layout);
+    if (home) camper.furnish(home.layout, home.hand);
     camper.object.visible = focus !== undefined;
     camper.object.position.x = focus?.x ?? 0;
     for (const lamp of camper.lamps) lamp.share = focus?.share ?? 0;

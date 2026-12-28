@@ -12,6 +12,7 @@ import {
 } from '@caravan/shared';
 import type { BufferGeometry } from 'three/webgpu';
 import { Float32BufferAttribute } from 'three/webgpu';
+import type { Vec } from '../engine/geometry.ts';
 import { Quads } from '../engine/geometry.ts';
 
 const M = 1 / TEXELS_PER_METER;
@@ -135,6 +136,8 @@ function build(quads: Quads, kind: string, what: Furniture, turn: Turn, at: Spot
 export const CUT = 'cut';
 /** 걷어 내지 않는 것 */
 const WHOLE = [0, 0, 99] as const;
+/** 꼭짓점마다 도드라져 보일 것이면 1. 꾸미는 동안 들었거나 가리킨 가구다 */
+export const MARK = 'mark';
 /** 키 큰 가구에서 남기는 바닥부터의 높이, 텍셀. 책장의 맨 아래 칸이다 */
 const KEEP = 20;
 /** 이보다 높으면 뒤에 선 사람의 얼굴까지 가린다, 텍셀 */
@@ -163,21 +166,26 @@ function cutOf(seat: Seat, space: NonNullable<ReturnType<typeof spaceOf>>, layou
 
 /**
  * 방의 가구를 한 덩어리로. 자리는 차의 옆면 그림과 같은 텍셀이고 z는 뒷벽이 -ROOM.back이다.
+ * marked는 raised텍셀만큼 들어 올린다.
  * 그림 한 장, 도형 하나라 가구가 늘어도 그리기는 한 번이다.
  */
-export function furnish(layout: readonly Seat[]): BufferGeometry {
+export function furnish(layout: readonly Seat[], marked: readonly Seat[] = [], raised = 0): BufferGeometry {
   const quads = new Quads();
   const { x, floor, back, cell, columns } = ROOM;
   const cuts: number[] = [];
+  const marks: number[] = [];
   /** 지난번 뒤에 담은 것에 같은 값을 적는다 */
-  const mark = (cut: Spot = WHOLE): void => {
+  const mark = (cut: Spot = WHOLE, on = false): void => {
     while (cuts.length < quads.size * 3) cuts.push(...cut);
+    while (marks.length < quads.size) marks.push(Number(on));
   };
   for (const seat of layout) {
     const space = spaceOf(seat, layout);
-    const at = space && ([space.left, space.low, space.back - back] as const);
+    const on = marked.includes(seat);
+    const at = space && ([space.left, space.low + (on ? raised : 0), space.back - back] as const);
     if (at) build(quads, seat.kind, furnitureOf(seat.kind), seat.turn ?? 0, at, reachOf(seat, layout));
-    mark(space && cutOf(seat, space, layout));
+    // 든 것은 사람 앞에서도 걷지 않는다
+    mark(on ? undefined : space && cutOf(seat, space, layout), on);
   }
   const right = x + columns * cell;
   build(quads, 'cab', FIXTURES.cab, 0, [right + 2, floor, -back]);
@@ -185,6 +193,7 @@ export function furnish(layout: readonly Seat[]): BufferGeometry {
   mark();
   const geometry = quads.build();
   geometry.setAttribute(CUT, new Float32BufferAttribute(cuts, 3));
+  geometry.setAttribute(MARK, new Float32BufferAttribute(marks, 1));
   return geometry;
 }
 
@@ -203,4 +212,45 @@ export function lampSpot(layout: readonly Seat[]): Spot | undefined {
   const deep = Math.max(space.back + at[2] + size[2] / 2 + SHINE.z, APART.back);
   const z = Math.min(deep, ROOM.back - APART.front) - ROOM.back;
   return [x * M, (space.low + at[1] + size[1] / 2 + SHINE.y) * M, z * M];
+}
+
+/** 자리 표시가 가구 밖으로 나가는 폭, 텍셀. 바닥은 눕혀 보여 앞뒤로는 더 넓혀야 같은 굵기로 보인다 */
+const RING = 2;
+const RING_DEPTH = 4;
+
+/** 가구가 차지하는 칸의 둘레. 바닥이나 받치는 가구의 위에 눕고, 벽에 거는 것은 벽에 붙는다. uv는 텍셀 */
+export function outline(seats: readonly Seat[], layout: readonly Seat[]): BufferGeometry {
+  const quads = new Quads();
+  const [seat] = seats;
+  const space = seat && spaceOf(seat, layout);
+  if (space) {
+    const wall = furnitureOf(seat.kind).on === 'wall';
+    const [l, r] = [(space.left - RING) * M, (space.right + RING) * M];
+    const [a, b] = wall ? [space.low, space.high] : [space.front, space.back];
+    const at = (x: number, along: number): Vec =>
+      wall ? [x, along * M, (0.5 - ROOM.back) * M] : [x, space.low * M + 0.004, (along - ROOM.back) * M];
+    const deep = wall ? RING : RING_DEPTH;
+    const out = wall ? -deep : deep;
+    const [w, h] = [space.right - space.left + RING * 2, Math.abs(a - b) + deep * 2];
+    quads.add(
+      [at(l, a + out), at(r, a + out), at(r, b - out), at(l, b - out)],
+      [
+        [0, 0],
+        [w, 0],
+        [w, h],
+        [0, h],
+      ],
+    );
+    // 셰이더가 가장자리를 알 수 있게 크기를 적는다
+    const geometry = quads.build();
+    const each = (values: readonly number[]) =>
+      new Float32BufferAttribute(Array.from({ length: 6 }, () => values).flat(), values.length);
+    geometry.setAttribute('span', each([w, h]));
+    geometry.setAttribute('thick', each([wall ? 1 : 3]));
+    return geometry;
+  }
+  const none = quads.build();
+  none.setAttribute('span', new Float32BufferAttribute([], 2));
+  none.setAttribute('thick', new Float32BufferAttribute([], 1));
+  return none;
 }

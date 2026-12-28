@@ -1,5 +1,5 @@
 import type { ZoneId } from '@caravan/content';
-import type { Look } from '@caravan/shared';
+import type { Look, Seat } from '@caravan/shared';
 import type { Scene } from 'three/webgpu';
 import type { FogSource } from '../engine/fog.ts';
 import type { Framing, Zone } from '../engine/framing.ts';
@@ -10,6 +10,7 @@ import type { Mirror } from '../engine/wet.ts';
 import type { Hero, Place } from '../entities/hero.ts';
 import type { Neighbor } from '../net/zone.ts';
 import type { Air } from '../world/air.ts';
+import type { Hand } from '../world/camper.ts';
 
 /** 그림이 아는 차 한 대 */
 export interface ParkedVan {
@@ -17,6 +18,11 @@ export interface ParkedVan {
   readonly owner: string;
   /** `layoutCode`로 적은 가구 */
   readonly layout: string;
+}
+
+/** 아직 정하지 않은 배치 */
+export interface Draft extends Hand {
+  readonly layout: readonly Seat[];
 }
 
 /** 주인공이 걸어 다니는 장면 */
@@ -32,6 +38,8 @@ export interface Tour {
   readonly indoors?: (hero: Hero) => Framing;
   /** 서 있는 차들을 그림에 옮긴다. show보다 먼저 부른다 */
   park?(campers: Iterable<readonly [key: string, camper: ParkedVan]>): void;
+  /** 꾸미는 동안 배치를 미리 보인다. 비우면 차의 배치로 돌아간다. show보다 먼저 부른다 */
+  arrange?(preview: Draft | undefined): void;
   /** 주인공의 자세와 문이 열린 정도를 그림에 옮긴다. update보다 먼저 부른다 */
   show(hero: Hero): void;
   /** 주인공을 갈아입힌다. 다 입으면 끝난다 */
