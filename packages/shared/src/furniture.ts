@@ -108,6 +108,79 @@ export const FURNITURE = {
       box: { at: [0, 0, 1], size: [24, 13, 14], back: true },
     },
   },
+  desk: {
+    on: 'floor',
+    cells: [6, 3],
+    top: 25,
+    parts: {
+      drawers: { at: [1, 0, 1], size: [15, 23, 21], back: true },
+      trestle: { at: [40, 0, 2], size: [6, 23, 19], open: true },
+      board: { at: [0, 23, 0], size: [48, 2, 24] },
+    },
+  },
+  armchair: {
+    on: 'floor',
+    cells: [4, 3],
+    parts: {
+      rest: { at: [2, 0, 0], size: [28, 29, 8], back: true },
+      seat: { at: [5, 0, 8], size: [22, 13, 14] },
+      left: { at: [0, 0, 1], size: [5, 18, 22] },
+      right: { at: [27, 0, 1], size: [5, 18, 22] },
+    },
+  },
+  cabinet: {
+    on: 'floor',
+    cells: [4, 2],
+    top: 27,
+    parts: {
+      feet: { at: [1, 0, 1], size: [30, 3, 12], open: true },
+      body: { at: [0, 3, 0], size: [32, 24, 14], back: true },
+    },
+  },
+  stool: {
+    on: 'floor',
+    cells: [2, 2],
+    round: true,
+    parts: {
+      legs: { at: [2, 0, 3], size: [12, 13, 9], open: true },
+      seat: { at: [1, 13, 2], size: [14, 3, 12] },
+    },
+  },
+  plant: {
+    on: 'floor',
+    cells: [2, 2],
+    round: true,
+    parts: {
+      pot: { at: [3, 0, 3], size: [10, 10, 9] },
+      leaves: { at: [0, 9, 8], size: [16, 32, 0] },
+    },
+  },
+  heater: {
+    on: 'floor',
+    cells: [2, 2],
+    parts: {
+      tank: { at: [1, 0, 2], size: [14, 5, 12] },
+      stove: { at: [2, 5, 3], size: [12, 15, 10], back: true },
+      lid: { at: [1, 20, 2], size: [14, 2, 12] },
+    },
+  },
+  arcade: {
+    on: 'floor',
+    cells: [3, 3],
+    parts: {
+      base: { at: [1, 0, 0], size: [22, 21, 19], back: true },
+      deck: { at: [0, 21, 0], size: [24, 3, 23] },
+      screen: { at: [1, 24, 0], size: [22, 27, 13], back: true },
+    },
+  },
+  washer: {
+    on: 'floor',
+    cells: [3, 3],
+    top: 29,
+    parts: {
+      body: { at: [1, 0, 0], size: [22, 29, 21], back: true },
+    },
+  },
   globe: {
     on: 'top',
     cells: [2, 1],
@@ -129,6 +202,49 @@ export const FURNITURE = {
     parts: {
       mug: { at: [1, 0, 4], size: [6, 5, 0] },
       bowl: { at: [8, 0, 4], size: [12, 6, 0] },
+    },
+  },
+  tv: {
+    on: 'top',
+    cells: [2, 2],
+    parts: {
+      box: { at: [0, 0, 1], size: [16, 13, 12], back: true },
+      aerial: { at: [3, 13, 6], size: [11, 6, 0] },
+    },
+  },
+  cactus: {
+    on: 'top',
+    cells: [1, 1],
+    parts: {
+      pot: { at: [0, 0, 4], size: [8, 14, 0] },
+    },
+  },
+  books: {
+    on: 'top',
+    cells: [2, 1],
+    parts: {
+      pile: { at: [1, 0, 1], size: [14, 7, 7], back: true },
+    },
+  },
+  poster: {
+    on: 'wall',
+    cells: [2, 3],
+    parts: {
+      paper: { at: [0, 0, 1], size: [16, 23, 0] },
+    },
+  },
+  clock: {
+    on: 'wall',
+    cells: [2, 2],
+    parts: {
+      dial: { at: [0, 0, 1], size: [15, 15, 0] },
+    },
+  },
+  guitar: {
+    on: 'wall',
+    cells: [2, 5],
+    parts: {
+      body: { at: [1, 0, 1], size: [14, 39, 0] },
     },
   },
   cards: {

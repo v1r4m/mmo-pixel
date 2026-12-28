@@ -243,7 +243,7 @@ test('소품은 받쳐 주는 가구 위로만 옮겨 다니고, 받친 것을 �
   await model.stow();
   await settled();
   expect(server.layout.some(({ kind }) => kind === 'globe' || kind === 'shelf')).toBe(false);
-  expect(model.stock.value.map(({ item }) => item)).toEqual(['globe', 'lamp', 'shelf']);
+  expect(model.stock.value.map(({ item }) => item)).toEqual(['shelf', 'lamp', 'globe']);
 });
 
 test('창고에서 꺼내면 놓을 수 있는 자리에서 들고, 그만두면 아무것도 바뀌지 않는다', async () => {

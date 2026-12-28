@@ -19,6 +19,20 @@ export const ITEMS = {
   radio: { name: '라디오', sort: 'furniture' },
   tea: { name: '머그잔과 그릇', sort: 'furniture' },
   cards: { name: '벽에 붙인 엽서', sort: 'furniture' },
+  desk: { name: '책상', sort: 'furniture' },
+  armchair: { name: '안락의자', sort: 'furniture' },
+  cabinet: { name: '서랍장', sort: 'furniture' },
+  stool: { name: '걸상', sort: 'furniture' },
+  plant: { name: '큰 화분', sort: 'furniture' },
+  heater: { name: '난로', sort: 'furniture' },
+  arcade: { name: '오락기', sort: 'furniture' },
+  washer: { name: '세탁기', sort: 'furniture' },
+  tv: { name: '작은 텔레비전', sort: 'furniture' },
+  cactus: { name: '선인장', sort: 'furniture' },
+  books: { name: '책 더미', sort: 'furniture' },
+  poster: { name: '여행 포스터', sort: 'furniture' },
+  clock: { name: '벽시계', sort: 'furniture' },
+  guitar: { name: '벽에 건 기타', sort: 'furniture' },
 } as const satisfies Record<FurnitureKind, Item>;
 export type ItemId = keyof typeof ITEMS;
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];

@@ -3,8 +3,7 @@ import { BACK_WINDOWS, FIRST_HOME, FURNITURE, footprint, insideCamper, ROOM, tro
 import { expect, test } from 'vitest';
 import { CUT, furnish, lampSpot } from '../src/world/furniture.ts';
 
-test('처음 배치에는 가구가 모두 있고, 배치의 규칙에 맞는다', () => {
-  expect(new Set(FIRST_HOME.map(({ kind }) => kind))).toEqual(new Set(Object.keys(FURNITURE)));
+test('처음 배치는 배치의 규칙에 맞는다', () => {
   expect(trouble(FIRST_HOME)).toBeUndefined();
 });
 
@@ -107,7 +106,7 @@ test('키 큰 가구만 사람 앞에서 걷히고, 맨 아래 칸은 남는다'
     return Array.from({ length: cut.count }, (_, i) => [cut.getX(i), cut.getY(i), cut.getZ(i)] as const);
   };
   const low = floored.filter((kind) => cuts([{ kind, column: 6, row: 3 }]).some(([, , keep]) => keep < 99));
-  expect(low).toEqual(['shelf', 'fridge']);
+  expect(low).toEqual(['shelf', 'fridge', 'arcade']);
   const layout = [
     { kind: 'shelf', column: 6, row: 3 },
     { kind: 'globe', column: 6, row: 4 },

@@ -18,6 +18,8 @@ const ARROWS: Readonly<Record<string, Way>> = {
   ArrowDown: [0, 1],
 };
 const css = (size: number): string => `${size}px`;
+/** 꺼낼 것이 이보다 많으면 판을 넓힌다 */
+const FEW = 6;
 type Point = readonly [x: number, y: number];
 
 /** 방의 텍셀 자리가 놓이는 화면 픽셀. van은 차의 원점 */
@@ -154,7 +156,9 @@ export class EditPanel {
           padding: css(4 * px),
           display: 'grid',
           gap: css(4 * px),
-          width: css(420 * px),
+          // 안의 줄이 길어도 판은 늘어나지 않고 줄이 구른다
+          gridTemplateColumns: 'minmax(0, 1fr)',
+          width: css((model.stock.value.length > FEW ? 560 : 420) * px),
           maxWidth: '96vw',
           boxSizing: 'border-box',
         }}
@@ -168,6 +172,10 @@ export class EditPanel {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: css(4 * px) }}>
           <div
+            // 바퀴는 위아래로 굴러도 줄은 옆으로 간다
+            onWheel={(e) => {
+              e.currentTarget.scrollLeft += e.deltaX || e.deltaY;
+            }}
             style={{
               flex: 1,
               minWidth: 0,

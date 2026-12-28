@@ -109,7 +109,8 @@ function Shelf({ store, ...rest }: Scale & Omit<SlotProps, 'held' | 'to'> & { re
           display: 'grid',
           gridTemplateColumns: `repeat(${COLUMNS}, max-content)`,
           gap: css(texel),
-          maxHeight: css(MOST_ROWS * row),
+          // 넘치면 마지막 줄이 반만 보여 더 있음을 알린다
+          maxHeight: css((slots > COLUMNS * MOST_ROWS ? MOST_ROWS - 0.5 : MOST_ROWS) * row),
           overflowY: slots > COLUMNS * MOST_ROWS ? 'auto' : 'visible',
           scrollbarWidth: 'thin',
           scrollbarColor: `${INK.line} transparent`,

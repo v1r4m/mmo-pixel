@@ -1,4 +1,5 @@
 import type { ItemId } from '@caravan/content';
+import { ITEM_IDS } from '@caravan/content';
 import type { Arrangement, FurnitureKind, ItemReply, Piece, Space, Store, Turn } from '@caravan/shared';
 import {
   CAMPER,
@@ -114,8 +115,8 @@ export class EditModel {
   readonly stock = computed((): readonly { item: ItemId & FurnitureKind; qty: number; from: Store }[] => {
     const { bag, storage } = this.#bag.held.value;
     const of = (store: Store) => (store === 'bag' ? bag : storage);
-    const items = [...new Set([...storage, ...bag].map(({ item }) => item))].filter(isFurniture);
-    return items.sort().flatMap((item) => {
+    const items = ITEM_IDS.filter((id) => [...storage, ...bag].some(({ item }) => item === id));
+    return items.filter(isFurniture).flatMap((item) => {
       const { held } = this;
       // 꺼내 든 것은 창고에 없는 셈이다
       const count = (store: Store) =>

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FurnitureKind, Piece } from '@caravan/shared';
-import { FIRST_HOME, trouble } from '@caravan/shared';
+import { FIRST_HOME, FURNITURE, spots, trouble } from '@caravan/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 import { furniture, itemLedger } from '../src/db/schema.ts';
@@ -58,6 +58,41 @@ test('모두 치워도 다시 주지 않고, 치운 것은 창고에 있다', as
   await arrive(database.db, me.token);
   expect(await home(me)).toEqual([]);
   expect(await stored(me)).toEqual(Object.fromEntries(FIRST_HOME.map(({ kind }) => [kind, 1])));
+});
+
+test('어느 가구든 가방에서 꺼내 놓고, 창고로 치울 수 있다', async () => {
+  const me = await someone();
+  // 받쳐 줄 탁자만 남기고 비운다
+  for (const { id, kind } of await home(me))
+    if (kind !== 'table') await act(me, { act: 'remove', opId: randomUUID(), id });
+  const before = await stored(me);
+  const kinds = Object.keys(FURNITURE) as FurnitureKind[];
+  const lines = kinds.map((itemId) => ({
+    ...({ ownerKind: 'bag', ownerId: me.characterId, itemId, delta: 1 } as const),
+  }));
+  const given = {
+    opId: randomUUID(),
+    characterId: me.characterId,
+    epoch: me.epoch,
+    reason: 'grant',
+    lines,
+  } as const;
+  expect(await applyItems(database.db, given)).toMatchObject({ ok: true });
+  for (const kind of kinds) {
+    const layout = await home(me);
+    const spot = spots(kind, 0, layout).find((one) => !trouble([...layout, { ...one, id: 0 }]));
+    if (!spot) throw new Error(`${kind}: 놓을 자리가 없다`);
+    const { column, row, turn } = spot;
+    const put = { opId: randomUUID(), item: kind, from: 'bag', column, row, turn } as const;
+    expect(await act(me, { act: 'place', ...put }), kind).toMatchObject({ ok: true });
+    const placed = (await home(me)).find((one) => !layout.some(({ id }) => id === one.id));
+    expect(placed, kind).toMatchObject({ kind, column, row });
+    expect(await act(me, { act: 'remove', opId: randomUUID(), id: placed?.id ?? 0 })).toMatchObject({
+      ok: true,
+    });
+  }
+  const after = await stored(me);
+  for (const kind of kinds) expect(after[kind], kind).toBe((before[kind] ?? 0) + 1);
 });
 
 test('같은 번호로 한꺼번에 놓고 치워도 한 번이고, 치운 뒤에 온 옛 부탁은 다시 놓지 않는다', async () => {
