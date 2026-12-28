@@ -1,9 +1,12 @@
+import type { Paint } from '@caravan/shared';
+import { FIRST_PAINTS } from '@caravan/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { characters } from '../src/db/schema.ts';
+import { campers, characters } from '../src/db/schema.ts';
 import { createGuest } from '../src/services/auth.ts';
 import { arrive } from '../src/services/characters.ts';
-import { claimLease, savePlace } from '../src/services/leases.ts';
+import { paintOf } from '../src/services/home.ts';
+import { claimLease, savePlace, setCamper } from '../src/services/leases.ts';
 import { freshDatabase } from './database.ts';
 
 let database: Awaited<ReturnType<typeof freshDatabase>>;
@@ -47,4 +50,31 @@ test('여럿이 한꺼번에 가져가도 마지막 하나만 쓸 수 있다', a
   const wrote = await Promise.all(leases.map(({ epoch }) => savePlace(database.db, id, epoch, at(epoch))));
   expect(wrote.filter(Boolean)).toHaveLength(1);
   expect((await row(id))?.x).toBe(Math.max(...leases.map(({ epoch }) => epoch)));
+});
+
+test('칠은 권한을 가진 쪽만 바꾸고, 칠한 적 없는 옛 차는 처음 칠을 한 번만 받는다', async () => {
+  const { token } = await createGuest(database.db);
+  const enter = async () => {
+    const arrival = await arrive(database.db, token);
+    if (!arrival.ok) throw new Error('들어가지 못했다');
+    return { characterId: arrival.character.id, camperId: arrival.camper.id };
+  };
+  const me = await enter();
+  const { epoch } = await claimLease(database.db, me.characterId, 'room');
+  const paint: Paint = { colors: [4, 5, 6], decals: [7, 8] };
+  expect(await setCamper(database.db, { ...me, epoch: epoch - 1 }, { paint })).toBe(false);
+  expect(FIRST_PAINTS).toContainEqual(await paintOf(database.db, me.camperId));
+  expect(await setCamper(database.db, { ...me, epoch }, { paint })).toBe(true);
+  await enter();
+  expect(await paintOf(database.db, me.camperId)).toEqual(paint);
+
+  // 도색이 생기기 전에 만든 차
+  await database.db.update(campers).set({ paint: {} }).where(eq(campers.id, me.camperId));
+  await enter();
+  const given = await paintOf(database.db, me.camperId);
+  const [stored] = await database.db.select().from(campers).where(eq(campers.id, me.camperId));
+  expect(stored?.paint).toEqual(given);
+  expect(FIRST_PAINTS).toContainEqual(given);
+  await Promise.all(Array.from({ length: 6 }, enter));
+  expect(await paintOf(database.db, me.camperId)).toEqual(given);
 });

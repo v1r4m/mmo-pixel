@@ -1,5 +1,5 @@
-import type { Seat } from '@caravan/shared';
-import { FIRST_HOME, layoutFrom, trouble } from '@caravan/shared';
+import type { Paint, Seat } from '@caravan/shared';
+import { FIRST_HOME, layoutFrom, PLAIN, paintFrom, trouble } from '@caravan/shared';
 import { TIERS } from './quality.ts';
 
 export const VIEWS = ['final', 'albedo', 'normal', 'light'] as const;
@@ -35,6 +35,12 @@ function layoutOf(code: string | null): readonly Seat[] {
   return layout;
 }
 
+function paintOf(code: string | null): Paint {
+  const paint = code === null ? PLAIN : paintFrom(code);
+  if (!paint) throw new Error(`paint: 칠할 수 없는 값이다 (${code})`);
+  return paint;
+}
+
 /** 장면을 정하는 모든 조건. 같으면 같은 그림이 나와야 한다. */
 export interface Params {
   readonly scene: string;
@@ -60,6 +66,8 @@ export interface Params {
   readonly camps: number;
   /** 혼자일 때 내 차에 놓인 가구. `layoutCode`로 적는다 */
   readonly layout: readonly Seat[];
+  /** 혼자일 때 내 차의 칠. `paintCode`로 적는다 */
+  readonly paint: Paint;
   /** 서버에 잇지 않고 혼자 걷는다 */
   readonly alone: boolean;
 }
@@ -98,6 +106,7 @@ export function parseParams(search: string): Params {
     crowd,
     camps,
     layout: layoutOf(query.get('layout')),
+    paint: paintOf(query.get('paint')),
     alone: query.has('alone'),
     scene: query.get('scene') ?? 'studio',
     seed: number('seed') ?? 1,

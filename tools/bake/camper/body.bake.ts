@@ -4,7 +4,12 @@ import type { Asset } from '../kit/asset.ts';
 import { defineAsset } from '../kit/asset.ts';
 import type { Texel } from '../kit/tile.ts';
 import { createField, paintTile } from '../kit/tile.ts';
-import { RAMPS as R } from '../ramps.ts';
+import { RAMPS as R, STEPS } from '../ramps.ts';
+
+/** 칠을 바꿀 수 있는 텍셀. zone은 `Paint.colors`의 차례 */
+export interface Coated extends Texel {
+  readonly zone?: 0 | 1 | 2;
+}
 
 const BODY = 4;
 const [W, H] = CAMPER.size;
@@ -25,22 +30,23 @@ export function within({ x, y, w, h }: Area, u: number, v: number, round: number
 }
 
 /** 칠한 철판. y는 땅에서의 높이, sweep은 띠가 올라간 양 */
-function enamel(u: number, y: number, sweep: number, rust = 60): Texel {
+function enamel(u: number, y: number, sweep: number, rust = 60): Coated {
   const h = y - sweep;
-  const [ramp, base] =
+  const [ramp, base, zone] =
     h >= 47
-      ? ([R.tarpCream, BODY + 2] as const)
+      ? ([R.tarpCream, BODY + 2, 1] as const)
       : h >= 40
-        ? ([R.sun, BODY + 1] as const)
+        ? ([R.sun, BODY + 1, 2] as const)
         : h >= 38
-          ? ([R.tarpCream, BODY + 2] as const)
-          : ([R.paint, BODY] as const);
+          ? ([R.tarpCream, BODY + 2, 1] as const)
+          : ([R.paint, BODY, 0] as const);
   // 가장자리와 아랫단부터 칠이 일어난다
   const low = Math.max(0, 24 - y) / 24;
   const worn = f.patches(u + rust, y, 32, 3) + low * 0.17;
   if (worn > 0.74) return { ramp: R.rust, step: BODY - (worn > 0.8 ? 1 : 0), height: -1, rough: 0.95 };
   const dirt = f.patches(u, y + 40, 64, 8) + low * 0.1;
   return {
+    zone,
     ramp,
     step: base - (dirt > 0.6 ? 1 : 0) + (dirt < 0.34 ? 1 : 0) + (worn > 0.71 ? 1 : 0),
     height: 0,
@@ -159,29 +165,7 @@ const garden: Room = (lu, lv, w, h) => {
   if (lv >= 5 && (radio || plants)) return shade();
   return ledge(lv) ?? wall(lu, lv, Math.floor(w / 2) - 2, 6);
 };
-/** 몸에 그린 그림. 문양이 있는 텍셀의 단계 */
-type Emblem = (u: number, y: number) => number | undefined;
-const moonlit: Emblem = (u, y) => {
-  if (Math.hypot(u - 74.5, y - 60.5) < 7.6 && Math.hypot(u - 78, y - 62.5) >= 6.4) return 5;
-  if ((u === 83 && y >= 64 && y <= 66) || (y === 65 && u >= 82 && u <= 84)) return 6;
-  return undefined;
-};
-const sunrise: Emblem = (u, y) => {
-  const [dx, dy] = [u - 74.5, y - 56];
-  const r = Math.hypot(dx, dy);
-  if (dy < 0) return undefined;
-  if (r < 4.6) return 6;
-  const ray = Math.abs(((Math.atan2(dy, dx) / Math.PI) * 6) % 1);
-  return r > 6 && r < 9.4 && (ray < 0.2 || ray > 0.8) ? 5 : undefined;
-};
-const bolt: Emblem = (u, y) => {
-  const [dx, dy] = [u - 74, y - 61];
-  if (Math.abs(dy) > 8) return undefined;
-  const middle = dy > 1 ? (dy - 2) * 0.6 : dy < -1 ? (dy + 2) * 0.6 : 0;
-  return Math.abs(dx - middle) < (Math.abs(dy) <= 1 ? 4 : 2.4 - Math.abs(dy) * 0.12) ? 5 : undefined;
-};
-
-/** 차마다 다른 것: 녹이 슨 자리, 녹물, 창 안의 살림, 그림 */
+/** 차마다 다른 것: 녹이 슨 자리, 녹물, 창 안의 살림 */
 interface Make {
   readonly rust: number;
   readonly weep: number;
@@ -189,7 +173,6 @@ interface Make {
   /** 창틀의 가운데 살 */
   readonly bar: number;
   readonly kitchen: Room;
-  readonly emblem: Emblem;
   readonly patched: boolean;
 }
 
@@ -221,7 +204,7 @@ function framed(area: Area, u: number, y: number, round: number, room: Room, bar
   return room(lu, lv, area.w - 2, area.h - 2);
 }
 
-function door(u: number, y: number): Texel | null {
+function door(u: number, y: number): Coated | null {
   const { door: area } = CAMPER;
   const edge = within(area, u, y, 4);
   if (edge < -1) return null;
@@ -247,7 +230,7 @@ function door(u: number, y: number): Texel | null {
   const chip = f.patches(u, y, 32, 23) > 0.7;
   return chip
     ? { ramp: R.rust, step: BODY, height: -1, rough: 0.95 }
-    : { ramp: R.sun, step: BODY + (edge < 2 ? 1 : 0), height: edge < 2 ? 1 : 0, rough: 0.5 };
+    : { zone: 2, ramp: R.sun, step: BODY + (edge < 2 ? 1 : 0), height: edge < 2 ? 1 : 0, rough: 0.5 };
 }
 
 /** 창과 덮개 밑으로 흐른 녹물 */
@@ -272,15 +255,15 @@ function weep(u: number, y: number, salt: number): number {
 
 const FIRST: Make = {
   ...{ rust: 60, weep: 0, bar: 21, patched: true },
-  ...{ bed: bedroom, kitchen, emblem: moonlit },
+  ...{ bed: bedroom, kitchen },
 };
 const MAKES: readonly Make[] = [
   FIRST,
-  { rust: 214, weep: 10, bar: 0, patched: false, bed: musician, kitchen: pans, emblem: sunrise },
-  { rust: 377, weep: 20, bar: 21, patched: true, bed: reader, kitchen: garden, emblem: bolt },
+  { rust: 214, weep: 10, bar: 0, patched: false, bed: musician, kitchen: pans },
+  { rust: 377, weep: 20, bar: 21, patched: true, bed: reader, kitchen: garden },
 ];
 
-export function side(u: number, v: number, make = FIRST): Texel | null {
+export function side(u: number, v: number, make = FIRST): Coated | null {
   const y = H - 1 - v;
   // 윤곽에 걸친 텍셀까지 칠한다. 안쪽만 칠하면 뒤의 껍질과 사이가 벌어진다
   const touches = [0, 1].some((du) => [0, 1].some((dy) => insideCamper(u + du, y + dy)));
@@ -346,11 +329,8 @@ export function side(u: number, v: number, make = FIRST): Texel | null {
     };
   }
   const hatch = within({ x: 190, y: 22, w: 24, h: 15 }, u, y, 2);
-  if (hatch === 0) return { ramp: R.paint, step: 1, height: -3, rough: 0.9 };
+  if (hatch === 0) return { zone: 0, ramp: R.paint, step: 1, height: -3, rough: 0.9 };
   if (hatch > 0 && u >= 200 && u <= 203 && y === 34) return { ramp: R.zinc, step: 6, height: 3, rough: 0.3 };
-
-  const drawn = make.emblem(u, y);
-  if (drawn !== undefined) return { ramp: R.sun, step: drawn, rough: 0.5 };
 
   const paint = enamel(u, y, sweep, make.rust);
   // 지붕 물받이와 판의 이음매. 리벳은 이음매 옆에만 둔다
@@ -380,7 +360,7 @@ function roof(u: number, v: number): Texel {
 }
 
 /** 뒷면. u는 안쪽에서 길 쪽으로 */
-function tail(u: number, v: number): Texel | null {
+function tail(u: number, v: number): Coated | null {
   const y = H - 1 - v;
   const pane = framed({ x: 34, y: 54, w: 36, h: 22 }, u, y, 5, bedroom);
   if (pane) return pane;
@@ -407,7 +387,7 @@ function tail(u: number, v: number): Texel | null {
 }
 
 /** 앞면. 앞유리와 흡기 창살 */
-function nose(u: number, v: number): Texel | null {
+function nose(u: number, v: number): Coated | null {
   const y = H - 1 - v;
   const pane = within({ x: 7, y: 50, w: 86, h: 19 }, u, y, 3);
   if (pane >= 0) {
@@ -425,7 +405,8 @@ function nose(u: number, v: number): Texel | null {
   if (y > 72) {
     if (y >= 95 && y <= 97 && [22, 49, 76].some((x) => u >= x && u < x + 4))
       return { ramp: R.sun, step: 7, height: 3, rough: 0.2, glow: 0.8 };
-    if (y === 80 || u === 34 || u === 66) return { ramp: R.tarpCream, step: 2, height: -4, rough: 0.9 };
+    if (y === 80 || u === 34 || u === 66)
+      return { zone: 1, ramp: R.tarpCream, step: 2, height: -4, rough: 0.9 };
     if (f.patches(u, y, 16, 27) > 0.68) return { ramp: R.rust, step: BODY, height: -1, rough: 0.95 };
   }
   return enamel(u + 420, y, -6);
@@ -453,8 +434,32 @@ const piece = (
 ): Asset =>
   defineAsset({ id: `camper/${id}`, size, maps: { relief }, paint: (pb, rough) => paintTile(pb, rough, at) });
 
+/** 칠한 자리의 지도: 빨강이 자리(zone), 초록이 밝기 단계. 화면이 이것을 읽어 색을 갈아 끼운다 */
+export const coatOf = (
+  id: string,
+  size: readonly [number, number],
+  at: (u: number, v: number) => Coated | null,
+): Asset =>
+  defineAsset({
+    id: `camper/${id}-coat`,
+    size,
+    maps: { relief: 0 },
+    paint(pb) {
+      for (let v = 0; v < size[1]; v++)
+        for (let u = 0; u < size[0]; u++) {
+          const texel = at(u, v);
+          if (texel?.zone === undefined) continue;
+          const step = Math.min(STEPS - 1, Math.max(0, Math.round(texel.step)));
+          pb.brush({ z: 0.5 }).put(u, v, (((texel.zone + 1) * 60) << 16) | ((step * 28) << 8));
+        }
+    },
+  });
+
 export default [
   ...MAKES.map((make, i) => piece(i ? `side-${i + 1}` : 'side', [W, H], (u, v) => side(u, v, make))),
+  ...MAKES.map((make, i) => coatOf(i ? `side-${i + 1}` : 'side', [W, H], (u, v) => side(u, v, make))),
+  coatOf('tail', [D, H], tail),
+  coatOf('nose', [D, H], nose),
   piece('roof', [256, 128], roof),
   piece('tail', [D, H], tail),
   piece('nose', [D, H], nose),

@@ -11,6 +11,7 @@ import type {
   ItemReply,
   Look,
   Mover,
+  Paint,
   PersonReply,
   Player,
   ReportReason,
@@ -118,6 +119,8 @@ export interface ZoneLink {
   readonly campers: Iterable<readonly [key: string, camper: Camper]>;
   /** 내 차에 들어올 수 있는 사람을 정한다 */
   allow(to: Access): Promise<CamperReply>;
+  /** 내 차를 칠한다. 여러 번 부탁해도 결과가 같다 */
+  paint(to: Paint): Promise<CamperReply>;
   /** 내 차에서 내보낸다. id는 접속 번호 */
   kick(id: string): Promise<CamperReply>;
   /** kind는 EMOTES의 번호 */
@@ -285,6 +288,7 @@ export async function enterZone({ url, token, zone, land = LANDS[zone] }: Entran
       return room.state?.campers?.entries() ?? [];
     },
     allow: (to) => room.request('access', { to }),
+    paint: (to) => room.request('paint', { to }, { timeout: ANSWER }),
     kick: (id) => room.request('kick', { id }),
     get alive() {
       return alive;

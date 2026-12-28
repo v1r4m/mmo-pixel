@@ -9,9 +9,9 @@ import { createApp } from './http/app.ts';
 import type { Zone } from './rooms/zone.ts';
 import { staffed, ZoneRoom } from './rooms/zone.ts';
 import { arrive } from './services/characters.ts';
-import { arrange, layoutOf } from './services/home.ts';
+import { arrange, layoutOf, paintOf } from './services/home.ts';
 import { holdingsOf, stow } from './services/items.ts';
-import { claimLease, savePlace, setAccess } from './services/leases.ts';
+import { claimLease, savePlace, setCamper } from './services/leases.ts';
 import { fileReport, setBlocked } from './services/social.ts';
 
 export interface Running {
@@ -43,7 +43,8 @@ export async function startServer({ databaseUrl, port }: Config, room: Zone = Zo
     stow: (...what) => stow(db, ...what),
     layoutOf: (camperId) => layoutOf(db, camperId),
     arrange: (...what) => arrange(db, ...what),
-    setAccess: (...what) => setAccess(db, ...what),
+    setCamper: (...what) => setCamper(db, ...what),
+    paintOf: (id) => paintOf(db, id),
     fileReport: (report) => fileReport(db, report),
   });
   for (const [id, land] of Object.entries(LANDS)) {

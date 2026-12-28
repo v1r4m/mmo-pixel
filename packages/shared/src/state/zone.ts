@@ -49,6 +49,8 @@ export const Camper = schema(
     access: t.uint8(),
     /** `layoutCode`로 적은 가구 */
     layout: t.string(),
+    /** `paintCode`로 적은 겉모습 */
+    paint: t.string(),
   },
   'Camper',
 );

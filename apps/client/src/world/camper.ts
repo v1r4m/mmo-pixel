@@ -1,17 +1,15 @@
-import type { Seat } from '@caravan/shared';
-import { CAMPER, FIRST_HOME, loadAt, ROOM, TEXELS_PER_METER } from '@caravan/shared';
+import type { Paint, Seat, Stock } from '@caravan/shared';
+import { CAMPER, FIRST_HOME, loadAt, painted, ROOM, stick, TEXELS_PER_METER } from '@caravan/shared';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   attribute,
   float,
   floor,
-  hue,
   lights,
   min,
   modelWorldMatrix,
   mrt,
   positionLocal,
-  saturation,
   select,
   uniform,
   uv,
@@ -40,6 +38,8 @@ import type { Uv, Vec } from '../engine/geometry.ts';
 import { box, plane, Quads } from '../engine/geometry.ts';
 import { Lamp, SHADOW_ONLY } from '../engine/lamps.ts';
 import { bakedMaterial, loadBakedMaps } from '../engine/textures.ts';
+import type { Skin } from './coat.ts';
+import { Canvas, loadSkin, loadStock } from './coat.ts';
 import type { Glow } from './furniture.ts';
 import { CUT, furnish, glowsOf, MARK, outline } from './furniture.ts';
 
@@ -213,6 +213,7 @@ const TONES = { aim: 0xffe2b8, fine: 0x8ff0ff, wrong: 0xff3b30 } as const;
 
 export interface Camper {
   readonly object: Group;
+  readonly dress: Dress;
   /** 앞벽과 지붕을 사라지게 한다, 0..1. 천장 등이 켜지고 실내가 드러난다 */
   open(amount: number): void;
   /** 방의 가구를 바꾼다. 가구의 빛도 따라간다. 같은 배치면 아무 일도 하지 않는다 */
@@ -246,13 +247,13 @@ interface Shift {
   level: number;
 }
 
-type Paint<Id extends string> = Readonly<Record<Id, MeshStandardNodeMaterial>>;
+type Paintwork<Id extends string> = Readonly<Record<Id, MeshStandardNodeMaterial>>;
 
-async function load<Id extends string>(names: readonly Id[]): Promise<Paint<Id>> {
+async function load<Id extends string>(names: readonly Id[]): Promise<Paintwork<Id>> {
   const baked = await Promise.all(
     names.map(async (name) => [name, bakedMaterial(await loadBakedMaps(`camper/${name}`))] as const),
   );
-  return Object.fromEntries(baked) as unknown as Paint<Id>;
+  return Object.fromEntries(baked) as unknown as Paintwork<Id>;
 }
 
 function put(to: Object3D, geometry: BufferGeometry, material: Material, at: Vec = [0, 0, 0]): Mesh {
@@ -263,18 +264,21 @@ function put(to: Object3D, geometry: BufferGeometry, material: Material, at: Vec
   return mesh;
 }
 
-/** 도장의 색을 돌리는 각, 라디안. 도색을 고르게 되기 전까지(ROADMAP M3-4) 주인의 이름이 정한다 */
-const PAINTS = [0, 3.5, -0.4, 0.45] as const;
-/** 서로 다른 차림의 수 */
-export const LIVERIES = PAINTS.length * LOADS.length;
+/** 옆면. 짐과 함께 바뀐다: 녹과 창 안의 살림이 다르다 */
+const SIDES = ['side', 'side-2', 'side-3'] as const;
+const COATED = [...SIDES, 'tail', 'nose', 'awning'] as const;
+type CoatedId = (typeof COATED)[number];
+/** 서로 다른 차의 수 */
+export const MAKES = SIDES.length;
 
-/** 차 한 대의 도장과 짐. 0이면 첫 차의 모습이다 */
-export function dress(van: Object3D, livery: number): void {
-  van.traverse((o) => {
-    o.userData.turn = PAINTS[livery % PAINTS.length] ?? 0;
-    if (o.userData.make !== undefined) o.visible = o.userData.make === livery % LOADS.length;
-  });
+/** 차 한 대의 겉모습. make는 0부터 `MAKES` 앞까지 */
+export interface Livery {
+  readonly make: number;
+  readonly paint: Paint;
 }
+
+/** 겉모습을 갈아입힌다: 짐, 색, 데칼 */
+export type Dress = (livery: Livery) => void;
 
 /** 창의 밝기, 0..1. 닫힌 차에만 듣는다 */
 export function glimmer(van: Object3D, lit: number): void {
@@ -283,20 +287,66 @@ export function glimmer(van: Object3D, lit: number): void {
   });
 }
 
-/** 칠한 곳의 색만 돌린다. 녹과 고무처럼 어둡고 붉은 곳은 그대로다. 재질은 함께 쓰고 각은 물체가 갖는다 */
-function repaint(material: MeshStandardNodeMaterial): void {
-  const turn = uniform(0).onObjectUpdate(({ object }) => (object?.userData.turn as number | undefined) ?? 0);
-  const { rgb, a } = material.colorNode as Node<'vec4'>;
-  const painted = rgb.r.greaterThan(0.24).or(rgb.g.greaterThan(rgb.r)).and(turn.notEqual(0));
-  material.colorNode = vec4(select(painted, saturation(hue(rgb, turn), 0.72).max(0.01), rgb), a);
-}
-
-/** 옆면. 짐과 함께 바뀐다: 녹, 창 안의 살림, 몸에 그린 그림이 다르다 */
-const SIDES = ['side', 'side-2', 'side-3'] as const;
-const OUTSIDE = [...SIDES, 'roof', 'tail', 'nose', 'wheel', 'load', 'awning'] as const;
+const OUTSIDE = ['roof', 'wheel', 'load'] as const;
 const ROOF = (CAMPER.profile[5]?.[1] ?? 0) * M;
 /** 굴뚝 끝 */
 export const CHIMNEY: Vec = [X(236), ROOF + 0.62, -1.3];
+
+/** 모든 차가 함께 쓰는 그림 */
+interface Kit {
+  readonly paint: Paintwork<(typeof OUTSIDE)[number]>;
+  readonly skins: Readonly<Record<CoatedId, Skin>>;
+  readonly stock: Stock;
+}
+
+async function loadKit(): Promise<Kit> {
+  const [paint, stock, ...skins] = await Promise.all([load(OUTSIDE), loadStock(), ...COATED.map(loadSkin)]);
+  return { paint, stock, skins: Object.fromEntries(COATED.map((id, i) => [id, skins[i]])) as Kit['skins'] };
+}
+
+/** 차 한 대의 칠한 재질들. 옆면 셋은 그림 한 장을 나눠 쓴다: 한 번에 하나만 보인다 */
+function bodywork({ skins, stock }: Kit, gone?: UniformNode<'float', number>) {
+  const sheets = {
+    side: new Canvas(skins.side.base),
+    tail: new Canvas(skins.tail.base),
+    nose: new Canvas(skins.nose.base),
+    awning: new Canvas(skins.awning.base),
+  };
+  // 멀리 선 차의 창은 덜 밝다. 눈이 가까운 차로 먼저 간다
+  const lit = uniform(1).onObjectUpdate(({ object }) => (object?.userData.lit as number | undefined) ?? 1);
+  const make = (id: CoatedId): MeshStandardNodeMaterial => {
+    const sheet = sheets[id === 'side-2' || id === 'side-3' ? 'side' : id];
+    const material = bakedMaterial({ ...skins[id].maps, a: sheet.texture });
+    const glow = material.emissiveNode as Node<'vec3'>;
+    // 천은 아래의 등불이 비쳐 은은하게 밝다
+    if (id === 'awning')
+      material.emissiveNode = (material.colorNode as Node<'vec4'>).rgb.mul(vec3(0.3, 0.17, 0.08));
+    else if (!gone && id !== 'nose') material.emissiveNode = glow.mul(lit);
+    if (gone) dissolve(material, gone, id === 'awning' ? HASTY : 1);
+    // 창의 불빛은 벽보다 먼저 꺼진다. 남으면 안의 가구 위에 떠 보인다
+    if (gone && id.startsWith('side')) material.emissiveNode = glow.mul(gone.mul(-2).add(1).max(0));
+    return material;
+  };
+  const materials = Object.fromEntries(COATED.map((id) => [id, make(id)])) as Paintwork<CoatedId>;
+  /** van은 이 재질을 입은 차 */
+  const dress =
+    (van: Object3D): Dress =>
+    ({ make, paint }) => {
+      van.traverse((o) => {
+        if (o.userData.make !== undefined) o.visible = o.userData.make === make;
+      });
+      const side = skins[SIDES[make] ?? 'side'];
+      const pixels = painted(side, paint.colors, stock);
+      stick(pixels, side, paint.decals, stock);
+      sheets.side.draw(pixels);
+      for (const id of ['tail', 'nose', 'awning'] as const)
+        sheets[id].draw(painted(skins[id], paint.colors, stock));
+    };
+  return { materials, dress };
+}
+
+/** 겹쳐 쌓은 짐은 반쯤 지우면 사선 줄로 보인다. 짐과 차양은 벽보다 이만큼 빨리 치운다 */
+const HASTY = 2.6;
 
 interface Hull {
   readonly cover: Group;
@@ -306,27 +356,14 @@ interface Hull {
 }
 
 /** 밖에서 보이는 차. 집에 들어가면 cover는 사라지고 base는 남는다. gone이 없으면 늘 닫힌 차다 */
-async function createHull(gone?: UniformNode<'float', number>): Promise<Hull> {
-  const paint = await load(OUTSIDE);
-  for (const name of [...SIDES, 'tail', 'nose', 'awning'] as const) repaint(paint[name]);
-  // 멀리 선 차의 창은 덜 밝다. 눈이 가까운 차로 먼저 간다
-  const lit = uniform(1).onObjectUpdate(({ object }) => (object?.userData.lit as number | undefined) ?? 1);
-  if (!gone)
-    for (const name of [...SIDES, 'tail'] as const)
-      paint[name].emissiveNode = (paint[name].emissiveNode as Node<'vec3'>).mul(lit);
-  // 천은 아래의 등불이 비쳐 은은하게 밝다
-  paint.awning.emissiveNode = (paint.awning.colorNode as Node<'vec4'>).rgb.mul(vec3(0.3, 0.17, 0.08));
+function createHull(kit: Kit, coated: Paintwork<CoatedId>, gone?: UniformNode<'float', number>): Hull {
+  const paint = { ...kit.paint, ...coated };
   const steel = new MeshStandardNodeMaterial({ color: 0x3a3f50, roughness: 0.6 });
   const rack = steel.clone();
   const glow = new MeshStandardNodeMaterial({ color: 0x000000, emissive: 0xffd08a });
   if (gone) {
-    for (const material of [...SIDES.map((name) => paint[name]), paint.roof, paint.tail, paint.nose, glow])
-      dissolve(material, gone);
-    // 겹쳐 쌓은 짐은 반쯤 지우면 사선 줄로 보인다. 벽보다 먼저 치운다
-    for (const material of [paint.load, paint.awning, rack]) dissolve(material, gone, 2.6);
-    // 창의 불빛은 벽보다 먼저 꺼진다. 남으면 안의 가구 위에 떠 보인다
-    for (const name of SIDES)
-      paint[name].emissiveNode = (paint[name].emissiveNode as Node<'vec3'>).mul(gone.mul(-2).add(1).max(0));
+    for (const material of [paint.roof, glow]) dissolve(material, gone);
+    for (const material of [paint.load, rack]) dissolve(material, gone, HASTY);
   }
   const dark = new MeshStandardNodeMaterial({ color: 0x0c0f1a, roughness: 1 });
 
@@ -444,21 +481,30 @@ function outerLamp(name: keyof typeof OUTER, slot?: number): Lamp {
   return lamp;
 }
 
-/** 남의 차. 문은 열리지 않고, 재질과 도형을 모두 함께 쓴다 */
+/** 남의 차. 문은 열리지 않고, 칠한 재질 말고는 재질과 도형을 모두 함께 쓴다 */
 export interface Shell {
   readonly object: Group;
   /** 차체. 등만 남기고 숨길 수 있다 */
   readonly body: Group;
+  readonly dress: Dress;
   readonly lamps: readonly Lamp[];
 }
 
 /** 닫힌 차 여러 대 */
 export async function createShells(count: number): Promise<Shell[]> {
-  const { cover, base } = await createHull();
+  const kit = await loadKit();
+  const own = bodywork(kit);
+  const { cover, base } = createHull(kit, own.materials);
   const first = new Group();
   first.add(cover, base);
+  const idOf = new Map<unknown, CoatedId>(COATED.map((id) => [own.materials[id], id]));
   return Array.from({ length: count }, (_, i) => {
     const body = i ? first.clone() : first;
+    const { materials, dress } = i ? bodywork(kit) : own;
+    body.traverse((o) => {
+      const id = o instanceof Mesh && idOf.get(o.material);
+      if (o instanceof Mesh && id) o.material = materials[id];
+    });
     // 여러 대가 함께 보이므로 등을 아낀다: 두 창의 빛과 두 차폭등을 하나씩으로 묶는다
     const window = new Lamp(0xffa04a, 9, 7.5);
     window.position.set(X((KITCHEN.x + BED.x + BED.w) / 2), (KITCHEN.y - 4) * M, 1.3);
@@ -467,17 +513,16 @@ export async function createShells(count: number): Promise<Shell[]> {
     const lamps = [outerLamp('door'), window, roof];
     const object = new Group();
     object.add(body, ...lamps);
-    return { object, body, lamps };
+    return { object, body, lamps, dress: dress(body) };
   });
 }
 
 /** 집. 원점은 문이 있는 옆면의 가운데 아래이고, 차는 그 뒤(-z)로 놓인다 */
 export async function createCamper(): Promise<Camper> {
   const gone = uniform(0);
-  const [{ cover, base, far }, paint] = await Promise.all([
-    createHull(gone),
-    load(['section', ...INDOOR] as const),
-  ]);
+  const [kit, paint] = await Promise.all([loadKit(), load(['section', ...INDOOR] as const)]);
+  const { materials, dress } = bodywork(kit, gone);
+  const { cover, base, far } = createHull(kit, materials, gone);
   // 하늘빛은 지붕에 막혀 조금만 든다
   for (const name of INDOOR) paint[name].aoNode = float(0.4);
   const steel = new MeshStandardNodeMaterial({ color: 0x3a3f50, roughness: 0.6 });
@@ -625,5 +670,5 @@ export async function createCamper(): Promise<Camper> {
     bounce.updateMatrixWorld();
     paint.furniture.lightsNode = lights([...sources, ...embers, bounce]);
   };
-  return { object, open, furnish: arrange, wire, lamps, shown, gone, room };
+  return { object, dress: dress(object), open, furnish: arrange, wire, lamps, shown, gone, room };
 }

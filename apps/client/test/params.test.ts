@@ -1,10 +1,11 @@
-import { FIRST_HOME } from '@caravan/shared';
+import { FIRST_HOME, PLAIN } from '@caravan/shared';
 import { expect, test } from 'vitest';
 import { parseParams } from '../src/engine/params.ts';
 
 test('기본값', () => {
   expect(parseParams('')).toEqual({
     layout: FIRST_HOME,
+    paint: PLAIN,
     scene: 'studio',
     seed: 1,
     hour: 22,
@@ -59,4 +60,10 @@ test('주소에 적은 배치를 읽고, 놓을 수 없는 배치는 거절한�
   expect(parseParams('').layout.length).toBeGreaterThan(1);
   for (const code of ['1.bed.26.0.0', '1.throne.0.0.0', '1.tea.3.3.0'])
     expect(() => parseParams(`?layout=${code}`), code).toThrow('layout');
+});
+
+test('칠할 수 없는 값은 알린다', () => {
+  expect(parseParams('?paint=6.7.10.5.4').paint).toEqual({ colors: [6, 7, 10], decals: [5, 4] });
+  for (const code of ['', '0.1.2', '0.1.99.0.0'])
+    expect(() => parseParams(`?paint=${code}`)).toThrow('paint');
 });

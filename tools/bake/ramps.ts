@@ -45,3 +45,19 @@ export const RAMPS = {
   leaf: ramp(0x10201e, 0x27483a, 0x4c7a4e, 0x93b070),
   steel: ramp(0x14161f, 0x363b47, 0x626873, 0x989c9f),
 } as const;
+
+/** 캠핑카에 칠할 수 있는 색. 차례가 저장되므로 뒤에만 붙인다. 앞의 셋이 처음 칠이다 */
+export const COATS = {
+  teal: RAMPS.paint,
+  cream: RAMPS.tarpCream,
+  amber: RAMPS.sun,
+  red: RAMPS.tarpRed,
+  green: RAMPS.leaf,
+  navy: ramp(0x12182e, 0x2c3a62, 0x4a5e8c, 0x8496b8),
+  plum: ramp(0x20142c, 0x4c2c58, 0x7a5282, 0xaa88a8),
+  white: ramp(0x262c38, 0x6c7884, 0xb0b8b8, 0xe8eae0),
+  charcoal: RAMPS.frame,
+  mustard: ramp(0x2a2018, 0x6e5428, 0xb0903e, 0xe2d086),
+  pink: ramp(0x2a1626, 0x7a4258, 0xb87c88, 0xe6bcb4),
+  sky: ramp(0x14223a, 0x36587c, 0x6c94b4, 0xb0cfd8),
+} as const;

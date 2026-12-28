@@ -134,6 +134,7 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 | `stow {opId, item, qty, to}` | 차 안인지, 잔량, 5초 30번. 가방과 창고 사이로 옮기고, DB가 받아들인 뒤의 가방과 창고를 답한다 |
 | `box.put / box.take` | 거리, 잔량 |
 | `access {to}` | 자기 차만. DB에 적은 뒤 상태에 반영. 안에 있던 사람은 그대로 있고, 내보냈던 사람은 풀린다. 10초 10번(`block`과 같은 몫) |
+| `paint {to}` | 자기 차만. `Paint{colors[3], decals[2]}`의 번호가 고를 수 있는 것인지 본다. DB에 적은 뒤 상태에 반영. 물건이 들지 않아 `opId`가 없고, 여러 번 부탁해도 같다. `access`와 같은 몫 |
 | `kick {id}` | 자기 차 안의 남. 문밖으로 걸어 나가고, 주인이 출입을 다시 정할 때까지 그 차에 들어오지 못한다 |
 | `travel.request / ready / skip` | 권한 |
 | `chat {text}`(일행을 만들 때 `channel`을 더한다), `emote`, `report`, `block` | 200자, 5초 5개, 금칙어는 별표로 가림. 서로 보이고 집 안팎이 같고 가리지 않은 사람에게만 전함. 감정표현은 말과 같은 몫을 쓴다. `block`은 10초 10번, `report`는 1분 3번이며 신고한 사람이 들은 직전의 말 10개까지 함께 저장 |

@@ -1,6 +1,17 @@
 import { MARKET } from '@caravan/content';
 import type { Seat } from '@caravan/shared';
-import { Camp, CHANNEL_SIZE, DEFAULT_LOOKS, layoutCode, layoutFrom, ONLY_HOME } from '@caravan/shared';
+import {
+  Camp,
+  CHANNEL_SIZE,
+  DEFAULT_LOOKS,
+  FIRST_PAINTS,
+  layoutCode,
+  layoutFrom,
+  ONLY_HOME,
+  PLAIN,
+  paintCode,
+  paintFrom,
+} from '@caravan/shared';
 import type { Zone } from '../engine/framing.ts';
 import { Lamp } from '../engine/lamps.ts';
 import type { Params } from '../engine/params.ts';
@@ -11,7 +22,8 @@ import { standing } from '../entities/hero.ts';
 import { LookBank } from '../looks/bank.ts';
 import type { Person } from '../looks/people.ts';
 import { People } from '../looks/people.ts';
-import { LIVERIES } from '../world/camper.ts';
+import type { Livery } from '../world/camper.ts';
+import { MAKES } from '../world/camper.ts';
 import { createDrone } from '../world/drone.ts';
 import type { SignId } from '../world/neon.ts';
 import { createSign } from '../world/neon.ts';
@@ -50,9 +62,15 @@ const ALLEY: Zone = {
   toward: { x: 3.7, pull: 0.7 },
 };
 
-/** 차의 모습은 주인의 이름이 정한다: 다시 들어와도 같은 차다. 이름이 없으면 첫 차 */
-const liveryOf = (owner: string): number =>
-  [...owner].reduce((sum, letter) => (sum * 31 + (letter.codePointAt(0) ?? 0)) % 9973, 0) % LIVERIES;
+/** 칠 말고 짐과 살림은 주인의 이름이 정한다: 다시 들어와도 같은 차다. 이름이 없으면 첫 차 */
+const makeOf = (owner: string): number =>
+  [...owner].reduce((sum, letter) => (sum * 31 + (letter.codePointAt(0) ?? 0)) % 9973, 0) % MAKES;
+const liveryOf = ({ owner, paint }: ParkedVan): Livery => ({
+  make: makeOf(owner),
+  paint: paintFrom(paint) ?? PLAIN,
+});
+/** 주차장의 문이 달린 차 */
+const LOT_VAN: Livery = { make: 2, paint: FIRST_PAINTS[2] ?? PLAIN };
 
 /** 캠프가 늘어선 길: 카메라가 시장을 놓아주고 주인공을 따라간다 */
 const outside = (left: number, right: number): Zone => ({
@@ -153,8 +171,8 @@ export async function createMarket(params: Params): Promise<Stage> {
     for (const [key, camper] of campers) spots.set(key, camper);
     // 주차장의 차는 누구의 것도 아닌 문이라 늘 서 있다
     fleet.park([
-      { x: MARKET.lot, livery: 2 },
-      ...Array.from(spots.values(), ({ spot, owner }) => ({ x: camp.xOf(spot), livery: liveryOf(owner) })),
+      { x: MARKET.lot, livery: LOT_VAN },
+      ...Array.from(spots.values(), (van) => ({ x: camp.xOf(van.spot), livery: liveryOf(van) })),
     ]);
   };
   /** 마지막으로 읽은 배치. 화면을 그릴 때마다 묻는다 */
@@ -172,7 +190,13 @@ export async function createMarket(params: Params): Promise<Stage> {
     (_, spot) =>
       [
         spot ? `${ONLY_HOME}${spot}` : ONLY_HOME,
-        { spot, access: 0, owner: spot ? `${spot}` : '', layout: mine },
+        {
+          spot,
+          access: 0,
+          owner: spot ? `${spot}` : '',
+          layout: mine,
+          paint: paintCode(spot ? (FIRST_PAINTS[spot % FIRST_PAINTS.length] ?? PLAIN) : params.paint),
+        },
       ] as const,
   );
   camp.update(alone);

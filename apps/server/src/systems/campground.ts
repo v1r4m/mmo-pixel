@@ -1,5 +1,5 @@
-import type { Access, Campsite, Piece, Place, Visitor } from '@caravan/shared';
-import { ACCESS, Camp, Camper, LOT, layoutCode, layoutFrom } from '@caravan/shared';
+import type { Access, Campsite, Paint, Piece, Place, Visitor } from '@caravan/shared';
+import { ACCESS, Camp, Camper, LOT, layoutCode, layoutFrom, paintCode } from '@caravan/shared';
 
 /** 주인이 떠난 차를 치우기까지, ms (docs/design/01-game-design.md §4) */
 export const TIDY = 5 * 60_000;
@@ -10,6 +10,7 @@ export interface Owner {
   readonly name: string;
   readonly access: Access;
   readonly layout: readonly Piece[];
+  readonly paint: Paint;
 }
 
 interface Pitch {
@@ -56,11 +57,12 @@ export class Campground {
   }
 
   /** 주인이 왔다. 서 있던 차가 있으면 그 차이고, 없으면 빈 자리나 주차장에 세운다 */
-  arrive({ id, name, access, layout }: Owner): string {
+  arrive({ id, name, access, layout, paint }: Owner): string {
     const known = this.#of(id);
     if (known) {
       known[1].left = undefined;
       this.furnish(known[0], layout);
+      this.repaint(known[0], paint);
       return known[0];
     }
     const camper = new Camper();
@@ -68,6 +70,7 @@ export class Campground {
     camper.access = ACCESS.indexOf(access);
     camper.spot = this.#free();
     camper.layout = layoutCode(layout);
+    camper.paint = paintCode(paint);
     const key = `c${++this.#made}`;
     this.#pitches.set(key, { ownerId: id, camper, barred: new Set(), left: undefined });
     this.#state.set(key, camper);
@@ -130,6 +133,11 @@ export class Campground {
     if (!camper || camper.layout === code) return;
     camper.layout = code;
     this.#changed();
+  }
+
+  repaint(key: string, paint: Paint): void {
+    const camper = this.#pitches.get(key)?.camper;
+    if (camper) camper.paint = paintCode(paint);
   }
 
   bar(key: string, id: string): void {

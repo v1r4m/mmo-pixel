@@ -32,13 +32,17 @@ const loader = new TextureLoader();
 
 /** 구운 텍스처(`assets/baked/<id>_<map>.png`). 셰이더에서는 반드시 `texels()`로 읽는다. */
 export async function loadBaked(id: string, map: 'a' | 'n' | 'e'): Promise<Texture> {
-  const loaded = await loader.loadAsync(`/baked/${id}_${map}.png`);
-  loaded.magFilter = LinearFilter;
-  loaded.minFilter = LinearMipmapLinearFilter;
-  loaded.anisotropy = 8;
-  loaded.wrapS = loaded.wrapT = RepeatWrapping;
-  if (map !== 'n') loaded.colorSpace = SRGBColorSpace;
-  return loaded;
+  return tuned(await loader.loadAsync(`/baked/${id}_${map}.png`), map !== 'n');
+}
+
+/** `texels()`로 읽을 텍스처의 설정. colored는 색을 담은 것 */
+export function tuned(map: Texture, colored: boolean): Texture {
+  map.magFilter = LinearFilter;
+  map.minFilter = LinearMipmapLinearFilter;
+  map.anisotropy = 8;
+  map.wrapS = map.wrapT = RepeatWrapping;
+  if (colored) map.colorSpace = SRGBColorSpace;
+  return map;
 }
 
 /**

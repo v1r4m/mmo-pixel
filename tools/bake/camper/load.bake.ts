@@ -4,6 +4,8 @@ import { defineAsset } from '../kit/asset.ts';
 import type { Texel } from '../kit/tile.ts';
 import { createField, paintTile } from '../kit/tile.ts';
 import { RAMPS as R } from '../ramps.ts';
+import type { Coated } from './body.bake.ts';
+import { coatOf } from './body.bake.ts';
 
 const f = createField(256, 256, 43);
 const H = CAMPER.loadHeight;
@@ -115,6 +117,37 @@ const ITEMS: Readonly<Record<keyof typeof CAMPER.load, Draw>> = {
 const NAMES = Object.keys(CAMPER.load) as (keyof typeof CAMPER.load)[];
 const wide = NAMES.reduce((sum, name) => sum + CAMPER.load[name], 0);
 
+const AWNING = [128, 64] as const;
+/** 위 54줄은 천, 아래 10줄은 물결 모양 단 */
+function awning(u: number, v: number): Coated | null {
+  const band = Math.floor(u / 8);
+  const ramp = band % 2 ? R.tarpCream : R.sun;
+  const zone = band % 2 ? 1 : 2;
+  if (v >= 54) {
+    const lu = u % 8;
+    // 단은 띠마다 길이가 조금씩 다르고, 한 조각은 뜯겨 나갔다
+    const lv = v - 54 + Math.floor(f.hash(band, 0, 10) * 3) + (band === 9 ? 3 : 0);
+    if (lv > 9 || (lv > 5 && Math.hypot(lu - 3.5, lv - 5) > 4)) return null;
+    return { zone, ramp, step: BODY + (v === 54 ? -1 : 1), height: v === 54 ? -2 : 1, rough: 0.8 };
+  }
+  const stain = f.patches(u, v, 32, 7);
+  const mend = u > 70 && u < 84 && v > 14 && v < 26;
+  if (mend)
+    return {
+      ramp: R.signOlive,
+      step: u === 71 || u === 83 || v === 15 || v === 25 ? 6 : 4,
+      height: 2,
+      rough: 0.9,
+    };
+  return {
+    zone,
+    ramp,
+    step: BODY + 1 - (stain > 0.6 ? 1 : 0),
+    height: Math.sin(u / 5 + Math.sin(u / 17) * 2) * (1 + v / 12),
+    rough: 0.8,
+  };
+}
+
 export default [
   defineAsset({
     id: 'camper/load',
@@ -128,36 +161,9 @@ export default [
   }),
   defineAsset({
     id: 'camper/awning',
-    size: [128, 64],
+    size: AWNING,
     maps: { relief: 0.4 },
-    // 위 54줄은 천, 아래 10줄은 물결 모양 단
-    paint(pb, rough) {
-      paintTile(pb, rough, (u, v) => {
-        const band = Math.floor(u / 8);
-        const ramp = band % 2 ? R.tarpCream : R.sun;
-        if (v >= 54) {
-          const lu = u % 8;
-          // 단은 띠마다 길이가 조금씩 다르고, 한 조각은 뜯겨 나갔다
-          const lv = v - 54 + Math.floor(f.hash(band, 0, 10) * 3) + (band === 9 ? 3 : 0);
-          if (lv > 9 || (lv > 5 && Math.hypot(lu - 3.5, lv - 5) > 4)) return null;
-          return { ramp, step: BODY + (v === 54 ? -1 : 1), height: v === 54 ? -2 : 1, rough: 0.8 };
-        }
-        const stain = f.patches(u, v, 32, 7);
-        const mend = u > 70 && u < 84 && v > 14 && v < 26;
-        if (mend)
-          return {
-            ramp: R.signOlive,
-            step: u === 71 || u === 83 || v === 15 || v === 25 ? 6 : 4,
-            height: 2,
-            rough: 0.9,
-          };
-        return {
-          ramp,
-          step: BODY + 1 - (stain > 0.6 ? 1 : 0),
-          height: Math.sin(u / 5 + Math.sin(u / 17) * 2) * (1 + v / 12),
-          rough: 0.8,
-        };
-      });
-    },
+    paint: (pb, rough) => paintTile(pb, rough, awning),
   }),
+  coatOf('awning', AWNING, awning),
 ];

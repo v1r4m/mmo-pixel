@@ -1,7 +1,8 @@
 import { MARKET } from '@caravan/content';
+import { FIRST_PAINTS, PLAIN } from '@caravan/shared';
 import { Lamp } from '../engine/lamps.ts';
 import { mirrored } from '../engine/wet.ts';
-import { createShells, dress, glimmer } from '../world/camper.ts';
+import { createShells, glimmer } from '../world/camper.ts';
 import type { SignId } from '../world/neon.ts';
 import { Building } from '../world/parts.ts';
 import type { StageSet } from './set.ts';
@@ -209,9 +210,9 @@ export async function buildOutskirts(
 /** 주차장 뒷줄의 차. 등은 켜지 않는다: 창의 불빛만 보인다 */
 async function parkRow<Id extends string>(set: StageSet<Id>): Promise<void> {
   const row = await createShells(2);
-  row.forEach(({ object, lamps }, i) => {
+  row.forEach(({ object, lamps, dress }, i) => {
     object.remove(...lamps);
-    dress(object, 1 + i * 6);
+    dress({ make: 1, paint: FIRST_PAINTS[i ? 7 : 3] ?? PLAIN });
     glimmer(object, 0.6);
     object.position.set(LOT + (i ? 5.4 : -4.6), 0, -7.4 - i * 0.6);
     set.scene.add(mirrored(object));

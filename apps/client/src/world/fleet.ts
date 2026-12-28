@@ -1,8 +1,9 @@
 import type { Seat } from '@caravan/shared';
+import { paintCode } from '@caravan/shared';
 import type { Object3D, UniformNode, Vector3 } from 'three/webgpu';
 import { LIT } from '../engine/lamps.ts';
-import type { Camper, Hand, Shell } from './camper.ts';
-import { CHIMNEY, dress, glimmer } from './camper.ts';
+import type { Camper, Dress, Hand, Livery, Shell } from './camper.ts';
+import { CHIMNEY, glimmer } from './camper.ts';
 
 /** 한 화면에 함께 보일 수 있는 차의 수. 이웃한 자리는 11m 넘게 떨어져 있다 */
 export const SHELLS = 4;
@@ -26,8 +27,7 @@ export interface Smoke {
 /** 서 있는 차 한 대 */
 export interface Van {
   readonly x: number;
-  /** 도장과 짐. 0부터 `LIVERIES` 앞까지 */
-  readonly livery: number;
+  readonly livery: Livery;
 }
 
 /** 문이 열릴 차와, 그 차가 주인공의 등을 맡는 정도(0..1) */
@@ -79,8 +79,9 @@ export class Fleet {
   readonly #smokes: readonly Smoke[];
   /** 차가 설 수 있는 x. 왼쪽부터 */
   readonly #sites: readonly number[];
-  #vans: ReadonlyMap<number, number> = new Map();
-  readonly #worn = new Map<Object3D, number>();
+  #vans: ReadonlyMap<number, Livery> = new Map();
+  /** 차마다 마지막으로 입은 겉모습 */
+  readonly #worn = new Map<Dress, string>();
 
   constructor(camper: Camper, shells: readonly Shell[], smokes: readonly Smoke[], sites: readonly number[]) {
     this.camper = camper;
@@ -95,16 +96,18 @@ export class Fleet {
 
   /** 지금 서 있는 차들. 한 자리에 여럿이면 먼저 온 차가 보인다 */
   park(vans: Iterable<Van>): void {
-    const parked = new Map<number, number>();
+    const parked = new Map<number, Livery>();
     for (const { x, livery } of vans) if (!parked.has(x)) parked.set(x, livery);
     this.#vans = parked;
   }
 
-  #dress(object: Object3D, at: number | undefined): void {
+  #dress({ dress }: { readonly dress: Dress }, at: number | undefined): void {
     const livery = at === undefined ? undefined : this.#vans.get(at);
-    if (livery === undefined || this.#worn.get(object) === livery) return;
-    this.#worn.set(object, livery);
-    dress(object, livery);
+    if (!livery) return;
+    const code = `${livery.make}/${paintCode(livery.paint)}`;
+    if (this.#worn.get(dress) === code) return;
+    this.#worn.set(dress, code);
+    dress(livery);
   }
 
   /** at은 주인공의 x. home은 밖이면 비운다: 닫힌 차의 가구는 보이지 않는다 */
@@ -115,7 +118,7 @@ export class Fleet {
     camper.object.visible = focus !== undefined;
     camper.object.position.x = focus?.x ?? 0;
     for (const lamp of camper.lamps) lamp.share = focus?.share ?? 0;
-    this.#dress(camper.object, focus?.x);
+    this.#dress(camper, focus?.x);
     camper.open(within);
     if (focus) {
       LIT.room.low.copy(camper.room.min).add(camper.object.position);
@@ -130,7 +133,7 @@ export class Fleet {
       const here = x !== undefined && this.#vans.has(x);
       const open = here && x === focus?.x;
       shell.object.position.x = x ?? 0;
-      this.#dress(shell.body, x);
+      this.#dress(shell, x);
       shell.body.visible = here && !open;
       const share = here ? 1 - (open ? focus.share : 0) : 0;
       const bright = x === undefined ? 0 : brightness(x - at);

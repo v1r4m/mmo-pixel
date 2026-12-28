@@ -1,4 +1,4 @@
-import type { Access } from '@caravan/shared';
+import type { Access, Paint } from '@caravan/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { campers, characters } from '../db/schema.ts';
@@ -49,15 +49,15 @@ export async function savePlace(
   return saved.length > 0;
 }
 
-/** 차에 들어올 수 있는 사람을 정한다. 권한을 잃었으면 아무것도 쓰지 않고 false */
-export async function setAccess(
+/** 차에 들어올 수 있는 사람이나 칠을 정한다. 권한을 잃었으면 아무것도 쓰지 않고 false */
+export async function setCamper(
   db: Db,
   { characterId, camperId, epoch }: { characterId: string; camperId: string; epoch: number },
-  access: Access,
+  what: { readonly access: Access } | { readonly paint: Paint },
 ): Promise<boolean> {
   const saved = await db
     .update(campers)
-    .set({ access })
+    .set(what)
     .from(characters)
     .where(
       and(

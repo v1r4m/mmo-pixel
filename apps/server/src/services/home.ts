@@ -1,7 +1,8 @@
+import { randomInt } from 'node:crypto';
 import type { ItemId } from '@caravan/content';
-import type { Access, FurnitureKind, Piece, Seat, Store, Turn } from '@caravan/shared';
-import { FIRST_HOME, lifted, moved, trouble } from '@caravan/shared';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import type { Access, FurnitureKind, Paint, Piece, Seat, Store, Turn } from '@caravan/shared';
+import { FIRST_HOME, FIRST_PAINTS, isPaint, lifted, moved, PLAIN, trouble } from '@caravan/shared';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { campers, furniture, itemLedger } from '../db/schema.ts';
 import type { Actor, Applied, Line, Tx } from './items.ts';
@@ -33,6 +34,12 @@ export function layoutOf(db: Db | Tx, camperId: string): Promise<Piece[]> {
     .from(furniture)
     .where(eq(furniture.camperId, camperId))
     .orderBy(asc(id));
+}
+
+/** 차의 칠 */
+export async function paintOf(db: Db, camperId: string): Promise<Paint> {
+  const [camper] = await db.select({ paint: campers.paint }).from(campers).where(eq(campers.id, camperId));
+  return isPaint(camper?.paint) ? camper.paint : PLAIN;
 }
 
 /** 가구를 놓고, 옮기고, 치운다. 배치와 가진 것과 장부가 한 트랜잭션이다. 같은 번호의 부탁은 한 번만 한다 */
@@ -105,13 +112,21 @@ function countOf(seats: readonly Seat[]): [FurnitureKind, number][] {
   return [...counts];
 }
 
-/** 이 사람의 차. 없으면 만들고 처음 가구를 놓는다 */
+/** 이 사람의 차. 없으면 만들고 처음 가구를 놓는다. 칠한 적이 없으면 처음 칠을 하나 뽑아 준다 */
 export async function camperOf(
   db: Db,
   characterId: string,
   zoneId: string,
 ): Promise<{ id: string; access: Access }> {
-  await db.insert(campers).values({ characterId, zoneId }).onConflictDoNothing();
+  const paint = FIRST_PAINTS[randomInt(FIRST_PAINTS.length)] ?? PLAIN;
+  await db
+    .insert(campers)
+    .values({ characterId, zoneId, paint })
+    .onConflictDoUpdate({
+      target: campers.characterId,
+      set: { paint },
+      setWhere: sql`${campers.paint} = '{}'::jsonb`,
+    });
   const [camper] = await db
     .select({ id: campers.id, access: campers.access })
     .from(campers)

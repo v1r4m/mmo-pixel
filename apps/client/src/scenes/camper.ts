@@ -101,7 +101,7 @@ export async function createCamp(params: Params): Promise<Stage> {
   set.wire(48, [-1, 8, 2.4], 1.45);
 
   const fleet = await parkFleet(set, [HOME_X]);
-  fleet.park([{ x: HOME_X, livery: 0 }]);
+  fleet.park([{ x: HOME_X, livery: { make: 0, paint: params.paint } }]);
   set.scene.add(mirrored(await createSkyline(set.air.now)));
 
   const bank = new LookBank(8 + params.crowd);

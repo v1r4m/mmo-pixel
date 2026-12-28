@@ -1,5 +1,5 @@
 import type { ItemId } from '@caravan/content';
-import type { FurnitureKind, Look, Turn } from '@caravan/shared';
+import type { FurnitureKind, Look, Paint, Turn } from '@caravan/shared';
 import { PLACES, REPORT_REASONS, STORES } from '@caravan/shared';
 import { sql } from 'drizzle-orm';
 import {
@@ -73,7 +73,8 @@ export const campers = pgTable(
     status: text({ enum: ['settled', 'traveling'] })
       .notNull()
       .default('settled'),
-    paint: jsonb().notNull().default({}),
+    /** 비었으면 다음에 들어올 때 처음 칠을 준다 */
+    paint: jsonb().$type<Paint | Record<string, never>>().notNull().default({}),
     exterior: jsonb().notNull().default({}),
     /** 혼자, 일행, 누구나 */
     access: text({ enum: ['solo', 'party', 'anyone'] })

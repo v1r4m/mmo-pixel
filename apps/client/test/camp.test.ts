@@ -2,8 +2,8 @@ import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { CAMP_LAND } from '@caravan/content';
-import type { Camper, Mover, Steer } from '@caravan/shared';
-import { ACCESS, FIRST_HOME, floorplan, LOT, layoutFrom } from '@caravan/shared';
+import type { Camper, Mover, Paint, Steer } from '@caravan/shared';
+import { ACCESS, FIRST_HOME, FIRST_PAINTS, floorplan, LOT, layoutFrom, paintFrom } from '@caravan/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { ZoneLink } from '../src/net/zone.ts';
 import { enterZone } from '../src/net/zone.ts';
@@ -319,6 +319,51 @@ test(
     host.link = await host.enter();
     await play(300);
     expect(layoutIn(host.link)).toEqual(layout);
+    await Promise.all(links.map((link) => link.alive && link.leave()));
+    links = [];
+  },
+  PATIENCE,
+);
+
+test(
+  '칠하면 남에게도 보이고, 차가 치워진 뒤 다시 들어와도 남는다',
+  async () => {
+    const [host, visitor] = [await guest(), await guest()];
+    await until('둘 다 자리를 얻는다', () => {
+      const vans = campers(host.link);
+      return vans.size === 2 && [...vans.values()].every(({ spot }) => spot !== LOT);
+    });
+    const seen = (link: ZoneLink) => paintFrom(campers(link).get(host.link.own)?.paint ?? '');
+    // 처음 칠은 여덟 가운데 하나이고, 둘이 같은 것을 본다
+    expect(FIRST_PAINTS).toContainEqual(seen(host.link));
+    expect(seen(visitor.link)).toEqual(seen(host.link));
+
+    const theirs = mine(visitor.link)?.paint;
+    const to: Paint = { colors: [11, 7, 3], decals: [4, 9] };
+    expect(await host.link.paint(to)).toEqual({ ok: true });
+    await play(200);
+    expect(seen(host.link)).toEqual(to);
+    expect(seen(visitor.link)).toEqual(to);
+    expect(mine(visitor.link)?.paint).toBe(theirs);
+
+    // 잇달아 부탁하면 나중 것이 남고, 칠할 수 없는 값은 아무것도 바꾸지 않는다
+    const last: Paint = { colors: [8, 9, 10], decals: [0, 11] };
+    await Promise.all([host.link.paint(to), host.link.paint(last)]);
+    for (const wrong of [{ colors: [0, 1, 99], decals: [0, 0] }, 'red', null])
+      expect(await host.link.room.request('paint', { to: wrong })).toEqual({ ok: false, reason: 'bad' });
+    await play(200);
+    expect(seen(visitor.link)).toEqual(last);
+
+    // 새로 고쳐도, 차가 치워진 뒤에 돌아와도 그대로다
+    host.link = await host.enter();
+    await play(200);
+    expect(seen(visitor.link)).toEqual(last);
+    await host.link.leave();
+    await until('차가 치워진다', () => campers(visitor.link).size === 1);
+    host.link = await host.enter();
+    await play(200);
+    expect(seen(host.link)).toEqual(last);
+    expect(seen(visitor.link)).toEqual(last);
     await Promise.all(links.map((link) => link.alive && link.leave()));
     links = [];
   },
