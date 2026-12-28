@@ -3,7 +3,7 @@ import { Light, Mesh, MeshStandardNodeMaterial, Scene } from 'three/webgpu';
 import { seeThrough } from '../engine/dither.ts';
 import { box, plane } from '../engine/geometry.ts';
 import type { Lamp } from '../engine/lamps.ts';
-import { LampPool } from '../engine/lamps.ts';
+import { LampPool, LIT } from '../engine/lamps.ts';
 import type { Point } from '../engine/lens.ts';
 import type { Params } from '../engine/params.ts';
 import type { BakedMaps } from '../engine/textures.ts';
@@ -126,6 +126,8 @@ export class StageSet<Id extends string> {
   /** 비가 들지 않는 방 */
   shelter(room: Shelter): void {
     this.#shelters.push(room);
+    LIT.room.low.copy(room.low);
+    LIT.room.high.copy(room.high);
   }
 
   /** 빛나는 등갓과 거기서 나오는 빛. offset은 등갓에서 빛까지. 빛이 없으면 이웃한 등의 빛에 얹힌다 */

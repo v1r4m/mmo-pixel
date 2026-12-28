@@ -4,12 +4,14 @@ import {
   cameraPosition,
   clamp,
   cos,
+  Fn,
   float,
   floor,
   fwidth,
   instancedDynamicBufferAttribute,
   int,
   ivec2,
+  Loop,
   max,
   mix,
   mrt,
@@ -18,6 +20,8 @@ import {
   sin,
   textureLoad,
   transformNormalToView,
+  uniform,
+  uniformArray,
   uv,
   varying,
   vec2,
@@ -36,6 +40,7 @@ import {
   type MeshStandardNodeMaterial,
   PlaneGeometry,
 } from 'three/webgpu';
+import { LAMP_SLOTS, LIT } from '../engine/lamps.ts';
 import type { LookBank, Worn } from './bank.ts';
 import type { Clip } from './sheet.ts';
 import { CELL, columnOf, facing, GLOW_SHIFT, RIM_BIT } from './sheet.ts';
@@ -57,6 +62,45 @@ export interface Person {
 const SELF_LIGHT = 0.35;
 /** 발광 한 단계의 밝기 */
 const GLOW = 0.22;
+
+/** 둘레의 불빛이 몸과 윤곽을 물들이는 세기 */
+const TINT = { body: 0.05, rim: 0.22 };
+/** 물들이는 빛은 등이 닿는 거리보다 이만큼 멀리 간다 */
+const CARRY = 1.6;
+
+/**
+ * 둘레의 불빛이 몸을 물들이는 색. 점광원은 거리의 제곱으로 약해져, 벽은 물들어도 몇 미터 떨어진
+ * 사람은 회색으로 남는다. 천천히 약해지는 빛을 온 쪽으로만 더해 인물을 바탕에서 떼어 낸다
+ */
+const tint = (chest: Node<'vec3'>, nx: Node<'float'>, ny: Node<'float'>, rim: Node<'bool'>): Node<'vec3'> => {
+  const spots = uniformArray<'vec4'>(LIT.spots, 'vec4');
+  const glows = uniformArray<'vec3'>(LIT.glows, 'vec3');
+  const [low, high] = [uniform(LIT.room.low), uniform(LIT.room.high)];
+  const indoors = (at: Node<'vec3'>): Node<'bool'> => at.greaterThan(low).all().and(at.lessThan(high).all());
+  return Fn(() => {
+    const sum = vec3(0).toVar();
+    const home = indoors(chest).toVar();
+    Loop(LAMP_SLOTS, ({ i }) => {
+      const spot = spots.element(i);
+      const to = spot.xyz.sub(chest).toVar();
+      const d = to.length().toVar();
+      const edge = clamp(float(1).sub(d.div(spot.w.mul(CARRY))), 0, 1);
+      const way = to.div(max(d, 0.01));
+      // 옆과 위에서 온 만큼만. 윤곽은 빛 쪽 가장자리에만 걸린다
+      const facing = clamp(way.x.mul(nx).add(way.y.mul(ny).mul(0.5)), 0, 1);
+      const body = facing.mul(0.7).add(0.3).mul(TINT.body);
+      sum.addAssign(
+        glows
+          .element(i)
+          .mul(edge.mul(edge))
+          .mul(select(home.and(indoors(spot.xyz).not()), float(0), float(1)))
+          .mul(select(rim, facing.mul(TINT.rim), body))
+          .div(d.mul(0.35).add(1)),
+      );
+    });
+    return sum;
+  })() as Node<'vec3'>;
+};
 
 function peopleMaterial(bank: LookBank, place: Node<'vec4'>, cell: Node<'vec4'>): MeshStandardNodeMaterial {
   const at = varying(cell);
@@ -122,7 +166,9 @@ function peopleMaterial(bank: LookBank, place: Node<'vec4'>, cell: Node<'vec4'>)
   material.iorNode = select(surface.a.lessThan(0.3), float(2.4), float(1.5));
   material.maskNode = mixed.a.greaterThan(0.5);
   material.normalNode = transformNormalToView(normal);
-  material.emissiveNode = color.mul(SELF_LIGHT).add(glow);
+  const around = tint(varying(place.xyz.add(vec3(0, 1.1, 0))), nx, ny, rim);
+  const cloth = select(rim, mix(color, vec3(1), 0.5), color);
+  material.emissiveNode = color.mul(SELF_LIGHT).add(glow).add(cloth.mul(around));
   // 블룸이 읽는 버퍼에는 빛나는 줄만 남긴다
   material.mrtNode = mrt({ emissive: glow });
   return material;

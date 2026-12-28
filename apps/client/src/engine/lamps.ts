@@ -94,11 +94,22 @@ export function crispShadow(light: Light & { shadow?: LightShadow }, size: numbe
   shadow.filterNode = (cube ? plainCubeShadow : plainShadow) as unknown as LightShadow['filterNode'];
 }
 
+/**
+ * 켜진 등의 목록: 자리와 닿는 거리, 색 × 밝기. 화면에 장면은 하나뿐이라 한 벌만 둔다.
+ * 안개와 비, 그리고 등보다 먼저 만들어지는 인물의 재질이 읽는다
+ */
+export const LIT = {
+  spots: Array.from({ length: LAMP_SLOTS }, () => new Vector4(0, -1000, 0, 1)),
+  glows: Array.from({ length: LAMP_SLOTS }, () => new Vector3()),
+  /** 벽으로 막힌 방. 안에 있는 사람은 안의 등에만 물든다. 방이 없으면 땅속 먼 곳에 접어 둔다 */
+  room: { low: new Vector3(0, -1000, 0), high: new Vector3(0, -1000, 0) },
+};
+
 /** 점광원 자리는 처음에 다 만들어 둔다. 수가 바뀌면 three가 모든 재질을 다시 컴파일한다 */
 export class LampPool {
   /** 안개가 읽는 켜진 빛: 자리와 닿는 거리, 색 × 밝기 */
-  readonly spots = Array.from({ length: LAMP_SLOTS }, () => new Vector4(0, -1000, 0, 1));
-  readonly glows = Array.from({ length: LAMP_SLOTS }, () => new Vector3());
+  readonly spots = LIT.spots;
+  readonly glows = LIT.glows;
   readonly #lamps: Lamp[] = [];
   readonly #slots: PointLight[];
   readonly #holders: (Lamp | null)[];
