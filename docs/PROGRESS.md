@@ -18,6 +18,14 @@
 
 ---
 
+## 2026-12-28 M0-6 완료 (M0 끝)
+- `tools/check/boundaries.ts`: 의존 방향 검사. `pnpm check`의 테스트로 돈다. 새 외부 패키지를 `shared`나 `content`에 넣으려면 여기 목록에 추가해야 한다
+- `.github/workflows/check.yml`: main push와 PR에서 설치, `check`, `bake`, 클라이언트 빌드
+- 확인: 일부러 어긴 import가 파일·줄 번호와 함께 실패. 워크플로는 actionlint 통과, 같은 단계를 리눅스 컨테이너(node 22, 새 클론)에서 실행해 성공
+- **GitHub에서 실제로 돌려 보지는 않았다**(push 금지). 첫 push 후 결과를 볼 것
+- 화면 캡처(`shot`, `check:texel`)는 GPU가 필요해 CI에 넣지 않았다. 로컬에서 돌린다
+- 다음은 M1-1. 시작 전에 02 전체와 아래 M0-3·M0-4의 "M1-1 주의"를 읽을 것
+
 ## 2026-12-28 M0-5 완료
 - `pnpm shot <id|all> [--view final,albedo,normal,light] [--size 1920x1080] [--webgl2] [--measure 120] [--twice]`. 결과는 `shots/`. 기준 장면 목록은 `tools/shot/scenes.ts`
 - 확인: 견본 장면 2개 × 보기 4종 × 두 백엔드를 각각 2회 캡처해 다른 픽셀 0. 콘솔 오류·경고가 있으면 실패함(three 중복 로드 경고로 실제 확인)
