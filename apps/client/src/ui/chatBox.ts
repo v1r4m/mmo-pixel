@@ -29,7 +29,7 @@ export class ChatBox {
     this.#box.append(this.#note, this.#input);
     host.append(this.#box);
     void loadFont();
-    this.#show(false, 'Enter 말하기   Q 감정표현   B 가방');
+    this.#show(false, 'Enter 말하기   Q 감정표현   B 가방   P 사진');
     this.#hint = setTimeout(() => this.#show(this.#open, ''), HINT);
     addEventListener('keydown', this.#key);
     // 다른 곳을 눌러 떠나도 닫는다

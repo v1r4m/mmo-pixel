@@ -6,7 +6,7 @@ import { heroAt } from './engine/dither.ts';
 import type { View } from './engine/framing.ts';
 import { blend, framed, viewAt } from './engine/framing.ts';
 import type { Lens } from './engine/lens.ts';
-import { onTexels, PITCH_DEG } from './engine/lens.ts';
+import { onTexels, PITCH_DEG, texelScale } from './engine/lens.ts';
 import type { Measurement, Pace } from './engine/measure.ts';
 import { measure } from './engine/measure.ts';
 import type { Params } from './engine/params.ts';
@@ -37,6 +37,8 @@ import type { Outside } from './ui/outside.tsx';
 import { OutsidePanel } from './ui/outside.tsx';
 import { Overheads } from './ui/overheads.ts';
 import { PersonMenu } from './ui/personMenu.ts';
+import { PhotoPanel } from './ui/photo.tsx';
+import { PhotoModel } from './ui/photoModel.ts';
 import { RestPrompt } from './ui/rest.ts';
 import { Speech } from './ui/speech.ts';
 
@@ -154,12 +156,16 @@ async function start(host: HTMLElement): Promise<void> {
   const look = await session?.link.look;
   // 옷을 굽지 못해도 걷는 데는 지장이 없다. 까닭은 옷장이 적는다
   if (look) await tour?.dress?.(look).catch(() => {});
-  const plates = session && new DoorPlates(host);
-  const heads = session && new Overheads(host, speech);
-  const chat = session && new ChatBox(host, (text) => session.link.say(text));
+  /** 사진 모드에서 한꺼번에 감추는 판들. 자리는 host를 따른다 */
+  const panels = document.createElement('div');
+  panels.style.display = 'contents';
+  host.append(panels);
+  const plates = session && new DoorPlates(panels);
+  const heads = session && new Overheads(panels, speech);
+  const chat = session && new ChatBox(panels, (text) => session.link.say(text));
   const emotes =
     session &&
-    new EmoteBar(host, (kind) => {
+    new EmoteBar(panels, (kind) => {
       session.link.emote(kind).then(
         (reply) => {
           if (!reply.ok && reply.reason === 'fast') chat?.tell('조금 천천히 해 주세요');
@@ -167,14 +173,14 @@ async function start(host: HTMLElement): Promise<void> {
         () => {},
       );
     });
-  const menu = session && new PersonMenu(host, renderer.domElement, () => session.link);
+  const menu = session && new PersonMenu(panels, renderer.domElement, () => session.link);
   const bag = session && new BagModel(() => session.link);
   const edit = session && bag && new EditModel(() => session.link, bag);
-  const editor = edit && new EditPanel(host, renderer.domElement, edit);
-  const door = session && new DoorPanel(host, (to) => session.link.allow(to));
+  const editor = edit && new EditPanel(panels, renderer.domElement, edit);
+  const door = session && new DoorPanel(panels, (to) => session.link.allow(to));
   const painter =
     session &&
-    new OutsidePanel(host, {
+    new OutsidePanel(panels, {
       paint: (to) => session.link.paint(to),
       exterior: (to) => session.link.outfit(to),
     });
@@ -193,16 +199,24 @@ async function start(host: HTMLElement): Promise<void> {
       () => {},
     );
   };
-  const rester = tour?.perches && params.frozenAt === null ? new RestPrompt(host, take) : undefined;
+  const rester = tour?.perches && params.frozenAt === null ? new RestPrompt(panels, take) : undefined;
   let painting = false;
   let editing = false;
   let barred: string | undefined;
-  const panel = bag && new BagPanel(host, bag);
+  const panel = bag && new BagPanel(panels, bag);
+  const photo = new PhotoModel();
+  const photographer =
+    tour && params.frozenAt === null
+      ? new PhotoPanel(host, panels, photo, () => !editing && !painting && !bag?.open.value)
+      : undefined;
   let others: (readonly [id: string, who: Neighbor])[] = [];
   const pan = { ...stage.focus, ...params.focus };
   /** 지금 볼 곳과 다가간 정도 */
   const watch = (now: number, dt: number, t: number): View & { near: number } => {
-    const keys = steer();
+    const held = steer();
+    // 사진을 찍는 동안에는 서 있고, 이동 키는 구도를 옮긴다
+    const keys = photo.on.value ? { x: 0, z: 0, slow: false } : held;
+    if (photo.on.value) photo.steer(held, dt);
     if (!tour || !hero) {
       pan.x += keys.x * PAN * dt;
       pan.z += keys.z * PAN * dt;
@@ -248,11 +262,17 @@ async function start(host: HTMLElement): Promise<void> {
       chat?.keep(NEWS[standing]);
     }
     heroAt.value.set(hero.x, hero.y + 0.95, hero.z);
-    tour.show(still(hero.clip) ? { ...hero, phase: t / BREATH } : hero);
+    const posed = photo.posed(hero);
+    tour.show(still(posed.clip) ? { ...posed, phase: t / BREATH } : posed);
     const near = ease(hero.within);
     const outside = viewAt(tour.usual, tour.zones, hero);
     const view = tour.indoors ? blend(outside, framed(tour.indoors(hero), hero), near) : outside;
-    return { focus: { ...view.focus, ...params.focus }, pitch: view.pitch, near };
+    return photo.framed(
+      { focus: { ...view.focus, ...params.focus }, pitch: view.pitch, near },
+      hero,
+      texelScale(size.height) + near,
+      tour.place.street.bounds,
+    );
   };
 
   const began = performance.now();
@@ -276,10 +296,11 @@ async function start(host: HTMLElement): Promise<void> {
       size.width,
       size.height,
       // 작은 그림을 늘리는 단계에서는 배율이 정수여야 한다
-      QUALITY[tier].tiny ? Math.round(near) : near,
+      (QUALITY[tier].tiny ? Math.round(near) : near) + photo.zoom.value,
       pitch,
     );
     picture.render(lens, size.width, size.height);
+    photographer?.update(renderer.domElement, lens.scale, size.height);
     if (hero && rester) {
       const alive = session?.link.alive;
       const busy = bag?.open.value || editing || painting || !canRest(hero) || session?.standing === 'lost';
