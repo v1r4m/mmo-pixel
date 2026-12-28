@@ -1,4 +1,4 @@
-# mmo-pixel (caravan)
+# rainpunk (저장소 mmo-pixel, 코드네임 caravan)
 
 포스트 아포칼립스 사이버펑크, 캠핑카가 집인 픽셀아트 MMORPG. 핵심은 **아름다운 픽셀아트**, 원칙은 **숙제 없음**.
 
