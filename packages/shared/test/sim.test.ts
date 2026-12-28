@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { Ground, Mover, Place, Polygon, Steer } from '../src/index.ts';
-import { createRng, FOOT, free, ROLL, SPEED, standing, step, TICK_RATE } from '../src/index.ts';
+import {
+  advance,
+  bodyOf,
+  commandOf,
+  createRng,
+  FOOT,
+  free,
+  moverOf,
+  ROLL,
+  SPEED,
+  standing,
+  step,
+  TICK_RATE,
+} from '../src/index.ts';
 
 const DT = 1 / TICK_RATE;
 const go = (x: number, z: number, roll = false, slow = false): Steer => ({ x, z, slow, roll });
@@ -203,4 +216,28 @@ it('대각선으로 가도 더 빠르지 않고, 잘못된 입력에는 서 있�
   const { NaN: nan, POSITIVE_INFINITY: inf } = Number;
   for (const steer of [go(nan, 1), go(inf, 0), go(inf, inf), go(0, 0)]) expect(far(steer)).toBe(0);
   expect(free(open.street, nan, 0)).toBe(false);
+});
+
+it('주고받는 몸(Body)으로 셈해도 이동 결과가 같다: 문을 지나고 구르는 도중까지', () => {
+  const place = {
+    street: { bounds: { left: -6, right: 6, back: 0, front: 6 }, blocks: [] },
+    home: {
+      ground: { bounds: { left: -2, right: 2, back: -3, front: -0.2 }, blocks: [] },
+      door: { x: 0, half: 0.5, outside: 0.5, inside: -0.75, floor: 0.5 },
+    },
+  };
+  const rng = createRng(31);
+  const pick = (): number => Math.floor(rng() * 3) - 1;
+  let mover = standing(0, 1, 0);
+  const body = bodyOf(mover);
+  const met = new Set<string>();
+  let steer = { x: 0, z: 0, slow: false, roll: false };
+  for (let i = 0; i < 5000; i++) {
+    if (i % 7 === 0) steer = { x: pick(), z: pick(), slow: rng() < 0.2, roll: rng() < 0.3 };
+    mover = step(mover, steer, DT, place);
+    advance(body, commandOf(steer), DT, place);
+    expect(moverOf(body)).toEqual(mover);
+    met.add(mover.passing ? 'door' : mover.within === 1 ? 'home' : mover.gait);
+  }
+  expect([...met].sort()).toEqual(['door', 'home', 'idle', 'roll', 'run', 'walk']);
 });

@@ -1,11 +1,10 @@
-import { FIRST_HOME } from '@caravan/shared';
+import { MARKET } from '@caravan/content';
 import { expect, test } from 'vitest';
 import { free, standing, walk } from '../src/entities/hero.ts';
-import { CAST, HOME_X, STREET } from '../src/scenes/market.ts';
-import { floorplan } from '../src/world/furniture.ts';
+import { CAST } from '../src/scenes/market.ts';
 
-const home = floorplan(FIRST_HOME, HOME_X);
-const place = { street: STREET, home };
+const { place, street: STREET } = MARKET;
+const { home } = place;
 
 test('시장 어귀의 사람은 모두 설 수 있는 자리에 서고, 문 앞은 비어 있다', () => {
   for (const { x, z } of CAST) expect(free(STREET, x, z), `${x}, ${z}`).toBe(true);

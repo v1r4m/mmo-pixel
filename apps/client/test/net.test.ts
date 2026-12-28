@@ -1,0 +1,235 @@
+import type { ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { join } from 'node:path';
+import { MARKET } from '@caravan/content';
+import type { Mover, Steer } from '@caravan/shared';
+import { createRng, free, ROLL, SPEED } from '@caravan/shared';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import type { ZoneLink } from '../src/net/zone.ts';
+import { enterZone } from '../src/net/zone.ts';
+import type { Wire } from './wire.ts';
+import { badWire } from './wire.ts';
+
+const SERVER = join(import.meta.dirname, '../../server');
+const STILL: Steer = { x: 0, z: 0, slow: false };
+const FRAME = 1000 / 60;
+
+let server: ChildProcess;
+let port = 0;
+const wires: Wire[] = [];
+const links: ZoneLink[] = [];
+
+beforeAll(async () => {
+  server = spawn(process.execPath, ['--run', 'zone-server'], {
+    cwd: SERVER,
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  port = await new Promise((done, fail) => {
+    server.stdout?.on('data', (text: Buffer) => {
+      const found = /PORT (\d+)/.exec(text.toString());
+      if (found) done(Number(found[1]));
+    });
+    server.on('exit', (code) => fail(new Error(`시험 서버가 꺼졌다: ${code}`)));
+  });
+}, 20_000);
+
+afterAll(async () => {
+  await Promise.all(links.map((link) => link.leave()));
+  await Promise.all(wires.map((wire) => wire.close()));
+  const gone = new Promise((done) => server.on('exit', done));
+  server.stdin?.end();
+  expect(await gone).toBe(0);
+});
+
+async function wire(delay: number, loss: number, seed = 1): Promise<string> {
+  const made = await badWire(port, { delay, loss, seed });
+  wires.push(made);
+  return made.url;
+}
+
+async function enter(url: string): Promise<ZoneLink> {
+  const guest = (await (await fetch(`${url}/auth/guest`, { method: 'POST' })).json()) as { token: string };
+  const link = await enterZone({ url, token: guest.token, zone: 'neon-shallows' });
+  links.push(link);
+  return link;
+}
+
+/** 화면처럼 초당 60번 돌린다 */
+async function play(
+  link: ZoneLink,
+  seconds: number,
+  steer: (at: Mover, t: number) => Steer,
+  look?: (at: Mover, dt: number) => void,
+): Promise<Mover> {
+  const began = performance.now();
+  let last = began;
+  let at: Mover | null = null;
+  while (performance.now() - began < seconds * 1000) {
+    const now = performance.now();
+    const next = link.frame(now, at ? steer(at, (now - began) / 1000) : STILL);
+    if (next && at) look?.(next, (now - last) / 1000);
+    at = next;
+    last = now;
+    await new Promise((done) => setTimeout(done, FRAME));
+  }
+  if (!at) throw new Error('서버의 첫 상태가 오지 않았다');
+  return at;
+}
+
+/** 제멋대로 달리고 걷고 구르고 멈춘다 */
+function wander(seed: number): (at: Mover, t: number) => Steer {
+  const rng = createRng(seed);
+  let until = 0;
+  let steer = STILL;
+  return (_at, t) => {
+    if (t >= until) {
+      until = t + 0.15 + rng() * 1.05;
+      const angle = rng() * Math.PI * 2;
+      const still = rng() < 0.15;
+      steer = {
+        x: still ? 0 : Math.cos(angle),
+        z: still ? 0 : Math.sin(angle),
+        slow: rng() < 0.2,
+        roll: rng() < 0.4,
+      };
+    }
+    return steer;
+  };
+}
+
+/** 집에 들어갔다 나오기를 되풀이한다 */
+function commute(): (at: Mover, t: number) => Steer {
+  const { door } = MARKET.place.home;
+  let home = true;
+  return ({ x, z, within }) => {
+    if (home && within === 1 && z < door.inside - 0.3) home = false;
+    if (!home && within === 0 && z > door.outside + 0.6) home = true;
+    const aside = door.x - x;
+    if (Math.abs(aside) > 0.1 && within === 0) return { x: aside, z: z < 0.9 ? 1 : 0, slow: false };
+    return { x: aside, z: home ? -1 : 1, slow: false };
+  };
+}
+
+const p95 = (values: readonly number[]): number =>
+  [...values].sort((a, b) => a - b)[Math.floor(values.length * 0.95)] ?? Number.NaN;
+
+test.concurrent('지연과 손실이 있어도 예측이 서버와 맞는다: 보정 거리 p95 0.1m 이하', async () => {
+  // 왕복 150ms와, 한쪽 길만 150ms인 더 나쁜 회선
+  const [near, far] = await Promise.all([wire(75, 0.02, 1), wire(150, 0.02, 2)]);
+  const runs = [near, near, far, far].map(async (url, i) => {
+    const link = await enter(url);
+    const corrections: number[] = [];
+    link.onCorrect((metres) => corrections.push(metres));
+    let doors = 0;
+    let rolls = 0;
+    let far = 0;
+    let within = 0;
+    await play(link, 12, i % 2 ? commute() : wander(i), (at, dt) => {
+      if (at.within === 1 && within < 1) doors++;
+      if (at.gait === 'roll') rolls++;
+      if (at.gait !== 'idle') far += dt;
+      within = at.within;
+    });
+    return { corrections, doors, rolls, far };
+  });
+  const played = await Promise.all(runs);
+  const report = played.map(({ corrections: c }) => `${c.length}번 p95 ${p95(c)} 최대 ${Math.max(...c)}`);
+  played.forEach(({ corrections, doors, rolls, far }, i) => {
+    expect(corrections.length).toBeGreaterThan(120);
+    expect(p95(corrections), report[i]).toBeLessThanOrEqual(0.1);
+    // 같은 셈이면 회선이 나빠도 어긋날 까닭이 없다. 시험하는 컴퓨터가 멈칫한 몫만 봐준다
+    expect(corrections.filter((metres) => metres > 1e-6).length, report[i]).toBeLessThan(
+      corrections.length / 100,
+    );
+    // 가만히 서 있거나 벽에 붙어 있어서 맞은 것이 아니다
+    expect(far).toBeGreaterThan(5);
+    if (i % 2) expect(doors).toBeGreaterThan(0);
+    else expect(rolls).toBeGreaterThan(5);
+  });
+}, 40_000);
+
+test.concurrent('남들은 끊기지 않고 움직이고, 멈추면 서버의 자리에 선다', async () => {
+  const url = await wire(75, 0);
+  const [walker, watcher] = await Promise.all([enter(url), enter(url)]);
+  const id = walker.room.sessionId;
+  const seen: { x: number; z: number; dt: number }[] = [];
+  const spot = (): Mover | undefined => [...watcher.others()].find(([other]) => other === id)?.[1];
+  const steer = wander(9);
+  const watching = play(
+    watcher,
+    8,
+    () => STILL,
+    (_, dt) => {
+      const at = spot();
+      if (at) seen.push({ x: at.x, z: at.z, dt });
+    },
+  );
+  const end = await play(walker, 8, (at, t) => (t < 6.5 ? steer(at, t) : STILL));
+  await watching;
+  const moves = seen.slice(1).map(({ x, z, dt }, i) => {
+    const before = seen[i];
+    return { dt, metres: before ? Math.hypot(x - before.x, z - before.z) : 0 };
+  });
+  const walked = moves.reduce((sum, { metres }) => sum + metres, 0);
+  const moving = moves.filter(({ metres }) => metres > 1e-6);
+  // 보간하지 않으면 전송이 올 때마다, 곧 세 프레임에 한 번씩 0.165m 넘게 뛴다. 시험하는 컴퓨터가 멈칫한 몫만 봐준다
+  const smooth = moving.filter(({ metres, dt }) => metres < ROLL.speed * dt + 0.05).length / moving.length;
+  expect(smooth).toBeGreaterThan(0.95);
+  expect(walked).toBeGreaterThan(5);
+  const last = spot();
+  expect(Math.hypot((last?.x ?? 99) - end.x, (last?.z ?? 99) - end.z)).toBeLessThan(0.01);
+}, 20_000);
+
+test.concurrent('서버가 밀면 가까운 거리는 미끄러지고 먼 거리는 바로 옮긴다', async () => {
+  const link = await enter(await wire(75, 0));
+  const shoved = async (metres: number): Promise<{ jump: number; total: number }> => {
+    const from = await play(link, 1, () => STILL);
+    link.room.send('shove', metres);
+    let x = from.x;
+    let jump = 0;
+    const to = await play(
+      link,
+      1.2,
+      () => STILL,
+      (at) => {
+        jump = Math.max(jump, Math.abs(at.x - x));
+        x = at.x;
+      },
+    );
+    return { jump, total: to.x - from.x };
+  };
+  const near = await shoved(0.6);
+  expect(near.total).toBeCloseTo(0.6, 2);
+  expect(near.jump).toBeLessThan(0.45);
+  const far = await shoved(3);
+  expect(far.total).toBeCloseTo(3, 2);
+  expect(far.jump).toBeGreaterThan(2.9);
+}, 20_000);
+
+test.concurrent('입력을 빨리 보내도 빨라지지 않고, 잘못된 값은 멈춤으로 읽는다', async () => {
+  const link = await enter(await wire(5, 0));
+  const from = await play(link, 0.5, () => STILL);
+  const input = link.room.input();
+  // 정상의 다섯 배로 2초 동안 오른쪽으로 달린다
+  Object.assign(input.data, { moveX: 1, moveZ: 0, buttons: 0 });
+  const began = performance.now();
+  while (performance.now() - began < 2000) {
+    input.send();
+    await new Promise((done) => setTimeout(done, 10));
+  }
+  Object.assign(input.data, { moveX: Number.NaN, moveZ: Number.POSITIVE_INFINITY });
+  input.send();
+  await new Promise((done) => setTimeout(done, 1500));
+  const me = link.room.state.players.get(link.room.sessionId);
+  const metres = (me?.x ?? 0) - from.x;
+  expect(metres).toBeGreaterThan(SPEED.run * 1.8);
+  // 처음에 모아 둔 몫(0.5초)과 버리고 남은 줄(0.5초)까지가 한도다
+  expect(metres).toBeLessThan(SPEED.run * 3.2);
+  expect(free(MARKET.street, me?.x ?? 99, me?.z ?? 99)).toBe(true);
+}, 20_000);
+
+test.concurrent('모르는 토큰으로는 들어가지 못한다', async () => {
+  const url = await wire(5, 0);
+  for (const token of ['', 'nobody'])
+    await expect(enterZone({ url, token, zone: 'neon-shallows' })).rejects.toThrow('unknown');
+});

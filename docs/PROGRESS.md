@@ -20,8 +20,20 @@
 - three 후처리: `rtt(노드, null, null, { resolutionScale, depthBuffer: false })`로 일부만 작게 그린다. `mix(a, b, t)`는 함수로 쓴다(메서드 `t.mix(a, b)`는 첫 값이 비율). LUT를 sRGB에서 걸려면 `outputColorTransform = false`로 두고 `renderOutput()`을 직접 부른다. 그림자 지도는 첫 프레임 전까지 null이다
 - three r188 프레임 번호: `pass()`는 프레임 번호가 바뀔 때만 장면을 다시 그린다. 번호는 화면 주기마다 한 번 오르므로, 한 주기 안에서 여러 번 그리려면 사이에 `renderer.updateFrame()`을 부른다. 메모리는 `renderer.info.memory.texturesSize`(바이트)
 - Colyseus 0.18: `defineInput`, `setFixedTimestep`, `allowRewindState` 내장. 스키마는 `schema()`와 `t.*`
+- Colyseus 0.18 방: `patchRate = null`은 `setFixedTimestep` **뒤에** 둔다. 먼저 두면 시계를 따로 돌리는 타이머가 생겨 틱이 느려진다. 인증은 `static onAuth(token)`. HTTP 요청은 Colyseus가 먼저 받으므로 우리 창구는 `Server`의 `express` 옵션에 끼운다(CORS도 거기서 붙는다)
+- `@colyseus/sdk` 예측: 화면을 그릴 때마다 `predict.tick(now)`를 한 번 부르고, 돌려준 수만큼 `input.send()`. 스키마 객체에는 펼치기(`...`)가 듣지 않는다
 
 ---
+
+## 2026-12-28 M2-3a 완료
+- M2-3을 둘로 나눴다. a는 방과 네트워크 층, b는 화면 연결. **게임 화면은 아직 서버에 붙지 않았다**
+- 만든 것: `server/rooms/zone.ts`(ZoneRoom), `server/server.ts`(계정 창구와 방을 한 포트에), `client/net/zone.ts`(`enterZone`: 예측·보정·보간), `shared/sim/body.ts`(주고받는 몸과 한 틱 `advance`), `shared/state/zone.ts`(스키마). 길과 집의 충돌 정의를 `content/zones/market.ts`와 `shared/home.ts`로 옮겨 서버와 화면이 같은 것을 쓴다
+- 내장 예측을 채택했다. 까닭과 쓰는 법은 03-architecture §5.3
+- 확인: 실제 서버를 따로 띄우고 나쁜 회선(왕복 150ms와 300ms, 손실 2%)을 끼워 네 사람이 12초씩 걷고 구르고 집을 드나듦. **보정 거리는 처음부터 끝까지 0m**(기준 p95 0.1m). 시험은 어긋난 횟수 1% 미만도 요구한다. 남의 움직임, 서버가 민 0.6m와 3m, 다섯 배로 보낸 입력, NaN, 모르는 토큰도 시험한다. 셈의 시간, 따라잡기, 구르기 상태, 보간을 일부러 망가뜨리면 실패한다. `pnpm check` 196개, `market-night`는 승인본과, `camper-night`는 지난 커밋과 바이트까지 같음
+- 손실은 흉내다. WebSocket은 TCP라 잃은 조각이 300ms 늦게 오고 뒤의 것도 함께 막히는 것으로 보았다. 브라우저가 아니라 Node에서 돌렸다
+- 넘길 것(M2-3b): 화면이 최대 한 틱(50ms) 늦게 따라오고 입력도 틱마다 읽는다. 손맛이 무뎌지면 틱을 30Hz로 올리는 것을 검토한다. 한 틱보다 짧게 누른 키를 놓치지 않게 해야 한다
+- 넘길 것: 구르기 등 나만 쓰는 값까지 모두에게 보낸다(M2-4에서 나에게만). 같은 계정이 두 번 들어올 수 있고, 빈 방은 바로 닫힌다(M2-7). 모두 같은 자리에서 시작하고 집은 하나뿐이다. 일행용 4석도 아직 없다
+- 다음은 M2-3b
 
 ## 2026-12-28 M2-2 완료
 - 만든 것: `shared/src/sim/ground.ts`(네모와 볼록 다각형 충돌, 미끄러짐), `sim/move.ts`(`step(mover, steer, dt, place)`: 걷기, 달리기, 문, 구르기). 클라이언트의 `entities/hero.ts`는 여기에 동작 그림만 얹는다

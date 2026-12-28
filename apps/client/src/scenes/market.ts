@@ -1,9 +1,9 @@
+import { MARKET } from '@caravan/content';
 import type { Zone } from '../engine/framing.ts';
 import { Lamp } from '../engine/lamps.ts';
 import type { Params } from '../engine/params.ts';
 import { mirrored } from '../engine/wet.ts';
 import { Crowd, strangers } from '../entities/crowd.ts';
-import type { Ground } from '../entities/hero.ts';
 import { standing } from '../entities/hero.ts';
 import { LookBank } from '../looks/bank.ts';
 import type { Person } from '../looks/people.ts';
@@ -14,13 +14,11 @@ import type { SignId } from '../world/neon.ts';
 import { createSign } from '../world/neon.ts';
 import { Building } from '../world/parts.ts';
 import { createSkyline } from '../world/skyline.ts';
-import { EIGHTH, homeBlocks, parkHome, post, tourFrom } from './home.ts';
+import { EIGHTH, parkHome, tourFrom } from './home.ts';
 import { StageSet } from './set.ts';
 import type { Stage } from './stage.ts';
 
-export const HOME_X = -4.5;
-/** 널다리의 가운데 x. 사람은 그 옆의 얕은 물로 걷는다 */
-const WALKWAY = 2.75;
+const { homeX: HOME_X, street: STREET, walkway: WALKWAY, start: START } = MARKET;
 /** 깊어질수록 안개에 잠긴다. 앞쪽의 간판은 작은 것 하나뿐이다: 집이 먼저 보여야 한다 */
 const SIGNS: readonly (readonly [SignId, x: number, y: number, z: number])[] = [
   ['inn', 1.25, 4.65, -8.6],
@@ -29,27 +27,12 @@ const SIGNS: readonly (readonly [SignId, x: number, y: number, z: number])[] = [
 ];
 /** 첫 사람이 주인공이다 */
 export const CAST = [
-  { look: 2, x: 1.05, y: 0, z: 1.5, way: 7, clip: 'idle' },
+  { look: 2, x: START.x, y: 0, z: START.z, way: 7, clip: 'idle' },
   { look: 4, x: 4.3, y: 0, z: -4.8, way: 2, clip: 'walk' },
   { look: 1, x: 8.7, y: 0.16, z: -0.4, way: 3, clip: 'idle' },
   { look: 0, x: 4.5, y: 0, z: -11.5, way: 6, clip: 'walk' },
 ] as const;
 
-export const STREET: Ground = {
-  bounds: { left: -11, right: 10.5, back: -16, front: 4.4 },
-  blocks: [
-    ...homeBlocks(HOME_X),
-    // 집 뒤의 건물들과 골목의 왼쪽
-    { left: -14, right: 0.35, back: -20, front: -5.2 },
-    { left: -1, right: 1.95, back: -20, front: -9 },
-    { left: -1, right: 3.05, back: -20, front: -14.9 },
-    // 찻집과 골목의 오른쪽
-    { left: 5.75, right: 14, back: -20, front: -1.1 },
-    { left: 5.2, right: 14, back: -20, front: -10.8 },
-    post(5.35, 0.2, 0.12),
-    { left: WALKWAY - 0.85, right: WALKWAY + 0.85, back: -8.5, front: -0.85 },
-  ],
-};
 /** 골목으로 들어서면 더 내려다보아 물에 비친 간판이 화면을 채운다 */
 const ALLEY: Zone = {
   left: 1.5,

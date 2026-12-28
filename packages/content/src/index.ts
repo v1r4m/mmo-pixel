@@ -1,2 +1,15 @@
+import type { Place } from '@caravan/shared';
+import { MARKET } from './zones/market.ts';
+
+export { MARKET } from './zones/market.ts';
+
 export const ZONE_IDS = ['neon-shallows', 'salt-highway', 'greenhouse-dome'] as const;
 export type ZoneId = (typeof ZONE_IDS)[number];
+
+export interface Land {
+  readonly place: Place;
+  readonly start: { readonly x: number; readonly z: number; readonly heading: number };
+}
+
+/** 걸을 수 있는 지역. 얕은 네온은 아직 시장 어귀뿐이고, 나머지는 그 지역을 만들 때 넣는다 */
+export const LANDS: Readonly<Partial<Record<ZoneId, Land>>> = { 'neon-shallows': MARKET };

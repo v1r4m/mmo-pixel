@@ -1,0 +1,92 @@
+import type { Land } from '@caravan/content';
+import type { Command } from '@caravan/shared';
+import {
+  advance,
+  bodyOf,
+  copyBody,
+  MoveInput,
+  Player,
+  standing,
+  TICK_RATE,
+  ZoneState,
+} from '@caravan/shared';
+import type { Client } from '@colyseus/core';
+import { ErrorCode, Room, ServerError } from '@colyseus/core';
+import type { Entry } from '../services/auth.ts';
+
+/** 늦게 몰려온 입력을 한 번에 따라잡는 한도, 틱. 이보다 오래 끊기면 그동안의 걸음은 없던 일이 된다 */
+const CATCH_UP = 10;
+/** 틱마다 쌓이는 몫. 1보다 조금 커야 시계가 빠른 컴퓨터의 입력이 쌓여 늦어지지 않는다 */
+const REFILL = 1.02;
+
+const finite = (value: number): number => (Number.isFinite(value) ? value : 0);
+
+/** 지역 하나의 한 채널. 이동은 모두 여기서 판정한다 */
+export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
+  override maxClients = 40;
+  /** 정상은 초당 20개. 끊겼다 이어지면 몰려오므로 넉넉히 둔다. 빠르기는 `credit`이 막는다 */
+  override maxMessagesPerSecond = 200;
+  override state = new ZoneState();
+  override inputs = this.defineInput(MoveInput, {
+    bufferMaxSize: 64,
+    sanitize: (input) => {
+      input.moveX = finite(input.moveX);
+      input.moveZ = finite(input.moveZ);
+    },
+  });
+  #land: Land | undefined;
+  /** 접속마다 지금 처리해도 되는 입력의 수 */
+  readonly #credit = new Map<string, number>();
+
+  override onCreate({ land }: { land: Land }): void {
+    this.#land = land;
+    this.setFixedTimestep(({ dt }) => {
+      this.#tick(dt, land);
+      this.broadcastPatch();
+    }, TICK_RATE);
+    // 상태는 틱이 끝나자마자 보낸다. 따로 도는 시계에 맡기면 빈 전송과 두 틱을 묶은 전송이 섞인다
+    this.patchRate = null;
+  }
+
+  override onJoin(client: Client): void {
+    if (!this.#land) throw new Error('지역이 정해지지 않은 방이다');
+    const { x, z, heading } = this.#land.start;
+    const player = new Player();
+    copyBody(player, bodyOf(standing(x, z, heading)));
+    this.state.players.set(client.sessionId, player);
+    this.#credit.set(client.sessionId, CATCH_UP);
+  }
+
+  override onLeave(client: Client): void {
+    this.state.players.delete(client.sessionId);
+    this.#credit.delete(client.sessionId);
+  }
+
+  #tick(dt: number, { place }: Land): void {
+    for (const [id, player] of this.state.players) {
+      const inputs = this.inputs.get(id);
+      let credit = Math.min(CATCH_UP, (this.#credit.get(id) ?? 0) + REFILL);
+      for (; credit >= 1; credit--) {
+        const command: Command | undefined = inputs.next();
+        if (!command) break;
+        advance(player, command, dt, place);
+      }
+      this.#credit.set(id, credit);
+      // 따라잡을 수 없는 만큼은 버린다. 남겨 두면 그만큼 계속 늦는다
+      if (inputs.size > CATCH_UP) inputs.take(inputs.size - CATCH_UP);
+    }
+  }
+}
+
+export type Zone = new () => ZoneRoom;
+
+/** 토큰을 확인하고 들이는 방. 방이 만들어지기 전에 확인한다 */
+export function guarded(Base: Zone, enter: (token: string) => Promise<Entry>): Zone {
+  return class extends Base {
+    static async onAuth(token: unknown): Promise<{ accountId: string }> {
+      const entry = await enter(typeof token === 'string' ? token : '');
+      if (!entry.ok) throw new ServerError(ErrorCode.AUTH_FAILED, entry.reason);
+      return { accountId: entry.accountId };
+    }
+  };
+}

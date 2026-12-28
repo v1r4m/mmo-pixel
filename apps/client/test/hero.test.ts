@@ -1,10 +1,9 @@
-import { createRng, FIRST_HOME, FURNITURE, ROOM } from '@caravan/shared';
+import { createRng, FIRST_HOME, FURNITURE, floorplan, ROOM } from '@caravan/shared';
 import { expect, test } from 'vitest';
 import type { Framing, Zone } from '../src/engine/framing.ts';
 import { viewAt } from '../src/engine/framing.ts';
 import type { Hero, Place, Steer } from '../src/entities/hero.ts';
 import { ENTER, free, standing, walk } from '../src/entities/hero.ts';
-import { floorplan } from '../src/world/furniture.ts';
 
 const home = floorplan(FIRST_HOME, 0);
 const place: Place = {

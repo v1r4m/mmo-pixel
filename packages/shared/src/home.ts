@@ -1,0 +1,50 @@
+import { CAMPER } from './camper.ts';
+import { TEXELS_PER_METER } from './constants.ts';
+import type { Seat } from './furniture.ts';
+import { FURNITURE, ROOM } from './furniture.ts';
+import type { Block, Ground } from './sim/ground.ts';
+import type { Door } from './sim/move.ts';
+
+const M = 1 / TEXELS_PER_METER;
+
+/** 가는 기둥의 자리 */
+export const post = (x: number, z: number, r = 0.08): Block => ({
+  left: x - r,
+  right: x + r,
+  back: z - r,
+  front: z + r,
+});
+
+/** 세워 둔 집이 길에서 차지하는 자리. x는 차의 원점 */
+export const homeBlocks = (x: number): readonly Block[] => [
+  // 차체와 앞머리. 뒤로는 돌아가지 못한다: 차에 가려 주인공이 보이지 않는다
+  { left: x - 4.5, right: x + 4.75, back: -5.4, front: 0.04 },
+  // 디딤판과 차양 기둥
+  { left: x + 0.28, right: x + 1.12, back: 0, front: 0.34 },
+  post(x - 1.81, 1.2),
+  post(x + 1.81, 1.2),
+];
+
+/** 가구 사이로 걸을 수 있는 바닥과 문. at은 차의 원점이 놓인 x */
+export function floorplan(layout: readonly Seat[], at: number): { ground: Ground; door: Door } {
+  const { x, back, cell, columns, floor } = ROOM;
+  const X = (texel: number): number => at + (texel - CAMPER.size[0] / 2) * M;
+  const blocks = layout.map(({ kind, column, row }) => {
+    const [w, d] = FURNITURE[kind].cells;
+    const left = x + column * cell;
+    return {
+      left: X(left),
+      right: X(left + w * cell),
+      back: (row * cell - back) * M,
+      front: ((row + d) * cell - back) * M,
+    };
+  });
+  // 바퀴 덮개
+  for (const wheel of CAMPER.wheels)
+    blocks.push({ left: X(wheel - 20), right: X(wheel + 20), back: -0.48, front: 0 });
+  const { door } = CAMPER;
+  return {
+    ground: { bounds: { left: X(x), right: X(x + columns * cell), back: -back * M, front: -0.2 }, blocks },
+    door: { x: X(door.x + door.w / 2), half: 0.32, outside: 0.5, inside: -0.75, floor: floor * M },
+  };
+}
