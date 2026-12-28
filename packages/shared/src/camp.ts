@@ -21,6 +21,8 @@ export interface Campsite {
   readonly camps: readonly number[];
   /** 외곽 주차장의 문이 달린 차의 x. 자리가 없는 사람은 모두 이 문으로 저마다 자기 차에 들어간다 */
   readonly lot: number;
+  /** 달리는 차다. 문이 열리지 않는다 */
+  readonly sealed?: boolean;
 }
 
 /** 자리를 얻지 못해 주차장에 있는 차의 spot */
@@ -97,10 +99,8 @@ export class Camp {
     const blocks: Block[] = [...this.#site.street.blocks];
     for (const [key, { spot, layout, exterior }] of this.#parked) {
       const x = this.xOf(spot);
-      this.#homes.set(key, {
-        id: key,
-        ...floorplan(layout === undefined ? FIRST_HOME : layoutFrom(layout), x),
-      });
+      const { ground, door } = floorplan(layout === undefined ? FIRST_HOME : layoutFrom(layout), x);
+      this.#homes.set(key, { id: key, ground, door: this.#site.sealed ? { ...door, half: 0 } : door });
       if (spot !== LOT) blocks.push(...homeBlocks(x, exteriorFrom(exterior ?? '') ?? BARE), boxBlock(x));
     }
     this.#street = { ...this.#site.street, blocks };

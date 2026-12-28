@@ -1,5 +1,5 @@
 import type { Land, ZoneId } from '@caravan/content';
-import { LANDS } from '@caravan/content';
+import { LANDS, ROAD } from '@caravan/content';
 import type {
   Access,
   Arrangement,
@@ -7,6 +7,7 @@ import type {
   Camper,
   CamperReply,
   ChatReply,
+  Departing,
   Emoted,
   Exterior,
   FollowReply,
@@ -28,6 +29,8 @@ import type {
   Seen,
   Steer,
   Store,
+  TravelReply,
+  Trip,
   ZoneState,
 } from '@caravan/shared';
 import {
@@ -36,6 +39,7 @@ import {
   Camp,
   commandOf,
   copyBody,
+  elsewhereFrom,
   footing,
   GAITS,
   LOT,
@@ -43,6 +47,7 @@ import {
   MoveInput,
   moverOf,
   partyFrom,
+  ROAD_ROOM,
   standing,
 } from '@caravan/shared';
 import type { Room } from '@colyseus/sdk';
@@ -109,6 +114,8 @@ interface Turn {
 const ANSWER = 4000;
 
 export interface ZoneLink {
+  /** 있는 지역. 달리는 차 안이면 `ROAD_ROOM` */
+  readonly zone: string;
   readonly room: Room<unknown, ZoneState>;
   /** 화면을 그릴 때마다 부른다. 때가 된 입력을 보내고 내 자리를 셈한다. 서버의 첫 상태가 오기 전에는 null */
   frame(now: number, steer: Steer): Mover | null;
@@ -165,6 +172,19 @@ export interface ZoneLink {
   /** 다른 채널에 있는 일행 곁에 자리를 잡아 달라고 한다. 그 자리로 옮기는 것은 `Session.follow`가 한다 */
   follow(name: string): Promise<FollowReply>;
   onInvited(listener: (invited: Invited) => void): void;
+  /** 내 차 안에서 목적지를 고른다. 함께 탄 사람이 모두 `ready`이거나 시간이 지나면 떠난다 */
+  travel(to: ZoneId): Promise<TravelReply>;
+  ready(): Promise<TravelReply>;
+  /** 떠나기를 그만둔다 */
+  stay(): Promise<TravelReply>;
+  /** 구경을 건너뛰고 바로 도착한다. 차 주인만 */
+  skip(): Promise<TravelReply>;
+  /** 타고 있는 차가 곧 떠난다. 그만두면 undefined */
+  onDeparting(listener: (departing: Departing | undefined) => void): void;
+  /** 옮겨 탈 방의 자리. `Session`이 받아서 옮긴다 */
+  onBoard(listener: (seat: SeatTicket) => void): void;
+  /** 달리는 중이면 가는 곳과 도착할 때(`performance.now()`) */
+  readonly trip: { readonly to: string; readonly ends: number } | undefined;
   /** 일행에게만 말한다. 다른 채널에 있어도 닿는다 */
   sayToParty(text: string): Promise<ChatReply>;
   onPartySaid(listener: (said: PartySaid) => void): void;
@@ -190,8 +210,21 @@ export interface ZoneLink {
  * 지역에 들어간다. 예측, 보정, 보간은 SDK의 `Predict`가 하고 여기서는 우리 규칙을 끼운다.
  * (고른 까닭은 docs/design/03-architecture.md §4)
  */
-export async function enterZone({ url, token, zone, seat, land = LANDS[zone] }: Entrance): Promise<ZoneLink> {
-  if (!land) throw new Error(`아직 걸을 수 없는 지역: ${zone}`);
+export async function enterZone(entrance: Entrance): Promise<ZoneLink> {
+  try {
+    return await enterRoom(entrance);
+  } catch (error) {
+    // 다른 지역에 있거나 달리는 차에 타고 있다. 서버가 알려 준 곳으로 간다
+    const where = error instanceof Error ? elsewhereFrom(error.message) : undefined;
+    if (!where) throw error;
+    return enterRoom({ ...entrance, ...('zone' in where ? { zone: where.zone as ZoneId } : where) });
+  }
+}
+
+async function enterRoom({ url, token, zone, seat, land: other }: Entrance): Promise<ZoneLink> {
+  const name = seat?.name ?? zone;
+  const land = name === ROAD_ROOM ? ROAD : (other ?? LANDS[name as ZoneId]);
+  if (!land) throw new Error(`아직 걸을 수 없는 지역: ${name}`);
   const client = new Client(url);
   client.auth.token = token;
   const room: Room<unknown, ZoneState> = seat
@@ -247,6 +280,15 @@ export async function enterZone({ url, token, zone, seat, land = LANDS[zone] }: 
   room.onMessage('invited', (invited: Invited) => called(invited));
   let told: (said: PartySaid) => void = () => {};
   room.onMessage('party', (said: PartySaid) => told(said));
+  let asked: (departing: Departing | undefined) => void = () => {};
+  room.onMessage('departing', (departing: Departing) => asked(departing));
+  room.onMessage('staying', () => asked(undefined));
+  let boarded: (seat: SeatTicket) => void = () => {};
+  room.onMessage('board', (next: SeatTicket) => boarded(next));
+  let trip: ZoneLink['trip'];
+  room.onMessage('trip', ({ to, left }: Trip) => {
+    trip = { to, ends: performance.now() + left };
+  });
   let mates: { readonly code: string; readonly party: readonly Mate[] } = { code: '', party: [] };
   const look = new Promise<Look | undefined>((done) => {
     const check = (): void => {
@@ -281,6 +323,7 @@ export async function enterZone({ url, token, zone, seat, land = LANDS[zone] }: 
   let tapped: Steer | undefined;
 
   return {
+    zone: name,
     room,
     look,
     gone,
@@ -384,6 +427,19 @@ export async function enterZone({ url, token, zone, seat, land = LANDS[zone] }: 
     follow: (name) => room.request('follow', { name }),
     onInvited(next) {
       called = next;
+    },
+    travel: (to) => room.request('travel', { to }),
+    ready: () => room.request('ready'),
+    stay: () => room.request('stay'),
+    skip: () => room.request('skip'),
+    onDeparting(next) {
+      asked = next;
+    },
+    onBoard(next) {
+      boarded = next;
+    },
+    get trip() {
+      return trip;
     },
     sayToParty: (text) => room.request('chat', { text, channel: 'party' }),
     onPartySaid(next) {

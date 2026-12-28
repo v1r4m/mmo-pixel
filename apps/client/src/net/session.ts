@@ -1,4 +1,4 @@
-import type { PartyReply, SeatTicket } from '@caravan/shared';
+import type { FollowReply, PartyReply, SeatTicket } from '@caravan/shared';
 import { createRng, HOLD, TAKEN } from '@caravan/shared';
 import { within } from './join.ts';
 import type { ZoneLink } from './zone.ts';
@@ -51,6 +51,8 @@ export class Session {
     this.#link = link;
     this.#standing = 'on';
     this.#greet(link);
+    // 탄 차가 떠나거나 닿았다
+    link.onBoard((seat) => void this.#move(async () => ({ ok: true, seat })));
     let asked: number | undefined;
     // 창을 가리면 시계가 느려진다. 묻지 않은 동안은 답이 없다고 치지 않는다
     const timer = setInterval(() => {
@@ -71,12 +73,17 @@ export class Session {
   }
 
   /** 다른 채널에 있는 일행에게 간다. 옮기지 못하면 있던 곳에 남는다 */
-  async follow(name: string): Promise<PartyReply> {
+  follow(name: string): Promise<PartyReply> {
+    return this.#move((old) => old.follow(name));
+  }
+
+  /** 자리를 받아 그 방으로 옮긴다. 화면은 새 방에 이어질 때까지 옛 방을 본다 */
+  async #move(ask: (old: ZoneLink) => Promise<FollowReply>): Promise<PartyReply> {
     const old = this.#link;
     if (this.#moving || !old.alive) return { ok: false, reason: 'bad' };
     this.#moving = true;
     try {
-      const reply = await old.follow(name);
+      const reply = await ask(old);
       if (!reply.ok) return reply;
       const next = await within(TRY, this.#rejoin(reply.seat));
       this.#moving = false;

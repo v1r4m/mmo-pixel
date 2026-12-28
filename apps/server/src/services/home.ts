@@ -63,6 +63,11 @@ export async function outsideOf(db: Db, camperId: string): Promise<Outside> {
   };
 }
 
+export async function accessOf(db: Db, camperId: string): Promise<Access> {
+  const [camper] = await db.select({ access: campers.access }).from(campers).where(eq(campers.id, camperId));
+  return camper?.access ?? 'solo';
+}
+
 /** 가구를 놓고, 옮기고, 치운다. 배치와 가진 것과 장부가 한 트랜잭션이다. 같은 번호의 부탁은 한 번만 한다 */
 export async function arrange(db: Db, who: Actor, what: Arranging): Promise<Arranged> {
   const work = { place, move, remove }[what.act] as (tx: Tx, who: Actor, what: Arranging) => Promise<void>;

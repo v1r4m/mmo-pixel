@@ -1,12 +1,12 @@
 import type { Paint } from '@caravan/shared';
 import { FIRST_EXTERIORS, FIRST_PAINTS } from '@caravan/shared';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { campers, characters } from '../src/db/schema.ts';
 import { createGuest } from '../src/services/auth.ts';
 import { arrive } from '../src/services/characters.ts';
 import { outsideOf } from '../src/services/home.ts';
-import { claimLease, savePlace, setCamper } from '../src/services/leases.ts';
+import { claimLease, depart, savePlace, setCamper } from '../src/services/leases.ts';
 import { freshDatabase } from './database.ts';
 
 let database: Awaited<ReturnType<typeof freshDatabase>>;
@@ -94,4 +94,33 @@ test('칠은 권한을 가진 쪽만 바꾸고, 칠한 적 없는 옛 차는 처
   const filled = await outsideOf(database.db, me.camperId);
   expect(filled.paint).toEqual(paint);
   expect(FIRST_EXTERIORS).toContainEqual(filled.exterior);
+});
+
+test('함께 떠나는 사람은 모두 옮겨지거나 아무도 옮겨지지 않는다', async () => {
+  const ids = await Promise.all([1, 2, 3].map(someone));
+  const riders = await Promise.all(
+    ids.map(async (id) => ({ id, epoch: (await claimLease(database.db, id, 'zone')).epoch })),
+  );
+  const there = { zoneId: 'salt-highway', x: 7, z: 1 };
+  const statuses = async () => (await Promise.all(ids.map(row))).map((one) => [one?.zoneId, one?.status]);
+  const [first, ...rest] = riders;
+  if (!first) throw new Error('사람이 없다');
+  // 한 사람이 다른 곳에서 들어왔다
+  const stale = [{ ...first, epoch: first.epoch - 1 }, ...rest];
+  expect(await depart(database.db, stale, 'road', there)).toBe(false);
+  expect(await depart(database.db, [], 'road', there)).toBe(false);
+  expect(await statuses()).toEqual(ids.map(() => ['neon-shallows', 'settled']));
+  // 두 번 겹쳐 보내도 한 번만 떠난다
+  const both = await Promise.all([1, 2].map(() => depart(database.db, riders, 'road', there)));
+  expect(both.filter(Boolean)).toHaveLength(1);
+  expect(await statuses()).toEqual(ids.map(() => ['salt-highway', 'traveling']));
+  expect(await savePlace(database.db, first.id, first.epoch, at(1))).toBe(false);
+  // 길 위의 방이 가져가면 여행이 이어지고, 지역의 방이 가져가면 끝난다
+  expect(await claimLease(database.db, first.id, 'road', true)).toMatchObject(there);
+  expect(await row(first.id)).toMatchObject({ status: 'traveling', leaseOwner: 'road' });
+  await claimLease(database.db, first.id, 'next');
+  expect(await row(first.id)).toMatchObject({ status: 'settled', leaseOwner: 'next' });
+  const vans = await database.db.select().from(campers).where(inArray(campers.characterId, ids));
+  expect(vans.map(({ zoneId }) => zoneId)).toEqual(ids.map(() => 'salt-highway'));
+  expect(vans.filter(({ status }) => status === 'settled').map((one) => one.characterId)).toEqual([first.id]);
 });

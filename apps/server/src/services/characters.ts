@@ -9,6 +9,7 @@ import type { Entry } from './auth.ts';
 import { authenticate } from './auth.ts';
 import { camperOf } from './home.ts';
 import { blockedBy } from './social.ts';
+import type { Aboard } from './travel.ts';
 
 export interface Character {
   readonly id: string;
@@ -16,6 +17,8 @@ export interface Character {
   readonly look: Look;
   /** 지금 있거나 마지막에 있던 방의 번호. 인사하고 나갔으면 null */
   readonly room: string | null;
+  /** 있는 지역. 여행 중이면 가는 지역 */
+  readonly zoneId: string;
 }
 
 /** 방에 들고 들어가는 것 */
@@ -26,6 +29,8 @@ export interface Passport {
   readonly blocked: readonly string[];
   /** 다른 채널에서 이 사람을 따라왔다. 그 곁에 선다 */
   readonly beside?: string;
+  /** 차를 타고 왔다. 그 차 안의 있던 자리에 있는다 */
+  readonly aboard?: Aboard;
 }
 
 export type Arrival = (Entry & { ok: false }) | ({ readonly ok: true } & Passport);
@@ -62,6 +67,7 @@ export async function characterOf(
         name: characters.name,
         look: characters.look,
         room: characters.leaseOwner,
+        zoneId: characters.zoneId,
       })
       .from(characters)
       .where(eq(characters.accountId, accountId));

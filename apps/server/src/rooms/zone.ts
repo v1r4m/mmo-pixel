@@ -1,10 +1,11 @@
-import type { Land } from '@caravan/content';
-import { ITEM_IDS } from '@caravan/content';
+import type { Land, ZoneId } from '@caravan/content';
+import { ITEM_IDS, ZONE_IDS } from '@caravan/content';
 import type {
   Access,
   CamperReply,
   ChatReply,
   Command,
+  Departing,
   Emoted,
   Exterior,
   FollowReply,
@@ -19,10 +20,13 @@ import type {
   Piece,
   RestReply,
   Said,
+  TravelReply,
+  Trip,
 } from '@caravan/shared';
 import {
   ACCESS,
   advance,
+  BOARDING,
   bodyOf,
   boxCode,
   CHANNEL_SIZE,
@@ -31,6 +35,7 @@ import {
   commandOf,
   copyBody,
   EMOTES,
+  elsewhereCode,
   FURNITURE,
   floorplan,
   footing,
@@ -41,6 +46,7 @@ import {
   LOT,
   lookCode,
   MOST,
+  MOVED,
   MoveInput,
   moved,
   moverOf,
@@ -48,6 +54,7 @@ import {
   Player,
   partyCode,
   REPORT_REASONS,
+  ROAD_ROOM,
   reaches,
   SPARE_SEATS,
   STORES,
@@ -56,6 +63,8 @@ import {
   standing,
   TAKEN,
   TICK_RATE,
+  TRIP,
+  VAN_SIZE,
   Walk,
   ZoneState,
 } from '@caravan/shared';
@@ -69,6 +78,8 @@ import type { Actor, Applied, Sharing, Stowing } from '../services/items.ts';
 import type { Lease, Place } from '../services/leases.ts';
 import type { Asked, Parties, Post } from '../services/session.ts';
 import type { Report } from '../services/social.ts';
+import type { Aboard, Landing, Ride } from '../services/travel.ts';
+import { land, openRoad } from '../services/travel.ts';
 import { Campground, TIDY } from '../systems/campground.ts';
 import { clean, mask, Pace } from '../systems/chat.ts';
 import { Sight } from '../systems/sight.ts';
@@ -94,6 +105,7 @@ const AboutMessage = z.object({ id: z.string().max(64) });
 const BlockMessage = AboutMessage.extend({ on: z.boolean() });
 /** 다른 채널에 있는 사람은 접속 번호를 모른다. 이름은 겹치지 않는다 */
 const FollowMessage = z.object({ name: z.string().max(40) });
+const TravelMessage = z.object({ to: z.enum(ZONE_IDS) });
 const AnswerMessage = AboutMessage.extend({ yes: z.boolean() });
 const KickMessage = AboutMessage;
 const RestMessage = z.object({ at: z.string().max(40) });
@@ -147,6 +159,8 @@ interface Seat {
   hold?: ReturnType<ZoneRoom['allowReconnection']>;
   /** 같은 사람의 새 접속이 오는 중이라 접속은 끊고 몸만 남겼다 */
   yielded: boolean;
+  /** 다른 방으로 옮기는 중이다. 움직이지도 물건을 만지지도 못한다 */
+  boarding: boolean;
   /** 마지막으로 저장한 자리와, 차례로 줄 선 저장 */
   kept: Place;
   saving: Promise<void>;
@@ -167,6 +181,8 @@ interface Seat {
 
 /** 방이 저장소에 부탁하는 일 */
 export interface Desk {
+  /** 갈 수 있는 지역 */
+  readonly lands: Readonly<Partial<Record<ZoneId, Land>>>;
   readonly parties: Parties;
   arrive(token: string): Promise<Arrival>;
   setBlocked(characterId: string, targetId: string, on: boolean): Promise<void>;
@@ -177,13 +193,20 @@ export interface Desk {
   share(who: Actor, what: Sharing): Promise<Applied>;
   layoutOf(camperId: string): Promise<Piece[]>;
   outsideOf(camperId: string): Promise<Outside>;
+  accessOf(camperId: string): Promise<Access>;
   arrange(who: Actor, what: Arranging): Promise<Arranged>;
   /** 권한을 잃었으면 false */
   setCamper(
     who: Actor,
     what: { access: Access } | { paint: Paint } | { exterior: Exterior },
   ): Promise<boolean>;
-  claimLease(characterId: string, owner: string): Promise<Lease>;
+  claimLease(characterId: string, owner: string, onRoad: boolean): Promise<Lease>;
+  /** 한 사람이라도 권한을 잃었으면 아무도 옮기지 않고 false */
+  depart(
+    riders: readonly { readonly id: string; readonly epoch: number }[],
+    owner: string,
+    place: Place,
+  ): Promise<boolean>;
   /** 권한을 잃었으면 false */
   savePlace(characterId: string, epoch: number, place: Place, leaving?: boolean): Promise<boolean>;
 }
@@ -196,8 +219,21 @@ const LEASES = 'leases';
 const NEWS = 60_000;
 /** 자리를 비켜 준 뒤 새 접속을 기다리는 시간. 방의 예약이 지워지는 때보다 길다, ms */
 const HANDOVER = 20_000;
-/** 빈 방을 닫기까지, ms */
+/** 빈 방을 닫기까지, ms. 길 위의 방은 모두 내리면 쓸 일이 없다 */
 const EMPTY = 60_000;
+const DESERTED = 5000;
+/** 잡아 준 자리로 옮겨 가기를 기다리는 시간. 방의 예약이 지워지는 때보다 길다, ms */
+const CROSSING = 20_000;
+
+/** 방을 옮기는 단계. 시험은 여기서 서버를 끈다 */
+export type Step = 'chosen' | 'opened' | 'left' | 'riding' | 'found' | 'settling';
+
+/** 떠나려고 함께 탄 사람의 대답을 기다리는 차 */
+interface Departure {
+  readonly to: ZoneId;
+  readonly ready: Set<string>;
+  readonly timer: { clear(): void };
+}
 const STILL = commandOf({ x: 0, z: 0, slow: false });
 
 const BAD = { ok: false, reason: 'bad' } as const;
@@ -244,6 +280,12 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   protected readonly saveEvery: number = SAVE;
   protected readonly holdFor: number = HOLD;
   protected readonly tidyAfter: number = TIDY;
+  protected readonly tripFor: number = TRIP;
+  protected readonly boardingFor: number = BOARDING;
+  /** 길 위의 방이면 가는 지역과 닿는 때. 닿은 뒤에는 차가 내려앉은 방 */
+  #trip: { readonly to: ZoneId; ends: number; landed?: string } | undefined;
+  /** 열쇠는 차의 열쇠 */
+  readonly #departures = new Map<string, Departure>();
 
   override messages = {
     chat: ({ sessionId }: Client, message: unknown) => this.#chat(sessionId, message),
@@ -264,12 +306,22 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     answer: ({ sessionId }: Client, message: unknown) => this.#answer(sessionId, message),
     follow: ({ sessionId }: Client, message: unknown) => this.#follow(sessionId, message),
     part: ({ sessionId }: Client) => this.#part(sessionId),
+    travel: ({ sessionId }: Client, message: unknown) => this.#travel(sessionId, message),
+    ready: ({ sessionId }: Client) => this.#ready(sessionId),
+    stay: ({ sessionId }: Client) => this.#stay(sessionId),
+    skip: ({ sessionId }: Client) => this.#skip(sessionId),
     kick: ({ sessionId }: Client, message: unknown) => this.#kick(sessionId, message),
     rest: ({ sessionId }: Client, message: unknown) => this.#rest(sessionId, message),
   };
 
-  override onCreate({ land }: { land: Land }): void {
+  /** to가 있으면 그 지역으로 달리는 차 한 대의 방이다 */
+  override onCreate({ land, to }: { land: Land; to?: ZoneId }): void {
     this.#land = land;
+    // 방을 여는 사람이 보낸 값도 여기로 오므로 이름으로 가린다
+    if (to && this.roomName === ROAD_ROOM) {
+      this.#trip = { to, ends: performance.now() + this.tripFor };
+      this.maxClients = VAN_SIZE;
+    }
     const camp = new Campground(land, this.state.campers);
     this.#camp = camp;
     this.setFixedTimestep(({ dt }) => {
@@ -283,8 +335,9 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     this.autoDispose = false;
     let empty = performance.now();
     this.clock.setInterval(() => {
-      if (this.#seats.size || this.clients.length) empty = performance.now();
-      else if (performance.now() - empty > EMPTY) void this.disconnect();
+      if (this.#seats.size || this.#occupied) empty = performance.now();
+      else if (performance.now() - empty > (this.#trip ? DESERTED : EMPTY)) void this.disconnect();
+      if (this.#trip && performance.now() >= this.#trip.ends) void this.#arrive(this.#trip);
       this.#tidy(camp);
       this.#gate();
     }, 1000);
@@ -307,11 +360,13 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   override async onJoin(
     client: Client,
     _options: unknown,
-    { character, camper, blocked, beside }: Passport,
+    { character, camper, blocked, beside, aboard }: Passport,
   ): Promise<void> {
     if (!this.#land || !this.#camp || !this.desk) throw new Error('지역이나 저장소가 정해지지 않은 방이다');
     const { id, name, look } = character;
-    const lease = await this.desk.claimLease(id, this.roomId);
+    const lease = await this.desk.claimLease(id, this.roomId, this.#trip !== undefined);
+    if (this.#trip) await this.reached('riding');
+    else if (aboard) await this.reached('settling');
     // 권한을 가져온 뒤에 읽는다. 옛 방이 하던 일은 그 전에 모두 끝나 있다
     const [layout, outside] = await Promise.all([
       this.desk.layoutOf(camper.id),
@@ -330,16 +385,19 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
       copyBody(player, bodyOf(this.#arrival(this.#land, mate ? this.#placeOf(mate.player) : lease)));
     }
     void this.presence.publish(LEASES, { id, epoch: lease.epoch, room: this.roomId });
-    player.own = this.#camp.arrive({
-      id,
-      camperId: camper.id,
-      name,
-      access: camper.access,
-      layout,
-      ...outside,
-    });
+    // 길 위에는 타고 떠난 차 하나뿐이다. 함께 탄 사람의 차는 도착해서 만난다
+    if (!this.#trip || this.#camp.keyOf(id))
+      player.own = this.#camp.arrive({
+        id,
+        camperId: camper.id,
+        name,
+        access: camper.access,
+        layout,
+        ...outside,
+      });
+    if (!before) this.#board(this.#camp, player, id, aboard);
     player.barred = this.#camp.barredFrom(id);
-    void this.#fill(this.#camp, player.own);
+    if (player.own) void this.#fill(this.#camp, player.own);
     player.name = name;
     player.look = lookCode(look);
     this.state.players.set(client.sessionId, player);
@@ -355,6 +413,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
       credit: CATCH_UP,
       quiet: 0,
       yielded: false,
+      boarding: false,
       kept: lease,
       saving: Promise.resolve(),
       arranging: Promise.resolve(),
@@ -373,6 +432,26 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     this.desk.parties.arrive(id, name, this.#post);
     this.#makeRoom(this.#camp);
     this.#gate();
+    if (this.#trip) {
+      const { to, ends } = this.#trip;
+      client.send('trip', { to, left: Math.max(0, ends - performance.now()) } satisfies Trip);
+    }
+  }
+
+  /** 타고 온 차 안에 세운다. 앉아 있었으면 앉은 채다 */
+  #board(camp: Campground, player: Player, id: string, aboard: Aboard | undefined): void {
+    const key = aboard ? camp.keyOf(aboard.owner) : this.#trip && this.state.campers.keys().next().value;
+    const van = key === undefined ? undefined : this.state.campers.get(key);
+    const door = key === undefined ? undefined : camp.home(key)?.door;
+    if (key === undefined || !van || !door) return;
+    if (van.spot === LOT && aboard?.owner !== id) {
+      // 주차장의 차에는 손님이 들어갈 수 없다
+      this.#stand(camp, player, { x: door.x, z: door.outside });
+    } else if (aboard) {
+      const { body } = aboard;
+      const at = camp.xOf(van.spot);
+      copyBody(player, { ...body, home: key, x: body.x + at, fromX: body.fromX + at });
+    } else copyBody(player, bodyOf(standing(door.x, door.inside, 0, door.floor, 1, key)));
   }
 
   /** 저장해 둔 자리의 가장 가까운 빈 곳 */
@@ -438,7 +517,8 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   override hasReachedMaxClients(): boolean {
     if (super.hasReachedMaxClients()) return true;
     const returning = [...this.#seats.values()].some(({ yielded }) => yielded);
-    return !this.#welcome && !returning && this.#occupied >= this.maxClients - this.spare;
+    const spare = this.#trip ? 0 : this.spare;
+    return !this.#welcome && !returning && this.#occupied >= this.maxClients - spare;
   }
 
   /** 매치메이커가 이 방을 고를지 정한다. 스스로 잠기기는 하지만, 한 사람만 나가도 다시 열려 버린다 */
@@ -471,20 +551,230 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     const room = await matchMaker.driver.findOne({ roomId: mate.post.room() });
     // 다른 지역은 걸어서가 아니라 차로 간다
     if (room?.name !== this.roomName) return BAD;
-    const passport: Passport = {
-      character: { id: seat.id, name: seat.player.name, look: seat.look, room: this.roomId },
-      camper: {
-        id: seat.camperId,
-        access: ACCESS[this.state.campers.get(seat.player.own)?.access ?? 0] ?? 'solo',
-      },
-      blocked: [...seat.blocked],
-      beside: mate.id,
-    };
+    const passport: Passport = { ...(await this.#passportOf(seat, this.roomName)), beside: mate.id };
     const kept: string | undefined = await matchMaker
       .remoteRoomCall<ZoneRoom>(room.roomId, 'admit', [passport])
       .catch(() => undefined);
     if (!kept) return { ok: false, reason: 'full' };
     return { ok: true, seat: matchMaker.buildSeatReservation(room, kept) };
+  }
+
+  /** 이 사람이 다른 방에 들고 갈 것 */
+  async #passportOf({ id, camperId, look, player, blocked }: Seat, zoneId: string): Promise<Passport> {
+    // 길 위에서는 남의 차에 탄 사람의 차가 상태에 없다
+    const access = await this.desk?.accessOf(camperId);
+    return {
+      character: { id, name: player.name, look, room: this.roomId, zoneId },
+      camper: { id: camperId, access: access ?? 'solo' },
+      blocked: [...blocked],
+    };
+  }
+
+  /** 시험이 방을 옮기는 단계마다 끼어드는 곳 */
+  protected async reached(_step: Step): Promise<void> {}
+
+  /** 내 차에서 목적지를 고른다. 함께 탄 사람이 있으면 먼저 묻는다 */
+  #travel(sessionId: string, message: unknown): TravelReply {
+    const seat = this.#acting(sessionId);
+    const parsed = TravelMessage.safeParse(message);
+    if (!seat || !parsed.success || !this.desk?.lands[parsed.data.to] || this.#trip) return BAD;
+    if (!seat.paces.ask.take(performance.now())) return FAST;
+    const { own, name } = seat.player;
+    if (seat.player.home !== own || !settledIn(seat)) return { ok: false, reason: 'far' };
+    if (this.#departures.has(own)) return BAD;
+    const { to } = parsed.data;
+    const timer = this.clock.setTimeout(() => void this.#depart(own), this.boardingFor);
+    this.#departures.set(own, { to, ready: new Set([seat.id]), timer });
+    this.#announce(own, 'departing', { to, driver: name, left: this.boardingFor });
+    this.#hurry(own);
+    return { ok: true };
+  }
+
+  /** 함께 떠나도 좋다 */
+  #ready(sessionId: string): TravelReply {
+    const seat = this.#acting(sessionId);
+    const departure = seat && this.#departures.get(seat.player.home);
+    if (!departure) return BAD;
+    departure.ready.add(seat.id);
+    this.#hurry(seat.player.home);
+    return { ok: true };
+  }
+
+  /** 주인이 떠나기를 그만둔다 */
+  #stay(sessionId: string): TravelReply {
+    const own = this.#acting(sessionId)?.player.own;
+    if (!own || !this.#departures.has(own)) return BAD;
+    this.#callOff(own);
+    return { ok: true };
+  }
+
+  #callOff(key: string): void {
+    this.#departures.get(key)?.timer.clear();
+    this.#departures.delete(key);
+    this.#announce(key, 'staying');
+  }
+
+  /** 모두 좋다고 했으면 기다리지 않는다 */
+  #hurry(key: string): void {
+    const departure = this.#departures.get(key);
+    if (!departure || !this.#aboard(key).every(({ id }) => departure.ready.has(id))) return;
+    void this.#depart(key);
+  }
+
+  #announce(key: string, type: 'departing' | 'staying', what?: Departing): void {
+    for (const { client } of this.#aboard(key)) client.send(type, what);
+  }
+
+  /** 차 안에 다 들어와 있고 이어져 있는 사람들. 주인이 먼저다 */
+  #aboard(key: string): Seat[] {
+    return [...this.#seats.values()]
+      .filter((seat) => seat.player.home === key && settledIn(seat) && !seat.yielded)
+      .filter(({ client }) => this.clients.includes(client))
+      .sort((a, b) => Number(b.player.own === key) - Number(a.player.own === key))
+      .slice(0, VAN_SIZE);
+  }
+
+  /**
+   * 차가 떠난다 (docs/design/03-architecture.md §5.5). 길 위의 방과 자리를 먼저 잡고, 그다음 한 트랜잭션으로 모두를 옮긴다.
+   * 그 앞에서 어긋나면 아무 일도 없던 것이고, 그 뒤로는 무슨 일이 있어도 도착할 곳에서 깬다
+   */
+  async #depart(key: string): Promise<void> {
+    const departure = this.#departures.get(key);
+    if (!departure || !this.desk || !this.#camp) return;
+    const riders = this.#aboard(key);
+    const [driver] = riders;
+    const start = this.desk.lands[departure.to]?.start;
+    // 기다리는 사이에 주인이 내렸거나 끊겼다
+    if (driver?.player.own !== key || !start) return this.#callOff(key);
+    departure.timer.clear();
+    this.#departures.delete(key);
+    const { to } = departure;
+    for (const rider of riders) rider.boarding = true;
+    let [asked, left] = [false, false];
+    try {
+      await this.reached('chosen');
+      // 이미 하던 일은 마저 끝낸다
+      await Promise.allSettled(
+        riders.flatMap(({ arranging, painting, saving }) => [arranging, painting, saving]),
+      );
+      const landing = await openRoad(to, await this.#rideOf(this.#camp, key, driver.id, riders, to, true));
+      await this.reached('opened');
+      asked = landing !== undefined;
+      left =
+        landing !== undefined &&
+        (await this.desk.depart(riders, landing.room, { zoneId: to, x: start.x, z: start.z }));
+      if (left && landing) {
+        await this.reached('left');
+        this.#sendOff(riders, landing);
+      }
+    } catch (error) {
+      console.error('차가 떠나지 못했다:', error instanceof Error ? error.message : error);
+      // 저장소가 옮겼는지 알 수 없으면 끊는다. 다시 이으면 있어야 할 곳으로 간다
+      if (asked) {
+        for (const rider of riders) this.#send(rider);
+        return;
+      }
+    }
+    if (left) return;
+    for (const rider of riders) rider.boarding = false;
+    this.#announce(key, 'staying');
+  }
+
+  async #rideOf(
+    camp: Campground,
+    key: string,
+    owner: string,
+    riders: readonly Seat[],
+    to: ZoneId,
+    whole: boolean,
+  ): Promise<Ride> {
+    const at = camp.xOf(this.state.campers.get(key)?.spot ?? LOT);
+    const passports = await Promise.all(
+      riders.map(async (rider): Promise<Passport> => {
+        const body = bodyOf(moverOf(rider.player));
+        const aboard = { owner, body: { ...body, x: body.x - at, fromX: body.fromX - at } };
+        return { ...(await this.#passportOf(rider, to)), aboard };
+      }),
+    );
+    if (!whole) return { riders: passports };
+    const van = passports.find(({ character }) => character.id === owner) ?? this.#carried?.van;
+    return { riders: passports, ...(van && { van: { character: van.character, camper: van.camper } }) };
+  }
+
+  /** 자리를 건넨다. 제때 옮겨 가지 못한 사람은 끊어, 처음부터 다시 잇게 한다 */
+  #sendOff(riders: readonly Seat[], { seats }: Landing): void {
+    riders.forEach((rider, i) => {
+      rider.client.send('board', seats[i]);
+      this.clock.setTimeout(() => this.#send(rider), CROSSING);
+    });
+  }
+
+  /** 다른 곳에서 이어야 할 접속을 끊는다 */
+  #send(seat: Seat): void {
+    const { sessionId } = seat.client;
+    if (this.#seats.get(sessionId) === seat) this.#evict(sessionId, seat, MOVED);
+  }
+
+  /** 다른 방에서 차가 온다. 차를 세우고 모두의 자리를 잡는다. 모두 앉을 수 없으면 없다 */
+  async receive({ van, riders }: Ride): Promise<string[] | undefined> {
+    const [camp, { desk }] = [this.#camp, this];
+    if (!camp || !desk) return undefined;
+    if (this.#trip && van) this.#carried = { van };
+    const [layout, outside] = await Promise.all([
+      van ? desk.layoutOf(van.camper.id) : [],
+      van && desk.outsideOf(van.camper.id),
+    ]);
+    if (this.#occupied + riders.length > this.maxClients) return undefined;
+    if (van && outside && !camp.keyOf(van.character.id)) {
+      const { id, name } = van.character;
+      const key = camp.arrive({
+        id,
+        camperId: van.camper.id,
+        name,
+        access: van.camper.access,
+        layout,
+        ...outside,
+      });
+      // 주인이 끝내 오지 않으면 떠난 차와 같이 치운다
+      camp.leave(id, performance.now());
+      void this.#fill(camp, key);
+      this.#makeRoom(camp);
+    }
+    const kept = await Promise.all(riders.map((rider) => this.admit(rider)));
+    return kept.every((one) => one !== undefined) ? kept : undefined;
+  }
+  /** 길 위의 방이 태운 차. 주인이 끊겨도 차는 도착한다 */
+  #carried: Pick<Ride, 'van'> | undefined;
+
+  /** 구경을 건너뛴다. 차 주인만 */
+  #skip(sessionId: string): TravelReply {
+    const seat = this.#acting(sessionId);
+    if (!seat || !this.#trip || !seat.player.own) return BAD;
+    this.#trip.ends = performance.now();
+    void this.#arrive(this.#trip);
+    return { ok: true };
+  }
+
+  /** 닿았다. 이어져 있는 사람을 모두 보낸다. 늦게 돌아온 사람이 있으면 다시 불린다 */
+  async #arrive(trip: { readonly to: ZoneId; landed?: string }): Promise<void> {
+    const [key] = this.state.campers.keys();
+    const owner = this.#carried?.van?.character.id;
+    const riders = key === undefined ? [] : this.#aboard(key).filter(({ boarding }) => !boarding);
+    if (!this.#camp || key === undefined || !owner || !riders.length) return;
+    for (const rider of riders) rider.boarding = true;
+    try {
+      // 차는 한 번만 내려앉는다. 뒤에 오는 사람이 또 데려가면 같은 차가 두 채널에 선다
+      const ride = await this.#rideOf(this.#camp, key, owner, riders, trip.to, trip.landed === undefined);
+      const landing = await land(trip.to, ride, trip.landed);
+      if (!landing) throw new Error('내릴 자리가 없다');
+      trip.landed ??= landing.room;
+      await this.reached('found');
+      this.#sendOff(riders, landing);
+    } catch (error) {
+      // 다음 1초에 다시 한다
+      console.error('도착하지 못했다:', error instanceof Error ? error.message : error);
+      for (const rider of riders) rider.boarding = false;
+    }
   }
 
   #unseat(sessionId: string, seat: Seat): void {
@@ -498,11 +788,22 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   }
 
   /** 권한을 잃은 접속을 내보낸다. 이 방은 더 쓸 수 없으므로 저장하지 않는다 */
-  #evict(sessionId: string, seat: Seat): void {
+  #evict(sessionId: string, seat: Seat, code = TAKEN): void {
     this.#unseat(sessionId, seat);
     if (seat.yielded) return;
     if (seat.hold) seat.hold.reject(new Error('taken'));
-    else seat.client.leave(TAKEN);
+    else seat.client.leave(code);
+  }
+
+  /** 저장소가 권한이 없다고 했다. 옮기는 중이면 스스로 내려놓은 것이다 */
+  #lost(sessionId: string, seat: Seat): void {
+    if (this.#seats.get(sessionId) === seat && !seat.boarding) this.#evict(sessionId, seat);
+  }
+
+  /** 옮기는 중인 사람은 아무것도 부탁하지 못한다 */
+  #acting(sessionId: string): Seat | undefined {
+    const seat = this.#seats.get(sessionId);
+    return seat?.boarding ? undefined : seat;
   }
 
   /** 다른 방에서 온 소식. 같은 사람의 더 새로운 권한이 생겼으면 여기의 것은 끝났다 */
@@ -514,13 +815,15 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     for (const [sessionId, seat] of this.#seats)
       if (seat.id === id && seat.epoch < epoch) this.#evict(sessionId, seat);
     // 차도 주인을 따라 그 채널로 갔다. 5분을 기다리지 않는다
-    const key = room !== this.roomId && this.#camp?.keyOf(id);
+    // 길 위의 차는 주인이 먼저 내려도 남은 사람을 태우고 있다
+    const key = room !== this.roomId && !this.#trip && this.#camp?.keyOf(id);
     if (key && this.#camp) this.#clear(this.#camp, key);
   };
 
   /** 1초마다: 주인이 오래전에 떠난 차를 치우고, 난 자리를 주차장의 차에게 준다 */
   #tidy(camp: Campground): void {
     this.desk?.parties.tidy(performance.now(), this.tidyAfter);
+    if (this.#trip) return;
     for (const key of camp.overdue(performance.now(), this.tidyAfter)) this.#clear(camp, key);
     const occupied = new Set(Array.from(this.#seats.values(), ({ player }) => player.home));
     if (camp.promote((key) => occupied.has(key))) this.#makeRoom(camp);
@@ -531,8 +834,8 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     const door = camp.home(key)?.door;
     camp.remove(key);
     this.#filling.delete(key);
-    for (const { player } of this.#seats.values())
-      if (door && player.home === key) this.#stand(camp, player, { x: door.x, z: door.outside });
+    for (const { player, boarding } of this.#seats.values())
+      if (door && player.home === key && !boarding) this.#stand(camp, player, { x: door.x, z: door.outside });
   }
 
   /** 새로 선 차에 깔린 사람은 가장 가까운 빈 곳으로 비킨다 */
@@ -568,7 +871,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
       if (same && !leaving) return;
       try {
         if (await this.desk?.savePlace(seat.id, seat.epoch, place, leaving)) seat.kept = place;
-        else if (this.#seats.get(seat.client.sessionId) === seat) this.#evict(seat.client.sessionId, seat);
+        else this.#lost(seat.client.sessionId, seat);
       } catch (error) {
         // 다음 차례에 다시 저장한다
         console.error('자리를 저장하지 못했다:', error instanceof Error ? error.message : error);
@@ -579,6 +882,10 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
 
   /** 집 안에 있으면 문 앞으로 적는다. 차 안의 자리는 저장하지 않는다 */
   #placeOf(player: Player): Place {
+    // 길 위에서는 언제 꺼져도 도착할 곳에서 깬다
+    const start = this.#trip && this.desk?.lands[this.#trip.to]?.start;
+    if (this.#trip && start)
+      return { zoneId: this.#trip.to, x: Math.fround(start.x), z: Math.fround(start.z) };
     const { within, home } = player;
     const { x, z } = footing(moverOf(player));
     const door = this.#camp?.home(home)?.door;
@@ -753,7 +1060,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
 
   /** 가방과 창고 사이로 옮긴다. DB가 받아들인 뒤에야 답한다. 답이 사라지면 같은 opId로 다시 부탁하면 된다 */
   async #stow(sessionId: string, message: unknown): Promise<ItemReply> {
-    const seat = this.#seats.get(sessionId);
+    const seat = this.#acting(sessionId);
     const parsed = StowMessage.safeParse(message);
     if (!seat || !parsed.success || !this.desk) return BAD;
     if (!seat.paces.stow.take(performance.now())) return FAST;
@@ -761,13 +1068,13 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     const done = await this.desk.stow(actorOf(seat), parsed.data);
     if (done.ok) return { ok: true, ...(await this.desk.holdingsOf(actorOf(seat))) };
     if (done.reason !== 'lost') return { ok: false, reason: done.reason };
-    if (this.#seats.get(sessionId) === seat) this.#evict(sessionId, seat);
+    this.#lost(sessionId, seat);
     return BAD;
   }
 
   /** 내 가방과 길가의 나눔 상자 사이로 옮긴다. 누구의 상자든 된다. 누가 먼저 집었는지는 저장소가 가린다 */
   async #share(sessionId: string, message: unknown): Promise<ItemReply> {
-    const seat = this.#seats.get(sessionId);
+    const seat = this.#acting(sessionId);
     const parsed = ShareMessage.safeParse(message);
     const [camp, { desk }] = [this.#camp, this];
     if (!seat || !parsed.success || !desk || !camp) return BAD;
@@ -780,7 +1087,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     await this.#fill(camp, at);
     if (!done.ok) {
       if (done.reason !== 'lost') return { ok: false, reason: done.reason };
-      if (this.#seats.get(sessionId) === seat) this.#evict(sessionId, seat);
+      this.#lost(sessionId, seat);
       return BAD;
     }
     const held = await desk.holdingsOf(actorOf(seat));
@@ -810,7 +1117,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
 
   /** 가구를 놓고 옮기고 치운다. 배치의 규칙은 저장소가 최신 배치로 따지고, 방은 사람만 살핀다 */
   async #arrange(sessionId: string, act: Arranging['act'], message: unknown): Promise<ItemReply> {
-    const seat = this.#seats.get(sessionId);
+    const seat = this.#acting(sessionId);
     const what = arrangingOf(act, message);
     if (!seat || !what) return BAD;
     if (!seat.paces.stow.take(performance.now())) return FAST;
@@ -830,7 +1137,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     const still = this.#seats.get(sessionId) === seat;
     if (!done.ok) {
       if (done.reason !== 'lost') return { ok: false, reason: done.reason };
-      if (still) this.#evict(sessionId, seat);
+      this.#lost(sessionId, seat);
       return BAD;
     }
     // 그사이 새 접속이 왔으면 그쪽이 읽은 배치가 맞다
@@ -889,13 +1196,13 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
 
   /** 내 차에 들어올 수 있는 사람을 정한다. 이미 들어와 있는 사람은 그대로 있고, 내보냈던 사람은 풀린다 */
   async #access(sessionId: string, message: unknown): Promise<CamperReply> {
-    const seat = this.#seats.get(sessionId);
+    const seat = this.#acting(sessionId);
     const parsed = AccessMessage.safeParse(message);
     if (!seat || !parsed.success || !this.desk || !this.#camp) return BAD;
     if (!seat.paces.ask.take(performance.now())) return FAST;
     const { to } = parsed.data;
     if (!(await this.desk.setCamper(actorOf(seat), { access: to }))) {
-      if (this.#seats.get(sessionId) === seat) this.#evict(sessionId, seat);
+      this.#lost(sessionId, seat);
       return BAD;
     }
     this.#camp.setAccess(seat.player.own, to);
@@ -930,7 +1237,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     what: { paint: Paint } | { exterior: Exterior },
     show: (camp: Campground, own: string) => void,
   ): Promise<CamperReply> {
-    const seat = this.#seats.get(sessionId);
+    const seat = this.#acting(sessionId);
     const [camp, { desk }] = [this.#camp, this];
     if (!seat || !desk || !camp) return BAD;
     if (!seat.paces.ask.take(performance.now())) return FAST;
@@ -938,7 +1245,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     const done = seat.painting.then(() => desk.setCamper(actorOf(seat), what));
     seat.painting = done.catch(() => {});
     if (!(await done)) {
-      if (this.#seats.get(sessionId) === seat) this.#evict(sessionId, seat);
+      this.#lost(sessionId, seat);
       return BAD;
     }
     show(camp, seat.player.own);
@@ -951,6 +1258,8 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     const parsed = KickMessage.safeParse(message);
     const target = parsed.success ? this.#seats.get(parsed.data.id) : undefined;
     if (!seat || !target || target.id === seat.id || !this.#camp) return BAD;
+    // 달리는 차에서는 내보낼 곳이 없다
+    if (this.#trip || target.boarding) return BAD;
     const { player } = target;
     if (player.home === '' || player.home !== seat.player.own) return BAD;
     if (!seat.paces.ask.take(performance.now())) return FAST;
@@ -968,7 +1277,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
 
   /** 의자나 침대나 차의 옆면에 자리를 잡는다. 한 자리에는 먼저 부탁한 한 사람만 앉는다. 걸으면 일어선다 */
   #rest(sessionId: string, message: unknown): RestReply {
-    const seat = this.#seats.get(sessionId);
+    const seat = this.#acting(sessionId);
     const parsed = RestMessage.safeParse(message);
     if (!seat || !parsed.success || !this.#camp) return BAD;
     if (!seat.paces.rest.take(performance.now())) return FAST;
@@ -1012,6 +1321,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
 
   #tick(dt: number, camp: Campground): void {
     for (const [id, seat] of this.#seats) {
+      if (seat.boarding) continue;
       const inputs = this.inputs.get(id);
       let credit = Math.min(CATCH_UP, seat.credit + REFILL);
       for (; credit >= 1; credit--) {
@@ -1042,22 +1352,47 @@ const answered = (asked: Asked): PartyReply => (asked === 'ok' ? { ok: true } : 
 
 const actorOf = ({ id, camperId, epoch }: Seat): Actor => ({ characterId: id, camperId, epoch });
 
+/** 차 안에 다 들어와 있다. 문을 지나는 중이 아니다 */
+const settledIn = ({ player }: Seat): boolean => player.within === 1 && player.way === 0;
+
 export type Zone = new () => ZoneRoom;
 
-/** 토큰을 확인하고 저장소에 이어진 방. 토큰은 방이 만들어지기 전에 확인한다 */
-export function staffed(Base: Zone, desk: Desk): Zone {
+const refuse = (reason: string): ServerError => new ServerError(ErrorCode.AUTH_FAILED, reason);
+
+/** 토큰을 확인하고 저장소에 이어진 지역의 방. 토큰은 방이 만들어지기 전에 확인한다 */
+export function staffed(Base: Zone, desk: Desk, zoneId: string): Zone {
   return class extends Base {
     protected override readonly desk = desk;
 
     static async onAuth(token: unknown): Promise<Passport> {
       const arrival = await desk.arrive(typeof token === 'string' ? token : '');
-      if (!arrival.ok) throw new ServerError(ErrorCode.AUTH_FAILED, arrival.reason);
+      if (!arrival.ok) throw refuse(arrival.reason);
       const { character, camper, blocked } = arrival;
-      const { room } = character;
+      const passport = { character, camper, blocked };
       // 서버가 갑자기 꺼졌으면 사라진 방의 번호가 남아 있다
-      if (room && (await matchMaker.driver.has(room)))
-        await matchMaker.remoteRoomCall(room, 'makeWay', [character.id]).catch(() => {});
-      return { character, camper, blocked };
+      const room = character.room && (await matchMaker.driver.findOne({ roomId: character.room }));
+      if (room) {
+        await matchMaker.remoteRoomCall(room.roomId, 'makeWay', [character.id]).catch(() => {});
+        // 달리던 차로 돌아간다
+        const kept: string | undefined =
+          room.name === ROAD_ROOM
+            ? await matchMaker.remoteRoomCall(room.roomId, 'admit', [passport]).catch(() => undefined)
+            : undefined;
+        if (kept) throw refuse(elsewhereCode({ seat: matchMaker.buildSeatReservation(room, kept) }));
+      }
+      if (character.zoneId !== zoneId) throw refuse(elsewhereCode({ zone: character.zoneId }));
+      return passport;
+    }
+  };
+}
+
+/** 저장소에 이어진 길 위의 방. 서버가 잡아 준 자리로만 들어온다 */
+export function offRoad(Base: Zone, desk: Desk): Zone {
+  return class extends Base {
+    protected override readonly desk = desk;
+
+    static async onAuth(): Promise<never> {
+      throw refuse('road');
     }
   };
 }

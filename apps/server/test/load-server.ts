@@ -61,7 +61,7 @@ class TimedRoom extends ZoneRoom {
 const say = (kind: string, what: unknown): void => console.info(`${kind} ${JSON.stringify(what)}`);
 
 const database = await freshDatabase();
-const server = await startServer({ databaseUrl: database.url, port: 0 }, TimedRoom);
+const server = await startServer({ databaseUrl: database.url, host: '127.0.0.1', port: 0 }, TimedRoom);
 const loop = monitorEventLoopDelay({ resolution: 5 });
 let cpu = process.cpuUsage();
 let began = performance.now();

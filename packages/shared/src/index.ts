@@ -17,3 +17,4 @@ export * from './sim/body.ts';
 export * from './sim/ground.ts';
 export * from './sim/move.ts';
 export * from './state/zone.ts';
+export * from './travel.ts';
