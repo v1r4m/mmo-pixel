@@ -55,7 +55,7 @@ mmo-pixel/
 
 의존 방향: `apps/* → content → shared`. `shared`는 DOM, Node, three를 모른다. `client`와 `server`는 서로 가져오지 않는다. 경계는 CI 스크립트로 검사한다.
 
-명령: `pnpm dev` · `bake` · `check`(타입, Biome, 테스트, 콘텐츠, 경계) · `shot <장면|all>` · `bots <수> <분>` · `db:migrate`
+명령: `pnpm dev` · `bake` · `check`(타입, Biome, 테스트, 콘텐츠, 경계) · `shot <장면|all>` · `bots <수> <분>` · `dev:server` · `db:up` · `db:down` · `db:generate`(스키마를 고친 뒤) · `db:migrate`. `check`의 서버 시험에는 `db:up`이 먼저 필요하다
 
 ## 3. 맵과 콘텐츠
 
@@ -166,7 +166,7 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 | `item_ledger` | op_id + line PK, character_id, item_id, delta, reason, at |
 | `reports`, `blocks` | 신고, 차단 |
 
-토큰과 복구 코드는 해시만 저장한다. 아이템 변화는 반드시 `item_ledger`와 한 트랜잭션이며, 봇 시험 끝에 **장부 합계 = 보유량 + 배치된 가구**를 대조한다.
+표는 그것을 쓰는 기능을 만들 때 더한다. 토큰과 복구 코드는 해시만 저장한다. 복구하면 토큰만 새로 나오고(옛 기기는 끊긴다) 복구 코드는 그대로다: 바꾸면 응답을 받지 못한 사람이 계정을 잃는다. 아이템 변화는 반드시 `item_ledger`와 한 트랜잭션이며, 봇 시험 끝에 **장부 합계 = 보유량 + 배치된 가구**를 대조한다.
 
 ## 7. 규모 확장 (지금은 만들지 않음)
 

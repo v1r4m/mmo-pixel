@@ -23,6 +23,15 @@
 
 ---
 
+## 2026-12-28 M2-1 완료
+- 만든 것: `compose.yaml`(PostgreSQL 17, 이 컴퓨터의 5442번에만 열림), `server/src/db`(스키마, 잠금을 건 마이그레이션), `services/auth.ts`(발급, 확인, 복구), `http/app.ts`(`POST /auth/guest`, `POST /auth/recover`, `GET /health`). 켜는 법: `pnpm dev:server`
+- **이제 `pnpm check`에는 `pnpm db:up`이 먼저 필요하다.** 없으면 그렇게 알리며 실패한다. 시험은 새 데이터베이스를 만들고 지우므로 개발 자료를 건드리지 않는다. CI에도 PostgreSQL을 넣었다(push하지 않아 CI에서는 돌려 보지 못함)
+- 표는 `accounts`, `characters`, `campers`만. 인물 이름은 대소문자를 가리지 않고 하나다. 인물과 차를 만드는 코드, 화면은 아직 없다
+- 확인: `pnpm check`(테스트 180개, 새 시험 13개). 실제 서버를 켠 채 DB를 껐다 켬 → 503 뒤 스스로 회복, SIGTERM에 종료 코드 0
+- 넘길 것: 클라이언트 접속과 토큰 보관(M2-3), 이름과 외형 고르기(M2-5). 발급 요청의 빈도 제한이 없다: 공개하기 전에 넣어야 한다
+- drizzle 0.45: 질의 오류는 `cause`에 PostgreSQL 오류(`constraint` 등)를 담는다. `migrate()`는 잠그지 않아 직접 `pg_advisory_lock`을 건다
+- 다음은 M2-2
+
 ## 2026-12-28 M1 게이트 승인, M2-0 완료
 - 사용자가 M1을 승인했다. M2의 첫 작업으로 주인공이 주변 빛을 받게 했다
 - 원인: 점광원은 거리의 제곱으로 약해져, 벽은 물들어도 4~5m 떨어진 사람은 회색으로 남았다. `people.ts`의 `tint`가 켜진 등 목록(`lamps.ts`의 `LIT`)을 읽어, 천천히 약해지는 빛을 온 쪽의 몸과 윤곽에 더한다

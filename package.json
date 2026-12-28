@@ -8,6 +8,11 @@
   },
   "scripts": {
     "dev": "pnpm bake && pnpm --filter @caravan/client dev",
+    "dev:server": "pnpm db:up && pnpm --filter @caravan/server start",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:migrate": "pnpm --filter @caravan/server migrate",
+    "db:generate": "pnpm --filter @caravan/server exec drizzle-kit generate",
     "bake": "node tools/bake/main.ts",
     "shot": "node tools/shot/main.ts",
     "check:texel": "pnpm bake && node tools/shot/texel-check.ts",
