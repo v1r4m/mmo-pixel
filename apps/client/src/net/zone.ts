@@ -1,6 +1,6 @@
 import type { ZoneId } from '@caravan/content';
 import { LANDS } from '@caravan/content';
-import type { Body, Look, Mover, Player, Seen, Steer, ZoneState } from '@caravan/shared';
+import type { Body, ChatReply, Look, Mover, Player, Said, Seen, Steer, ZoneState } from '@caravan/shared';
 import {
   advance,
   bodyOf,
@@ -53,6 +53,10 @@ export interface ZoneLink {
   readonly look: Promise<Look | undefined>;
   /** 서버의 답으로 내 자리가 고쳐질 때마다 부른다. 맞았으면 0, m */
   onCorrect(listener: (metres: number) => void): void;
+  /** 가까운 사람에게 말한다. 답이 없으면 실패한다 */
+  say(text: string): Promise<ChatReply>;
+  /** 들린 말. 내 말도 서버가 다듬은 대로 온다 */
+  onSaid(listener: (said: Said) => void): void;
   /** 끊기면 false. 다시 잇는 일은 아직 하지 않는다(ROADMAP M2-7) */
   readonly alive: boolean;
   leave(): Promise<void>;
@@ -100,6 +104,8 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
     return { body, sim };
   };
   let me: ReturnType<typeof follow> | undefined;
+  let heard: (said: Said) => void = () => {};
+  room.onMessage('chat', (said: Said) => heard(said));
   const look = new Promise<Look | undefined>((done) => {
     const check = (): void => {
       const mine = room.state?.players?.get(room.sessionId);
@@ -168,6 +174,10 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
     },
     onCorrect(next) {
       listener = next;
+    },
+    say: (text) => room.request('chat', { text }),
+    onSaid(next) {
+      heard = next;
     },
     async leave() {
       await room.leave();

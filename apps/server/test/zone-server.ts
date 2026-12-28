@@ -7,12 +7,13 @@ import { startServer } from '../src/server.ts';
 import { freshDatabase } from './database.ts';
 
 class ShovingRoom extends ZoneRoom {
-  override messages = {
-    shove: (client: { sessionId: string }, metres: number) => {
-      const player = this.state.players.get(client.sessionId);
+  override onCreate(options: Parameters<ZoneRoom['onCreate']>[0]): void {
+    super.onCreate(options);
+    this.onMessage('shove', ({ sessionId }, metres: number) => {
+      const player = this.state.players.get(sessionId);
       if (player) player.x += metres;
-    },
-  };
+    });
+  }
 }
 
 const database = await freshDatabase();

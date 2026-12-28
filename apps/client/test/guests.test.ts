@@ -5,8 +5,9 @@ import { Guests } from '../src/entities/guests.ts';
 import type { LookBank } from '../src/looks/bank.ts';
 import { Slots } from '../src/looks/slots.ts';
 import type { Neighbor } from '../src/net/zone.ts';
-import type { Tag } from '../src/ui/tags.ts';
-import { stack } from '../src/ui/tags.ts';
+import { lasting, Speech } from '../src/ui/speech.ts';
+import type { Tag } from '../src/ui/stack.ts';
+import { stack } from '../src/ui/stack.ts';
 
 /** 입은 수만 세는 옷장 */
 function counting() {
@@ -84,7 +85,7 @@ test('자리는 쓰는 동안 빼앗지 않고, 모자라면 가장 오래전에
 });
 
 test('겹치는 이름표는 한 줄까지만 밀려 올라가고, 더 밀릴 것은 감춘다', () => {
-  const tag = (x: number, y: number): Tag => ({ x, y, w: 60, h: 14 });
+  const tag = (x: number, y: number): Tag => ({ x, y, w: 60, h: 14, rise: 14 });
   expect(stack([tag(0, 100), tag(100, 100), tag(10, 100), tag(5, 95), tag(300, 0)])).toEqual([
     100,
     100,
@@ -104,4 +105,14 @@ test('겹치는 이름표는 한 줄까지만 밀려 올라가고, 더 밀릴 �
       expect(other === null || Math.abs(a.x - b.x) >= 60 || Math.abs(y - other) >= 14).toBe(true);
     });
   });
+});
+
+test('말은 읽을 만큼 떠 있다가 사라지고, 한 사람에 세 마디까지다', () => {
+  const speech = new Speech();
+  for (const [i, text] of ['하나', '둘', '셋', '넷'].entries()) speech.hear('a', text, i);
+  expect(speech.of('a', 10)).toEqual(['둘', '셋', '넷']);
+  expect(speech.of('b', 10)).toEqual([]);
+  expect(speech.of('a', 3 + lasting('넷') - 0.5)).toEqual(['넷']);
+  expect(speech.of('a', 3 + lasting('넷'))).toEqual([]);
+  expect(lasting('가'.repeat(200))).toBe(12_000);
 });

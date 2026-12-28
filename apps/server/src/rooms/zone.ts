@@ -1,9 +1,10 @@
 import type { Land } from '@caravan/content';
-import type { Command } from '@caravan/shared';
+import type { ChatReply, Command, Said } from '@caravan/shared';
 import {
   advance,
   bodyOf,
   CHANNEL_SIZE,
+  CHAT,
   copyBody,
   lookCode,
   MoveInput,
@@ -16,7 +17,9 @@ import {
 import type { Client } from '@colyseus/core';
 import { ErrorCode, Room, ServerError } from '@colyseus/core';
 import { StateView } from '@colyseus/schema';
+import { z } from 'zod';
 import type { Arrival, Character } from '../services/characters.ts';
+import { Pace, tidy } from '../systems/chat.ts';
 import { Sight } from '../systems/sight.ts';
 import { openSpot } from '../systems/spot.ts';
 
@@ -25,6 +28,10 @@ const CATCH_UP = 10;
 /** 틱마다 쌓이는 몫. 1보다 조금 커야 시계가 빠른 컴퓨터의 입력이 쌓여 늦어지지 않는다 */
 const REFILL = 1.02;
 
+/** 다듬기 전의 글. 풀어 쓴 한글과 섞인 군더더기를 봐줄 만큼만 길다 */
+const ChatMessage = z.object({ text: z.string().max(CHAT.length * 4) });
+
+const indoors = ({ within }: Player): boolean => within > 0.5;
 const finite = (value: number): number => (Number.isFinite(value) ? value : 0);
 
 /** 지역 하나의 한 채널. 이동은 모두 여기서 판정한다 */
@@ -44,6 +51,11 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   /** 접속마다 지금 처리해도 되는 입력의 수 */
   readonly #credit = new Map<string, number>();
   readonly #sights = new Map<string, Sight<Player>>();
+  readonly #paces = new Map<string, Pace>();
+
+  override messages = {
+    chat: (client: Client, message: unknown): ChatReply => this.#hear(client, message),
+  };
 
   override onCreate({ land }: { land: Land }): void {
     this.#land = land;
@@ -67,6 +79,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     this.state.players.set(client.sessionId, player);
     this.#credit.set(client.sessionId, CATCH_UP);
     this.#sights.set(client.sessionId, new Sight());
+    this.#paces.set(client.sessionId, new Pace(CHAT.burst, CHAT.window));
     client.view = new StateView();
     client.view.add(player, OWNER);
   }
@@ -75,9 +88,26 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     const player = this.state.players.get(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.#sights.delete(client.sessionId);
+    this.#paces.delete(client.sessionId);
     if (player) for (const sight of this.#sights.values()) sight.forget(player);
     client.view?.dispose();
     this.#credit.delete(client.sessionId);
+  }
+
+  /** 한 사람의 말을 그 사람이 보이고 벽으로 막히지 않은 사람들에게 전한다. 말한 사람도 다듬은 글을 받는다 */
+  #hear({ sessionId }: Client, message: unknown): ChatReply {
+    const speaker = this.state.players.get(sessionId);
+    const parsed = ChatMessage.safeParse(message);
+    const text = parsed.success ? tidy(parsed.data.text) : undefined;
+    if (!speaker || !text) return { ok: false, reason: 'bad' };
+    if (!this.#paces.get(sessionId)?.take(performance.now())) return { ok: false, reason: 'fast' };
+    const said: Said = { from: sessionId, text };
+    for (const listener of this.clients) {
+      const ears = this.state.players.get(listener.sessionId);
+      const near = ears === speaker || this.#sights.get(listener.sessionId)?.seen.has(speaker);
+      if (ears && near && indoors(ears) === indoors(speaker)) listener.send('chat', said);
+    }
+    return { ok: true };
   }
 
   /** 저마다 가까운 사람만 받게 한다 */

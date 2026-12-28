@@ -333,3 +333,27 @@ test.concurrent('먼 사람은 보내지 않고, 가까워지면 제자리에서
   expect(newcomer.room.state.players.has(newcomer.room.sessionId)).toBe(true);
   expect(newcomer.room.state.players.has(watcher.room.sessionId)).toBe(false);
 }, 20_000);
+
+test.concurrent('말은 가까운 사람에게만 다듬어져 가고, 너무 빠르거나 빈 말은 돌려보낸다', async () => {
+  const url = await wire(5, 0);
+  const [speaker, near, far] = await Promise.all([enter(url), enter(url), enter(url)]);
+  const heard = [speaker, near, far].map((link) => {
+    const texts: string[] = [];
+    link.onSaid(({ from, text }) => {
+      if (from === speaker.room.sessionId) texts.push(text);
+    });
+    return texts;
+  });
+  for (const { room } of [speaker, near]) room.send('shove', 1000);
+  await new Promise((done) => setTimeout(done, 300));
+  expect(await speaker.say('  안녕, 씨발  ')).toEqual({ ok: true });
+  for (const bad of ['', '\u200b', '가'.repeat(201)])
+    expect(await speaker.say(bad)).toEqual({ ok: false, reason: 'bad' });
+  for (const odd of [null, 7, { text: 3 }, 'text'])
+    expect(await speaker.room.request('chat', odd)).toEqual({ ok: false, reason: 'bad' });
+  const replies = await Promise.all(['2', '3', '4', '5', '6', '7'].map((text) => speaker.say(text)));
+  expect(replies.filter(({ ok }) => ok)).toHaveLength(4);
+  expect(replies.at(-1)).toEqual({ ok: false, reason: 'fast' });
+  await new Promise((done) => setTimeout(done, 200));
+  expect(heard).toEqual([['안녕, **', '2', '3', '4', '5'], ['안녕, **', '2', '3', '4', '5'], []]);
+});

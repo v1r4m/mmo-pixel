@@ -132,7 +132,7 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 | `furniture.place / move / remove` | 주인, 격자, 겹침, 문까지 통로 |
 | `box.put / box.take` | 거리, 잔량 |
 | `camper.access / camper.kick`, `travel.request / ready / skip` | 권한 |
-| `chat {channel, text}`, `emote`, `report`, `block` | 200자, 5초 5개, 금칙어 |
+| `chat {text}`(일행을 만들 때 `channel`을 더한다), `emote`, `report`, `block` | 200자, 5초 5개, 금칙어는 별표로 가림. 서로 보이고 집 안팎이 같은 사람에게만 전함 |
 
 모든 메시지는 zod로 검사하고 실패는 무시하고 센다. 아이템을 바꾸는 요청에는 `opId`(UUID)가 붙어 재전송해도 한 번만 처리된다.
 

@@ -1,4 +1,5 @@
 export * from './camper.ts';
+export * from './chat.ts';
 export * from './constants.ts';
 export * from './fittings.ts';
 export * from './furniture.ts';

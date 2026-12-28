@@ -20,7 +20,9 @@ import { watchKeys } from './input/keys.ts';
 import type { Neighbor, ZoneLink } from './net/zone.ts';
 import { STAGES } from './scenes/index.ts';
 import type { Tour } from './scenes/stage.ts';
-import { NameTags } from './ui/tags.ts';
+import { ChatBox } from './ui/chatBox.ts';
+import { Overheads } from './ui/overheads.ts';
+import { Speech } from './ui/speech.ts';
 
 declare global {
   interface Window {
@@ -85,7 +87,10 @@ async function start(host: HTMLElement): Promise<void> {
   const look = await online?.look;
   // 옷을 굽지 못해도 걷는 데는 지장이 없다. 까닭은 옷장이 적는다
   if (look) await tour?.dress?.(look).catch(() => {});
-  const tags = online && new NameTags(host);
+  const speech = new Speech();
+  const heads = online && new Overheads(host, speech);
+  const chat = online && new ChatBox(host, (text) => online.say(text));
+  online?.onSaid(({ from, text }) => speech.hear(from, text, performance.now()));
   let others: (readonly [id: string, who: Neighbor])[] = [];
   const pan = { ...stage.focus, ...params.focus };
   /** 지금 볼 곳과 다가간 정도 */
@@ -138,7 +143,12 @@ async function start(host: HTMLElement): Promise<void> {
       pitch,
     );
     picture.render(lens, size.width, size.height);
-    if (hero) tags?.update(others, hero, lens, size.height);
+    if (hero && online) {
+      const me = { ...hero, id: online.room.sessionId, name: '', look };
+      const them = others.map(([id, who]) => ({ ...who, id }));
+      heads?.update(me, them, lens, size.height, now);
+      chat?.fit(size.height);
+    }
     return lens;
   };
 
