@@ -16,6 +16,12 @@
 
 ---
 
+## 2026-12-28 M0-2 완료
+- `vendor/pixelcore`에 기준 커밋을 복사(339개, 10MB, LICENSE 포함). 해시 목록은 `vendor/pixelcore.sha256`, 출처와 갱신법은 `vendor/README.md`
+- 확인: Node에서 엔진 import와 칠하기 성공. 파일 수정·추가·삭제 모두 테스트 실패로 잡힘
+- 엔진 진입점은 `vendor/pixelcore/assets/engine/pixelcore.js`, 몸체는 `body.js`와 `body/*.js`. JS라 타입이 없으므로 경로를 변수로 둔 동적 import를 쓴다. M0-3에서 타입을 붙인 입구 하나로 모을 것
+- 호출 설명서: `node vendor/pixelcore/scripts/ref.mjs api <호출> [--all]`
+
 ## 2026-12-28 M0-1 완료
 - 워크스페이스 5개(`apps/client`, `apps/server`, `packages/shared`, `packages/content`, `tools`), TypeScript 7.1.2, Biome, Vitest, Vite
 - 확인: 새 클론에서 `pnpm i --frozen-lockfile && pnpm check` 성공, 클라이언트 빌드 성공. `shared`에서 DOM을 쓰면 타입 검사가 실패함
