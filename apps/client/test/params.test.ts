@@ -14,6 +14,7 @@ test('기본값', () => {
     focus: {},
     hero: null,
     inside: 0,
+    crowd: 0,
   });
 });
 

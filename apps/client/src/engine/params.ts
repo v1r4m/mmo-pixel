@@ -44,6 +44,8 @@ export interface Params {
   readonly hero: HeroSpot | null;
   /** 캠핑카의 앞벽이 사라진 정도, 0..1. 1이면 실내에서 시작한다 */
   readonly inside: number;
+  /** 함께 걷는 사람의 수. 성능 시험용 */
+  readonly crowd: number;
 }
 
 export function parseParams(search: string): Params {
@@ -70,7 +72,11 @@ export function parseParams(search: string): Params {
   if (hour < 0 || hour >= 24) throw new Error(`hour: 0 이상 24 미만이어야 한다 (${hour})`);
   const inside = number('inside') ?? 0;
   if (inside < 0 || inside > 1) throw new Error(`inside: 0 이상 1 이하여야 한다 (${inside})`);
+  const crowd = number('crowd') ?? 0;
+  if (!Number.isInteger(crowd) || crowd < 0 || crowd > 60)
+    throw new Error(`crowd: 0 이상 60 이하의 정수여야 한다 (${crowd})`);
   return {
+    crowd,
     scene: query.get('scene') ?? 'studio',
     seed: number('seed') ?? 1,
     hour,

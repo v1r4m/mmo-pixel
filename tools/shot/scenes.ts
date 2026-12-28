@@ -10,6 +10,8 @@ export interface ShotScene {
   seed: number;
   /** 주인공의 자리: x,z,방향,동작 */
   hero?: string;
+  /** 함께 걷는 사람의 수 */
+  crowd?: number;
   /** 앞벽이 사라진 정도, 0..1 */
   inside?: number;
   /** 멈출 순간, 초 */
@@ -98,6 +100,8 @@ export const SHOTS: readonly ShotScene[] = [
     seed: 1,
     t: 2.1,
   },
+  { id: 'crowd-night', scene: 'camper', crowd: 39, hour: 22, weather: 'clear', seed: 1, t: 2 },
+  { id: 'crowd-rain', scene: 'camper', crowd: 39, hour: 22, weather: 'rain', seed: 1, t: 2 },
   { id: 'materials-night', scene: 'materials', hour: 22, weather: 'clear', seed: 1, t: 2 },
   { id: 'materials-day', scene: 'materials', hour: 13, weather: 'clear', seed: 1, t: 2 },
   { id: 'people-night', scene: 'people', hour: 22, weather: 'clear', seed: 1, t: 2 },

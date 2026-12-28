@@ -5,7 +5,7 @@ import type { View } from './engine/framing.ts';
 import { blend, framed, viewAt } from './engine/framing.ts';
 import type { Lens } from './engine/lens.ts';
 import { onTexels, PITCH_DEG } from './engine/lens.ts';
-import type { Measurement } from './engine/measure.ts';
+import type { Measurement, Pace } from './engine/measure.ts';
 import { measure } from './engine/measure.ts';
 import { parseParams } from './engine/params.ts';
 import { createPicture } from './engine/pipeline.ts';
@@ -28,7 +28,7 @@ declare global {
           frames: number;
           tier: Tier;
           hero: Hero | undefined;
-          measure(frames: number): Promise<Measurement>;
+          measure(frames: number, pace?: Pace): Promise<Measurement>;
         }
       | { error: string };
   }
@@ -115,14 +115,26 @@ async function start(host: HTMLElement): Promise<void> {
     }
     window.__caravan = { backend, lens, frames: ++frames, tier, hero, measure: measureAlone };
   };
-  const measureAlone = async (count: number): Promise<Measurement> => {
+  const measureAlone = async (count: number, pace?: Pace): Promise<Measurement> => {
     await renderer.setAnimationLoop(null);
     try {
-      return await measure(renderer, renderFrame, count);
+      return await measure(renderer, renderFrame, count, pace);
     } finally {
       await renderer.setAnimationLoop(loop);
     }
   };
+  if (tour?.indoors && hero) {
+    // 실내 재질은 처음 그릴 때 만들어져 문 앞에서 한 번 멈칫한다. 시작할 때 미리 그려 둔다
+    const start = hero;
+    // 프레임 번호를 넘기지 않으면 three는 두 번째부터 장면을 그리지 않는다
+    for (const within of [0.5, 1]) {
+      hero = { ...start, within };
+      renderer.updateFrame();
+      renderFrame();
+    }
+    hero = start;
+    drawn = 0;
+  }
   await renderer.setAnimationLoop(loop);
 }
 

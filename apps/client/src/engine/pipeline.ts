@@ -137,7 +137,8 @@ export function createPicture(
     });
     const halo = bloom(glow, BLOOM.strength, BLOOM.radius, BLOOM.threshold).setResolutionScale(0.25);
     let beams: Node<'vec3'> | undefined;
-    if (quality.rays) {
+    // 세기가 0이면 만들지 않는다: 보이지 않아도 20번씩 그림자를 읽는다
+    if (quality.rays && fog.rays !== 0) {
       const source = new Rays(air.key, air.now.from);
       rays = source;
       const drawn = blurred(

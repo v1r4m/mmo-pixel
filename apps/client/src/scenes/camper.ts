@@ -3,6 +3,7 @@ import type { Zone } from '../engine/framing.ts';
 import { Lamp } from '../engine/lamps.ts';
 import type { Params } from '../engine/params.ts';
 import { mirrored } from '../engine/wet.ts';
+import { Crowd, strangers } from '../entities/crowd.ts';
 import type { Block, Ground, Hero } from '../entities/hero.ts';
 import { pass, standing, stepped } from '../entities/hero.ts';
 import { LookBank } from '../looks/bank.ts';
@@ -125,18 +126,22 @@ export async function createCamp(params: Params): Promise<Stage> {
   set.shelter({ low, high, opened: camper.gone });
   set.scene.add(mirrored(await createSkyline(set.air.now)));
 
-  const bank = new LookBank(8);
+  const bank = new LookBank(8 + params.crowd);
   const worn = DEFAULT_LOOKS.map((look) => bank.wear(look));
   await Promise.all(worn.map(({ ready }) => ready));
   const cast = CAST.flatMap(({ look, x, y, z, way, clip }): Person[] => {
     const seat = worn[look]?.worn;
     return seat ? [{ worn: seat, x, y, z, heading: way * EIGHTH, clip, phase: 0 }] : [];
   });
-  const people = new People(bank, cast.length);
+  const crowd = new Crowd(bank, strangers(params.crowd, params.seed), STREET, params.seed);
+  await crowd.ready;
+  const everyone = [...cast, ...crowd.people];
+  const people = new People(bank, everyone.length);
   set.scene.add(mirrored(people.object));
   const stage = await set.finish({ x: 0, y: 3.1, z: 0 }, -2, (t) => {
     sign.update(t);
-    people.update(cast);
+    crowd.update(t);
+    people.update(everyone);
   });
   if (stage.lamps) camper.wire([...set.air.ambient, ...stage.lamps.fixed(HOME_SLOTS)]);
   const [resident] = cast;

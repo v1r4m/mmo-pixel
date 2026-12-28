@@ -14,6 +14,8 @@ export interface Measurement {
   readonly cpu: Timing;
   readonly drawCalls: number;
   readonly triangles: number;
+  /** 텍스처와 그림 버퍼가 차지하는 메모리, MB */
+  readonly textureMb: number;
 }
 
 export function summarize(samples: readonly number[]): Timing {
@@ -22,11 +24,18 @@ export function summarize(samples: readonly number[]): Timing {
   return { median: at(0.5), p95: at(0.95) };
 }
 
-/** 화면 주사율에 묶이지 않는 실제 비용을 잰다. */
+/**
+ * screen: 화면 주기에 맞춰 그린다. 실제로 겪는 값이지만, 쉬는 동안 기기가 클럭을 낮추면 같은 일도 두 배까지 느리게 잰다.
+ * busy: 쉬지 않고 이어 그린다. 코드를 견줄 때 쓴다.
+ */
+export type Pace = 'screen' | 'busy';
+
+/** 한 화면을 만드는 비용을 잰다 */
 export async function measure(
   renderer: WebGPURenderer,
   renderFrame: () => void,
   frames: number,
+  pace: Pace = 'screen',
 ): Promise<Measurement> {
   const timer = new GPUTimer(renderer);
   const gpu: number[] = [];
@@ -35,7 +44,9 @@ export async function measure(
   let triangles = 0;
   const warmup = 10;
   for (let i = 0; i < frames + warmup; i++) {
-    await new Promise(requestAnimationFrame);
+    if (pace === 'screen') await new Promise(requestAnimationFrame);
+    // three는 프레임 번호가 바뀌어야 장면을 다시 그린다. 화면 주기를 기다리지 않으면 직접 넘긴다
+    else renderer.updateFrame();
     timer.begin();
     const start = performance.now();
     renderFrame();
@@ -47,5 +58,12 @@ export async function measure(
     cpu.push(spent);
     if (result) gpu.push(result.delta);
   }
-  return { frames, gpu: gpu.length ? summarize(gpu) : null, cpu: summarize(cpu), drawCalls, triangles };
+  return {
+    frames,
+    gpu: gpu.length ? summarize(gpu) : null,
+    cpu: summarize(cpu),
+    drawCalls,
+    triangles,
+    textureMb: renderer.info.memory.texturesSize / 2 ** 20,
+  };
 }

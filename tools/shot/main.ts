@@ -1,6 +1,6 @@
 /**
  * 기준 장면 캡처.
- *   pnpm shot <id|all> [--view final,albedo,normal,light] [--size 1920x1080] [--webgl2] [--quality high|mid|low] [--measure 120] [--twice]
+ *   pnpm shot <id|all> [--view final,albedo,normal,light] [--size 1920x1080] [--webgl2] [--quality high|mid|low] [--measure 120 [--pace busy|screen]] [--twice]
  * 결과: shots/<id>-<보기>[-webgl2][-mid|-low].png. 콘솔 오류나 경고가 있으면 실패한다.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -18,6 +18,7 @@ const { values, positionals } = parseArgs({
     webgl2: { type: 'boolean', default: false },
     quality: { type: 'string', default: 'high' },
     measure: { type: 'string', default: '0' },
+    pace: { type: 'string', default: 'busy' },
     twice: { type: 'boolean', default: false },
   },
 });
@@ -54,6 +55,7 @@ await withPage(async (page) => {
       });
       for (const [axis, value] of Object.entries(shot.focus ?? {})) query.set(axis, String(value));
       if (shot.hero) query.set('hero', shot.hero);
+      if (shot.crowd) query.set('crowd', String(shot.crowd));
       if (shot.inside !== undefined) query.set('inside', String(shot.inside));
       if (values.webgl2) query.set('webgl2', '');
 
@@ -87,10 +89,11 @@ await withPage(async (page) => {
           cpu: { median: number; p95: number };
           drawCalls: number;
           triangles: number;
-        }>(`window.__caravan.measure(${Number(values.measure)})`);
+          textureMb: number;
+        }>(`window.__caravan.measure(${Number(values.measure)}, '${values.pace}')`);
         const gpu = m.gpu ? ms(m.gpu) : '측정 불가';
         console.log(
-          `      GPU ${gpu} · CPU ${ms(m.cpu)} (중앙값 / p95) · 그리기 ${m.drawCalls} · 삼각형 ${m.triangles}`,
+          `      GPU ${gpu} · CPU ${ms(m.cpu)} (중앙값 / p95) · 그리기 ${m.drawCalls} · 삼각형 ${m.triangles} · 텍스처 ${m.textureMb.toFixed(0)}MB`,
         );
       }
     }
