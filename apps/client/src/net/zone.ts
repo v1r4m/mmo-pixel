@@ -26,7 +26,7 @@ import {
   standing,
 } from '@caravan/shared';
 import type { Room } from '@colyseus/sdk';
-import { Client, Predict } from '@colyseus/sdk';
+import { Client, CloseCode, Predict } from '@colyseus/sdk';
 
 /** 남을 이만큼 과거로 그린다, ms. 전송 두 번 치라 한 번쯤 늦어도 끊기지 않는다 */
 const BEHIND = 100;
@@ -77,8 +77,14 @@ export interface ZoneLink {
   about(id: string): Promise<PersonReply>;
   block(id: string, on: boolean): Promise<PersonReply>;
   report(id: string, reason: ReportReason): Promise<PersonReply>;
-  /** 끊기면 false. 다시 잇는 일은 아직 하지 않는다(ROADMAP M2-7) */
+  /** 끊기면 false. 다시 잇는 일은 `session.ts`가 새 접속으로 한다 */
   readonly alive: boolean;
+  /** 끊기면 닫기 번호로 끝난다 */
+  readonly gone: Promise<number>;
+  /** 서버가 답하는 데 걸린 시간을 알려 준다. 답이 없으면 부르지 않는다 */
+  ping(answered: () => void): void;
+  /** 답이 없는 회선을 버린다. 브라우저가 끊긴 것을 알 때까지 기다리지 않는다 */
+  cut(): void;
   leave(): Promise<void>;
 }
 
@@ -94,9 +100,14 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
   const room = await client.joinOrCreate<ZoneState>(zone);
   room.reconnection.enabled = false;
   let alive = true;
-  room.onLeave(() => {
-    alive = false;
+  let end: (code: number) => void = () => {};
+  const gone = new Promise<number>((done) => {
+    end = (code) => {
+      alive = false;
+      done(code);
+    };
   });
+  room.onLeave((code) => end(code));
   const predict = Predict.get(room, { mode: 'lerp', delay: BEHIND });
   predict.attachAll('players', { mode: 'lerp', fields: ['x', 'y', 'z', 'within'], snap: FAR });
   const input = room.input({ type: MoveInput, mode: 'reliable' });
@@ -163,6 +174,12 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
   return {
     room,
     look,
+    gone,
+    ping: (answered) => room.ping(answered),
+    cut() {
+      end(CloseCode.ABNORMAL_CLOSURE);
+      room.connection.close();
+    },
     frame(now, steer) {
       clock = now;
       const due = predict.tick(now);

@@ -6,3 +6,8 @@ export const TICK_RATE = 20;
 
 /** 지역 한 채널에 함께 있는 사람의 수 */
 export const CHANNEL_SIZE = 40;
+
+/** 끊긴 사람의 자리를 비워 두는 시간, 초. 화면도 이만큼 다시 이으려 한다 */
+export const HOLD = 30;
+/** 같은 사람이 다른 곳에서 들어와 끊을 때의 WebSocket 닫기 번호. 다시 이으면 서로 밀어내므로 잇지 않는다 */
+export const TAKEN = 4409;

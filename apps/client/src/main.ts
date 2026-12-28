@@ -17,6 +17,7 @@ import { createSurface } from './engine/renderer.ts';
 import type { Hero } from './entities/hero.ts';
 import { follow, walk } from './entities/hero.ts';
 import { watchKeys } from './input/keys.ts';
+import type { Session, Standing } from './net/session.ts';
 import type { Neighbor, ZoneLink } from './net/zone.ts';
 import { STAGES } from './scenes/index.ts';
 import type { Tour } from './scenes/stage.ts';
@@ -55,16 +56,32 @@ const SERVER: string =
   import.meta.env.VITE_SERVER ?? (import.meta.env.DEV ? `http://${location.hostname}:2567` : location.origin);
 
 /** 함께 걷는 지역이면 서버에 잇는다. 자리를 정해 둔 견본과 캡처는 혼자다 */
-async function link({ zone }: Tour, params: Params): Promise<ZoneLink | undefined> {
+async function link(
+  { zone }: Tour,
+  params: Params,
+  greet: (link: ZoneLink) => void,
+): Promise<Session | undefined> {
   if (!zone || params.alone || params.frozenAt !== null || params.hero || params.inside > 0) return undefined;
   try {
-    const { joinZone, within } = await import('./net/join.ts');
-    return await within(PATIENCE, joinZone(SERVER, zone, localStorage));
+    const [{ joinZone, within }, { Session }] = await Promise.all([
+      import('./net/join.ts'),
+      import('./net/session.ts'),
+    ]);
+    const join = () => joinZone(SERVER, zone, localStorage);
+    return new Session(await within(PATIENCE, join()), join, greet);
   } catch (error) {
     console.info('서버에 잇지 못해 혼자 걷는다:', error instanceof Error ? error.message : error);
     return undefined;
   }
 }
+
+/** 이어지지 않은 동안 알리는 글 */
+const NEWS: Readonly<Record<Standing, string>> = {
+  on: '',
+  lost: '다시 잇는 중이에요…',
+  taken: '다른 창에서 들어와 이 창은 쉬고 있어요. 새로 고치면 여기로 옮겨요',
+  alone: '서버와 끊겨 혼자 걷고 있어요. 새로 고치면 다시 이어요',
+};
 
 async function start(host: HTMLElement): Promise<void> {
   const params = parseParams(location.search);
@@ -85,26 +102,29 @@ async function start(host: HTMLElement): Promise<void> {
   const steer = watchKeys();
   const { walk: tour } = stage;
   let hero = tour?.start;
-  const online = tour && (await link(tour, params));
-  const look = await online?.look;
+  const speech = new Speech();
+  const session =
+    tour &&
+    (await link(tour, params, (link) => {
+      link.onSaid(({ from, text }) => speech.hear(from, text, performance.now()));
+      link.onEmoted(({ from, kind }) => speech.hear(from, kind, performance.now()));
+    }));
+  const look = await session?.link.look;
   // 옷을 굽지 못해도 걷는 데는 지장이 없다. 까닭은 옷장이 적는다
   if (look) await tour?.dress?.(look).catch(() => {});
-  const speech = new Speech();
-  const heads = online && new Overheads(host, speech);
-  const chat = online && new ChatBox(host, (text) => online.say(text));
-  online?.onSaid(({ from, text }) => speech.hear(from, text, performance.now()));
-  online?.onEmoted(({ from, kind }) => speech.hear(from, kind, performance.now()));
+  const heads = session && new Overheads(host, speech);
+  const chat = session && new ChatBox(host, (text) => session.link.say(text));
   const emotes =
-    online &&
+    session &&
     new EmoteBar(host, (kind) => {
-      online.emote(kind).then(
+      session.link.emote(kind).then(
         (reply) => {
           if (!reply.ok && reply.reason === 'fast') chat?.tell('조금 천천히 해 주세요');
         },
         () => {},
       );
     });
-  const menu = online && new PersonMenu(host, renderer.domElement, online);
+  const menu = session && new PersonMenu(host, renderer.domElement, () => session.link);
   let others: (readonly [id: string, who: Neighbor])[] = [];
   const pan = { ...stage.focus, ...params.focus };
   /** 지금 볼 곳과 다가간 정도 */
@@ -115,14 +135,20 @@ async function start(host: HTMLElement): Promise<void> {
       pan.z += keys.z * PAN * dt;
       return { focus: pan, pitch: stage.pitch ?? PITCH_DEG, near: 0 };
     }
-    if (online?.alive) {
-      const next = online.frame(now, keys);
+    const standing = session?.standing ?? 'alone';
+    if (session?.link.alive) {
+      const next = session.link.frame(now, keys);
       if (next) hero = follow(hero, next, dt);
-    } else if (params.frozenAt === null) hero = walk(hero, keys, dt, tour.place);
-    if (online) {
-      // 끊기면 남들은 떠난 것으로 본다. 멈춰 선 허깨비를 남기지 않는다
-      others = online.alive ? [...online.others()] : [];
+    } else if (standing === 'alone') {
+      if (params.frozenAt === null) hero = walk(hero, keys, dt, tour.place);
+    } else hero = follow(hero, { ...hero, gait: 'idle' }, dt); // 여기서 걸어도 서버의 자리로 되돌아간다
+    if (session) {
+      // 다시 잇는 동안에는 남들이 본 자리에 서 있는다. 포기하면 떠난 것으로 본다: 허깨비를 남기지 않는다
+      if (session.link.alive) others = [...session.link.others()];
+      else if (standing === 'lost') others = others.map(([id, who]) => [id, { ...who, gait: 'idle' }]);
+      else others = [];
       tour.meet?.(others, dt, t);
+      chat?.keep(NEWS[standing]);
     }
     heroAt.value.set(hero.x, hero.y + 0.95, hero.z);
     tour.show(hero.clip === 'idle' ? { ...hero, phase: t / 3.6 } : hero);
@@ -157,8 +183,8 @@ async function start(host: HTMLElement): Promise<void> {
       pitch,
     );
     picture.render(lens, size.width, size.height);
-    if (hero && online) {
-      const me = { ...hero, id: online.room.sessionId, name: '', look };
+    if (hero && session) {
+      const me = { ...hero, id: session.link.room.sessionId, name: '', look };
       const them = others.map(([id, who]) => ({ ...who, id }));
       heads?.update(me, them, lens, size.height, now);
       chat?.fit(size.height);
@@ -184,7 +210,7 @@ async function start(host: HTMLElement): Promise<void> {
       frames: ++frames,
       tier,
       hero,
-      online: online?.alive ?? false,
+      online: session?.link.alive ?? false,
       others: () => others.map(([id, { x, z }]) => [id, x, z] as const),
       measure: measureAlone,
     };

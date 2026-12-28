@@ -15,6 +15,8 @@ export class ChatBox {
   #height = 0;
   #ratio = 0;
   #hint: ReturnType<typeof setTimeout>;
+  /** 다른 알림이 없는 동안 떠 있는 글 */
+  #steady = '';
 
   constructor(host: HTMLElement, say: (text: string) => Promise<ChatReply>) {
     this.#say = say;
@@ -32,7 +34,7 @@ export class ChatBox {
     addEventListener('keydown', this.#key);
     // 다른 곳을 눌러 떠나도 닫는다
     this.#input.addEventListener('blur', () => {
-      this.#note.textContent = '';
+      this.#note.textContent = this.#steady;
       this.#input.style.opacity = '0';
     });
   }
@@ -80,6 +82,13 @@ export class ChatBox {
     this.#show(true, WHY[reply.reason]);
   }
 
+  /** 바뀔 때까지 알린다. 비우면 거둔다 */
+  keep(note: string): void {
+    if (note === this.#steady) return;
+    this.#steady = note;
+    this.#show(this.#open, '');
+  }
+
   /** 잠깐 알린다 */
   tell(note: string): void {
     this.#show(this.#open, note);
@@ -88,7 +97,7 @@ export class ChatBox {
 
   #show(open: boolean, note: string): void {
     clearTimeout(this.#hint);
-    this.#note.textContent = note;
+    this.#note.textContent = note || this.#steady;
     this.#input.style.opacity = open ? '1' : '0';
     if (open) this.#input.focus();
     else this.#input.blur();

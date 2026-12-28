@@ -5,9 +5,11 @@
 import { reports } from '../src/db/schema.ts';
 import { ZoneRoom } from '../src/rooms/zone.ts';
 import { startServer } from '../src/server.ts';
-import { freshDatabase } from './database.ts';
+import { freshDatabase, openDatabase } from './database.ts';
 
 class ShovingRoom extends ZoneRoom {
+  protected override readonly saveEvery = 1000;
+  protected override readonly holdFor = 3;
   override onCreate(options: Parameters<ZoneRoom['onCreate']>[0]): void {
     super.onCreate(options);
     this.onMessage('shove', ({ sessionId }, metres: number) => {
@@ -18,9 +20,11 @@ class ShovingRoom extends ZoneRoom {
   }
 }
 
-const database = await freshDatabase();
-const server = await startServer({ databaseUrl: database.url, port: 0 }, ShovingRoom);
-console.info(`PORT ${server.port}`);
+// 강제로 꺼진 서버를 되살리는 시험은 앞 서버의 저장소와 포트를 물려준다
+const { ZONE_DB, ZONE_PORT } = process.env;
+const database = await (ZONE_DB ? openDatabase(ZONE_DB) : freshDatabase());
+const server = await startServer({ databaseUrl: database.url, port: Number(ZONE_PORT ?? 0) }, ShovingRoom);
+console.info(`PORT ${server.port}\nDB ${database.url}`);
 process.stdin.resume();
 process.stdin.on('end', async () => {
   await server.close();

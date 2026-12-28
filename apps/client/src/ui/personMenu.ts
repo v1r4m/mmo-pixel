@@ -36,13 +36,17 @@ export function pick(
 /** 사람을 누르면 뜨는 작은 창: 말 가리기와 신고 */
 export class PersonMenu {
   readonly #panel = document.createElement('div');
-  readonly #link: Pick<ZoneLink, 'about' | 'block' | 'report'>;
+  readonly #link: () => Pick<ZoneLink, 'about' | 'block' | 'report'>;
   readonly #canvas: HTMLElement;
   #scene: { me: Head; others: readonly Head[]; lens: Lens; height: number } | undefined;
   /** 열 때마다 는다. 늦게 온 답이 다른 사람의 창을 고치지 않게 한다 */
   #turn = 0;
 
-  constructor(host: HTMLElement, canvas: HTMLElement, link: Pick<ZoneLink, 'about' | 'block' | 'report'>) {
+  constructor(
+    host: HTMLElement,
+    canvas: HTMLElement,
+    link: () => Pick<ZoneLink, 'about' | 'block' | 'report'>,
+  ) {
     this.#link = link;
     this.#canvas = canvas;
     this.#panel.setAttribute('role', 'dialog');
@@ -84,7 +88,7 @@ export class PersonMenu {
   async #open({ id, name }: Head, x: number, y: number): Promise<void> {
     this.#close();
     const turn = this.#turn;
-    const reply = await this.#ask(this.#link.about(id));
+    const reply = await this.#ask(this.#link().about(id));
     if (turn !== this.#turn) return;
     const px = letterScale(this.#scene?.height ?? 1080) / devicePixelRatio;
     const wide = 130 * px;
@@ -102,7 +106,7 @@ export class PersonMenu {
       [
         blocked ? '다시 듣기' : '말 가리기',
         () =>
-          this.#run(name, this.#link.block(id, !blocked), (now) =>
+          this.#run(name, this.#link().block(id, !blocked), (now) =>
             this.#home(id, name, now, now ? '이제 말이 보이지 않아요' : '다시 말이 보여요'),
           ),
       ],
@@ -115,7 +119,7 @@ export class PersonMenu {
                 [
                   label,
                   () =>
-                    this.#run(name, this.#link.report(id, reason), (now) =>
+                    this.#run(name, this.#link().report(id, reason), (now) =>
                       this.#home(id, name, now, '신고했어요. 고마워요'),
                     ),
                 ] as const,

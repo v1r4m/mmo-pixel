@@ -5,14 +5,17 @@ import {
   bodyOf,
   CHANNEL_SIZE,
   CHAT,
+  commandOf,
   copyBody,
   EMOTES,
+  HOLD,
   lookCode,
   MoveInput,
   OWNER,
   Player,
   REPORT_REASONS,
   standing,
+  TAKEN,
   TICK_RATE,
   ZoneState,
 } from '@caravan/shared';
@@ -21,6 +24,7 @@ import { ErrorCode, Room, ServerError } from '@colyseus/core';
 import { StateView } from '@colyseus/schema';
 import { z } from 'zod';
 import type { Arrival, Passport } from '../services/characters.ts';
+import type { Lease, Place } from '../services/leases.ts';
 import type { Report } from '../services/social.ts';
 import { clean, mask, Pace } from '../systems/chat.ts';
 import { Sight } from '../systems/sight.ts';
@@ -55,11 +59,21 @@ const REPORTS = [3, 60_000] as const;
 interface Seat {
   readonly id: string;
   readonly player: Player;
+  readonly client: Client;
+  /** 이 방이 가진 권한의 번호 */
+  readonly epoch: number;
   readonly sight: Sight<Player>;
   /** 말을 가린 사람들의 번호 */
   readonly blocked: Set<string>;
   /** 지금 처리해도 되는 입력의 수 */
   credit: number;
+  /** 입력 없이 지난 틱 */
+  quiet: number;
+  /** 끊긴 동안 자리를 맡아 둔 것 */
+  hold?: ReturnType<ZoneRoom['allowReconnection']>;
+  /** 마지막으로 저장한 자리와, 차례로 줄 선 저장 */
+  kept: Place;
+  saving: Promise<void>;
   readonly paces: { readonly talk: Pace; readonly ask: Pace; readonly report: Pace };
   /** 최근에 한 말과 그것을 들은 사람들 */
   said: { readonly at: number; readonly text: string; readonly heard: ReadonlySet<string> }[];
@@ -70,7 +84,18 @@ export interface Desk {
   arrive(token: string): Promise<Arrival>;
   setBlocked(characterId: string, targetId: string, on: boolean): Promise<void>;
   fileReport(report: Report): Promise<void>;
+  claimLease(characterId: string, owner: string): Promise<Lease>;
+  /** 권한을 잃었으면 false */
+  savePlace(characterId: string, epoch: number, place: Place, leaving?: boolean): Promise<boolean>;
 }
+
+/** 자리를 저장하는 간격, ms. 서버가 갑자기 꺼지면 이만큼까지 되돌아간다 */
+const SAVE = 30_000;
+/** 권한의 소식을 나누는 통로 */
+const LEASES = 'leases';
+/** 늦게 도착한 접속이 이미 밀려났는지 알 수 있게, 들은 소식을 기억하는 시간, ms */
+const NEWS = 60_000;
+const STILL = commandOf({ x: 0, z: 0, slow: false });
 
 const BAD = { ok: false, reason: 'bad' } as const;
 const FAST = { ok: false, reason: 'fast' } as const;
@@ -97,6 +122,11 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   readonly #seats = new Map<string, Seat>();
   /** 방금 나간 사람들. 신고할 때만 찾는다 */
   readonly #left = new Map<string, Seat>();
+  /** 사람마다 들은 가장 새로운 권한의 번호 */
+  readonly #news = new Map<string, number>();
+  /** 시험은 더 자주 저장하고 덜 기다린다 */
+  protected readonly saveEvery: number = SAVE;
+  protected readonly holdFor: number = HOLD;
 
   override messages = {
     chat: ({ sessionId }: Client, message: unknown) => this.#chat(sessionId, message),
@@ -115,23 +145,44 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     }, TICK_RATE);
     // 상태는 틱이 끝나자마자 보낸다. 따로 도는 시계에 맡기면 빈 전송과 두 틱을 묶은 전송이 섞인다
     this.patchRate = null;
+    void this.presence.subscribe(LEASES, this.#hearLease);
+    this.clock.setInterval(() => {
+      for (const seat of this.#seats.values()) void this.#save(seat);
+    }, this.saveEvery);
   }
 
-  override onJoin(client: Client, _options: unknown, { character, blocked }: Passport): void {
-    if (!this.#land) throw new Error('지역이 정해지지 않은 방이다');
-    const { place, start } = this.#land;
-    const { x, z } = openSpot(place.street, start, this.state.players.values());
+  override onDispose(): void {
+    void this.presence.unsubscribe(LEASES, this.#hearLease);
+  }
+
+  override async onJoin(client: Client, _options: unknown, { character, blocked }: Passport): Promise<void> {
+    if (!this.#land || !this.desk) throw new Error('지역이나 저장소가 정해지지 않은 방이다');
+    const { id, name, look } = character;
+    const lease = await this.desk.claimLease(id, this.roomId);
+    // 기다리는 사이에 더 늦은 접속이 권한을 가져갔다
+    if ((this.#news.get(id) ?? 0) > lease.epoch) throw new ServerError(TAKEN, 'taken');
     const player = new Player();
-    copyBody(player, bodyOf(standing(x, z, start.heading)));
-    player.name = character.name;
-    player.look = lookCode(character.look);
+    const before = [...this.#seats].find(([, seat]) => seat.id === id);
+    if (before) {
+      // 새로 고침이나 다시 이은 것이다. 집 안이든 구르는 중이든 그대로 잇는다
+      copyBody(player, before[1].player);
+      this.#evict(...before);
+    } else copyBody(player, bodyOf(this.#arrival(this.#land, lease)));
+    void this.presence.publish(LEASES, { id, epoch: lease.epoch });
+    player.name = name;
+    player.look = lookCode(look);
     this.state.players.set(client.sessionId, player);
     this.#seats.set(client.sessionId, {
-      id: character.id,
+      id,
       player,
+      client,
+      epoch: lease.epoch,
       sight: new Sight(),
       blocked: new Set(blocked),
       credit: CATCH_UP,
+      quiet: 0,
+      kept: lease,
+      saving: Promise.resolve(),
       paces: {
         talk: new Pace(CHAT.burst, CHAT.window),
         ask: new Pace(...ASKS),
@@ -143,15 +194,80 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     client.view.add(player, OWNER);
   }
 
-  override onLeave({ sessionId, view }: Client): void {
-    const seat = this.#seats.get(sessionId);
-    this.state.players.delete(sessionId);
-    view?.dispose();
+  /** 저장해 둔 자리의 가장 가까운 빈 곳 */
+  #arrival({ place, start }: Land, { zoneId, x, z }: Place): ReturnType<typeof standing> {
+    const from = zoneId === this.roomName ? { x, z } : start;
+    const spot = openSpot(place.street, from, this.state.players.values());
+    return standing(spot.x, spot.z, start.heading);
+  }
+
+  /** 끊긴 사람은 그 자리에 서 있는다. 돌아오는 것은 새 접속이 `onJoin`에서 자리를 물려받는 것이다 */
+  override onDrop(client: Client): void {
+    const seat = this.#seats.get(client.sessionId);
     if (!seat) return;
+    void this.#save(seat);
+    // 정원의 한 자리를 맡아 두고, 때가 되면 `onLeave`를 부르게 한다
+    seat.hold = this.allowReconnection(client, this.holdFor);
+    seat.hold.catch(() => {});
+  }
+
+  override async onLeave({ sessionId, view }: Client): Promise<void> {
+    view?.dispose();
+    const seat = this.#seats.get(sessionId);
+    if (!seat) return;
+    this.#unseat(sessionId, seat);
+    await this.#save(seat, true);
+  }
+
+  #unseat(sessionId: string, seat: Seat): void {
+    this.state.players.delete(sessionId);
     this.#seats.delete(sessionId);
     for (const { sight } of this.#seats.values()) sight.forget(seat.player);
     this.#left.set(sessionId, seat);
     this.clock.setTimeout(() => this.#left.delete(sessionId), LINGER);
+  }
+
+  /** 권한을 잃은 접속을 내보낸다. 이 방은 더 쓸 수 없으므로 저장하지 않는다 */
+  #evict(sessionId: string, seat: Seat): void {
+    this.#unseat(sessionId, seat);
+    if (seat.hold) seat.hold.reject(new Error('taken'));
+    else seat.client.leave(TAKEN);
+  }
+
+  /** 다른 방에서 온 소식. 같은 사람의 더 새로운 권한이 생겼으면 여기의 것은 끝났다 */
+  readonly #hearLease = ({ id, epoch }: { id: string; epoch: number }): void => {
+    this.#news.set(id, Math.max(epoch, this.#news.get(id) ?? 0));
+    this.clock.setTimeout(() => {
+      if (this.#news.get(id) === epoch) this.#news.delete(id);
+    }, NEWS);
+    for (const [sessionId, seat] of this.#seats)
+      if (seat.id === id && seat.epoch < epoch) this.#evict(sessionId, seat);
+  };
+
+  /** 자리를 저장한다. 한 사람의 저장은 차례로 한다: 앞의 것이 늦게 닿아 새 자리를 덮지 않게 한다 */
+  #save(seat: Seat, leaving = false): Promise<void> {
+    seat.saving = seat.saving.then(async () => {
+      const place = this.#placeOf(seat.player);
+      const { kept } = seat;
+      const same = place.x === kept.x && place.z === kept.z && place.zoneId === kept.zoneId;
+      if (same && !leaving) return;
+      try {
+        if (await this.desk?.savePlace(seat.id, seat.epoch, place, leaving)) seat.kept = place;
+        else if (this.#seats.get(seat.client.sessionId) === seat) this.#evict(seat.client.sessionId, seat);
+      } catch (error) {
+        // 다음 차례에 다시 저장한다
+        console.error('자리를 저장하지 못했다:', error instanceof Error ? error.message : error);
+      }
+    });
+    return seat.saving;
+  }
+
+  /** 집 안에 있으면 문 앞으로 적는다. 차 안의 자리는 차와 함께 저장한다(ROADMAP M3) */
+  #placeOf({ x, z, within }: Player): Place {
+    const door = this.#land?.place.home?.door;
+    // 저장소의 열은 32비트다. 줄여서 견주어야 서 있는 사람을 다시 쓰지 않는다
+    const at = within > 0 && door ? { x: door.x, z: door.outside } : { x, z };
+    return { zoneId: this.roomName, x: Math.fround(at.x), z: Math.fround(at.z) };
   }
 
   #chat(sessionId: string, message: unknown): ChatReply {
@@ -265,9 +381,12 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
       for (; credit >= 1; credit--) {
         const command: Command | undefined = inputs.next();
         if (!command) break;
+        seat.quiet = 0;
         advance(seat.player, command, dt, place);
       }
       seat.credit = credit;
+      // 끊겼거나 창을 가려 입력이 없는 사람. 달리던 모습으로 굳지 않게 세우고, 지나던 문은 마저 지난다
+      if (++seat.quiet > CATCH_UP) advance(seat.player, STILL, dt, place);
       // 따라잡을 수 없는 만큼은 버린다. 남겨 두면 그만큼 계속 늦는다
       if (inputs.size > CATCH_UP) inputs.take(inputs.size - CATCH_UP);
     }
