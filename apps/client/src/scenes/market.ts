@@ -39,6 +39,7 @@ import { createSkyline } from '../world/skyline.ts';
 import { EIGHTH, parkFleet, tourFrom, wireHome } from './home.ts';
 import type { Skin } from './outskirts.ts';
 import { buildOutskirts, OUTER_SIGNS } from './outskirts.ts';
+import { buildRoad, LAP, ROAD_PUDDLES, ROAD_X } from './road.ts';
 import { StageSet } from './set.ts';
 import type { ParkedVan, Stage } from './stage.ts';
 
@@ -99,6 +100,7 @@ export async function createMarket(params: Params): Promise<Stage> {
   const set = await StageSet.load(
     [
       'asphalt',
+      'lane',
       'paver',
       'concrete',
       'brick',
@@ -127,20 +129,20 @@ export async function createMarket(params: Params): Promise<Stage> {
           // 난간 앞: 가로등과 도시의 불빛이 비친다
           { x: -21, z: -3.6, w: 2.6, d: 0.6, along: { every: 22, from: -90, to: -16 } },
           { x: 31, z: -3.6, w: 2.6, d: 0.6, along: { every: 22, from: 20, to: 96 } },
+          ...ROAD_PUDDLES,
         ].map((p) => (rain ? p : { ...p, w: p.w * 0.7, d: p.d * 0.7 })),
       ],
       drops: rain ? 0.95 : 0.02,
     },
   );
   set.floor('asphalt', 60, 44, 0, 0, 15.2);
-  const [road = 0] = ROAD.camps;
-  set.floor('asphalt', 60, 44, road, 0, 15.2);
   build(set, params.seed);
   await set.raise(town(params.seed));
 
   await buildOutskirts(set, params.seed);
+  const road = await buildRoad(set, params.seed, params.hour > 7 && params.hour < 17 ? 0.15 : 1);
 
-  const fleet = await parkFleet(set, [...MARKET.camps, MARKET.lot, road]);
+  const fleet = await parkFleet(set, [...MARKET.camps, MARKET.lot, ROAD_X]);
   const skyline = mirrored(await createSkyline(set.air.now));
   set.scene.add(skyline);
   const drone = await createDrone({ at: { x: 2, y: 6.2, z: -4.2 }, reach: 14, speed: 1.6, rest: 6 });
@@ -174,39 +176,55 @@ export async function createMarket(params: Params): Promise<Stage> {
   const people = new People(bank, locals.length + CHANNEL_SIZE);
   set.scene.add(mirrored(people.object));
   const stage = await set.finish({ x: 0, y: 3.2, z: 0 }, -2, (t) => {
-    for (const sign of signs) sign.update(t);
+    for (const sign of [...signs, ...road.signs]) sign.update(t);
     drone.update(t);
     others.forEach((person, i) => {
       person.phase = t / (person.clip === 'walk' ? 1 : 3.6) + i * 0.37;
     });
     crowd.update(t);
-    people.update([...locals, ...guests.people(inside)]);
+    const visitors = guests.people(inside);
+    people.update([...locals, ...(run ? visitors.map((one) => ({ ...one, x: one.x + run })) : visitors)]);
   });
   wireHome(fleet, set, stage);
   let riding = false;
+  /** 길에서 달려온 거리. 차와 사람과 카메라가 함께 이만큼 앞에 있다 */
+  let run = 0;
+  const slide = (metres: number): number => {
+    run = riding ? metres % LAP : 0;
+    // 판은 시장의 길이만큼만 넓다
+    skyline.position.x = riding ? ROAD_X + run : 0;
+    road.drive(riding ? run : undefined);
+    fleet.drive(riding ? run : undefined);
+    settle();
+    return run;
+  };
   let camp = new Camp(MARKET);
   const ride = (on: boolean): void => {
     if (on === riding) return;
     riding = on;
     camp = new Camp(on ? ROAD : MARKET);
-    // 판은 시장의 길이만큼만 넓다
-    skyline.position.x = on ? road : 0;
+    slide(0);
   };
-  ride(params.riding);
   const spots = new Map<string, ParkedVan>();
+  const siteOf = (spot: number): number => camp.xOf(spot) + run;
   const park = (campers: Iterable<readonly [string, ParkedVan]>): void => {
     // 상태의 목록은 한 번만 읽을 수 있다
     spots.clear();
     for (const [key, camper] of campers) spots.set(key, camper);
+    settle();
+  };
+  /** 차마다 설 자리에 놓는다. 달리는 동안에는 자리가 계속 바뀐다 */
+  const settle = (): void => {
     // 주차장의 차는 누구의 것도 아닌 문이라 늘 서 있다
     fleet.park([
       { x: MARKET.lot, livery: LOT_VAN },
       ...Array.from(spots.values(), (van) => ({
-        x: camp.xOf(van.spot),
+        x: siteOf(van.spot),
         livery: riding ? folded(liveryOf(van)) : liveryOf(van),
       })),
     ]);
   };
+  ride(params.riding);
   /** 마지막으로 읽은 배치. 화면을 그릴 때마다 묻는다 */
   let read: { code: string; layout: readonly Seat[] } | undefined;
   const layoutOf = (key: string): readonly Seat[] => {
@@ -263,9 +281,10 @@ export async function createMarket(params: Params): Promise<Stage> {
       ),
     );
   const walk = tourFrom(fleet, params, {
-    home: params.riding ? road : HOME_X,
+    home: params.riding ? ROAD_X : HOME_X,
     place: camp.placeFor({ home: '', own: ONLY_HOME, barred: '', mates: '' }),
     siteOf: (key) => camp.xOf(spots.get(key)?.spot ?? 0),
+    shift: () => run,
     layoutOf,
     perches: (key) => camp.perches(key),
     usual: { pitch: 10, lift: 3.15, toward: { x: 0, pull: 0.65 } },
@@ -273,7 +292,7 @@ export async function createMarket(params: Params): Promise<Stage> {
     start: standing(CAST[0].x, CAST[0].z, CAST[0].way * EIGHTH),
     show({ x, y, z, heading, clip, phase, home }) {
       inside = home;
-      if (hero) Object.assign(hero, { x, y, z, heading, clip, phase });
+      if (hero) Object.assign(hero, { x: x + run, y, z, heading, clip, phase });
     },
   });
   // 해가 낮게 비칠 때만 빛줄기를 긋는다. 흐린 낮과 달 없는 밤에는 까닭 없는 빛이 된다
@@ -286,6 +305,7 @@ export async function createMarket(params: Params): Promise<Stage> {
     walk: {
       ...walk,
       ride,
+      slide,
       park,
       zone: 'neon-shallows',
       async dress(look) {

@@ -10,6 +10,7 @@ import {
   positionWorld,
   select,
   smoothstep,
+  step,
   uniform,
   vec2,
   vec3,
@@ -41,6 +42,8 @@ export const CITY = [
   { parallax: 0.15, haze: 0.66 },
   { parallax: 0.08, haze: 0.82 },
 ] as const;
+/** 시장보다 오른쪽. 여기부터는 길 위다 */
+const ELSEWHERE = 200;
 /** 판이 놓인 거리의 물건이 카메라를 따라 흐르는 비율 */
 const OWN = 0.495;
 
@@ -122,8 +125,17 @@ export async function createSkyline(now: Weathering): Promise<Group> {
     const p = vec2(positionWorld.x.sub(follow), positionWorld.y.sub(FOOT)).mul(DENSITY);
     const at = p.div(vec2(WIDTH, HEIGHT));
     const wall = texels(a, at) as unknown as Node<'vec4'>;
-    const lit = (texels(e, at) as unknown as Node<'vec4'>).rgb;
     const cell = floor(p);
+    // 길을 달리면 같은 판이 여러 번 돌아온다. 돌 때마다 다른 창에 불이 켜져 같은 도시로 보이지 않는다
+    const lap = floor(at.x);
+    const room = hash(
+      floor(cell.x.div(24))
+        .add(9000)
+        .add(lap.mul(131))
+        .add(haze * 5000),
+    );
+    const awake = select(cameraPosition.x.greaterThan(ELSEWHERE), step(0.55, room).mul(1.5), float(1));
+    const lit = (texels(e, at) as unknown as Node<'vec4'>).rgb.mul(awake);
     // 골짜기에 고인 안개. 발치일수록 짙다
     const pooled = smoothstep(150, 20, cell.y.add(haze * 70 + 14)).mul(0.08 + haze * 0.4);
     const veil = float(haze)

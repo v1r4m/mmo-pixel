@@ -301,17 +301,22 @@ export const SHOTS: readonly ShotScene[] = [
     seed: 1,
     t: 2,
   },
-  {
-    id: 'road-night',
-    scene: 'market',
-    riding: true,
-    hero: '403.22,-0.6,0,sit',
-    hour: 22,
-    weather: 'clear',
-    seed: 1,
-    t: 2,
-  },
-  { id: 'road-day', scene: 'market', riding: true, hour: 13, weather: 'clear', seed: 1, t: 2 },
+  // 달리는 차. 떠난 지 t초가 지난 자리의 풍경이다
+  ...(
+    [
+      ['road-night', 22, 'clear', 9],
+      ['road-night-2', 22, 'clear', 21],
+      ['road-night-3', 22, 'clear', 36],
+      ['road-night-4', 22, 'clear', 58],
+      ['road-night-rain', 22, 'rain', 29],
+      ['road-dusk', 18.5, 'clear', 45],
+      ['road-day', 13, 'clear', 14],
+    ] as const
+  ).map(([id, hour, weather, t], i) => ({
+    ...{ id, scene: 'market', riding: true, hour, weather, seed: 1, t },
+    // 하나는 운전석에 앉아 있다
+    ...(i === 0 && { hero: '403.22,-0.6,0,sit' }),
+  })),
   { id: 'parts-night', scene: 'parts', hour: 22, weather: 'clear', seed: 1, t: 2 },
   { id: 'parts-day', scene: 'parts', hour: 13, weather: 'clear', seed: 1, t: 2 },
   { id: 'materials-night', scene: 'materials', hour: 22, weather: 'clear', seed: 1, t: 2 },

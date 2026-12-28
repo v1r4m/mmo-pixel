@@ -3,6 +3,7 @@ import { CAMPER, FIRST_HOME, painted, ROOM, stick, TEXELS_PER_METER } from '@car
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   attribute,
+  cos,
   float,
   floor,
   lights,
@@ -12,13 +13,15 @@ import {
   mrt,
   positionLocal,
   select,
+  sin,
+  texture,
   uniform,
   uv,
   vec2,
   vec3,
   vec4,
 } from 'three/tsl';
-import type { BufferGeometry, Light, Material, Node, Object3D, UniformNode } from 'three/webgpu';
+import type { BufferGeometry, Light, Material, Node, Object3D, Texture, UniformNode } from 'three/webgpu';
 import {
   Box3,
   Color,
@@ -162,6 +165,8 @@ export interface Camper {
   readonly shade: Shade;
   /** 앞벽과 지붕을 사라지게 한다, 0..1. 천장 등이 켜지고 실내가 드러난다 */
   open(amount: number): void;
+  /** 달려온 만큼 바퀴를 굴리고 디딤판을 접는다. 서 있으면 비운다 */
+  drive(metres: number | undefined): void;
   /** 방의 가구를 바꾼다. 가구의 빛도 따라간다. 같은 배치면 아무 일도 하지 않는다 */
   furnish(layout: readonly Seat[], hand?: Hand): void;
   /** 방의 재질이 받는 빛을 정한다: 하늘빛과 `HOME_SLOTS`. 바깥의 등이 벽을 뚫고 들지 않게 한다 */
@@ -208,6 +213,24 @@ function put(to: Object3D, geometry: BufferGeometry, material: Material, at: Vec
   mesh.castShadow = mesh.receiveShadow = true;
   to.add(mesh);
   return mesh;
+}
+
+/** 바퀴의 그림을 돌린다. 판을 돌리면 도트가 기울어지므로, 제자리의 텍셀마다 돌린 자리의 색을 집는다 */
+function roll(material: MeshStandardNodeMaterial, map: Texture, spin: UniformNode<'float', number>): void {
+  const { width, height } = map.image as { width: number; height: number };
+  const size = vec2(width, height);
+  const from = floor(uv().mul(TEXELS_PER_METER)).add(0.5).sub(size.div(2));
+  const [c, s] = [cos(spin), sin(spin)];
+  const turned = vec2(from.x.mul(c).add(from.y.mul(s)), from.y.mul(c).sub(from.x.mul(s)));
+  const seen = texture(
+    map,
+    floor(turned.add(size.div(2)))
+      .add(0.5)
+      .div(size),
+  ).level(float(0)) as unknown as Node<'vec4'>;
+  const still = material.colorNode as Node<'vec4'>;
+  // 돌린 모서리는 그림 밖을 집는다. 윤곽은 둥글어 돌려도 같다
+  material.colorNode = select(spin.equal(0), still, vec4(seen.rgb, still.a));
 }
 
 /** 옆면. 녹과 창 안의 살림이 다르다 */
@@ -413,6 +436,8 @@ interface Hull {
   readonly base: Group;
   /** 뒤쪽 바퀴. 방 안으로 솟아 있어 앞벽이 사라지면 감춘다 */
   readonly far: readonly Mesh[];
+  /** 문 앞 디딤판. 달리는 동안에는 접는다 */
+  readonly step: Object3D;
 }
 
 /** 밖에서 보이는 차. 집에 들어가면 cover는 사라지고 base는 남는다. gone이 없으면 늘 닫힌 차다 */
@@ -466,8 +491,10 @@ function createHull(kit: Kit, coated: Paintwork<CoatedId>, gone?: UniformNode<'f
 
   // 문 앞 디딤판
   const { door } = CAMPER;
-  rod(base, 26 * M, 0.05, 0.34, [X(door.x + door.w / 2), 9 * M, 0.17]);
-  for (const x of [4, door.w - 4]) rod(base, 0.05, 8 * M, 0.05, [X(door.x + x), 5 * M, 0.3]);
+  const step = new Group();
+  base.add(step);
+  rod(step, 26 * M, 0.05, 0.34, [X(door.x + door.w / 2), 9 * M, 0.17]);
+  for (const x of [4, door.w - 4]) rod(step, 0.05, 8 * M, 0.05, [X(door.x + x), 5 * M, 0.3]);
 
   // 하늘빛도 등불도 닿지 않는 자리. 차가 땅을 누르는 무게가 여기서 나온다
   const shade = (w: number, d: number, x: number, z: number, strength: number): Mesh => {
@@ -487,7 +514,7 @@ function createHull(kit: Kit, coated: Paintwork<CoatedId>, gone?: UniformNode<'f
     shade(36 * M, 0.34, X(x), 0.12, 0.45);
     shade(24 * M, 0.2, X(x), 0.05, 0.7);
   }
-  shade(28 * M, 0.42, X(door.x + door.w / 2), 0.2, 0.5);
+  step.add(shade(28 * M, 0.42, X(door.x + door.w / 2), 0.2, 0.5));
   for (const x of [CAMPER.awning.x + 2, CAMPER.awning.x + CAMPER.awning.w - 2])
     tagged(shade(8 * M, 0.22, X(x), AWNING.reach - 0.05, 0.55), 'awning');
   tagged(shade(1, 1, 0, 0, 0.4), 'shade').rotation.x = 0;
@@ -552,8 +579,8 @@ function createHull(kit: Kit, coated: Paintwork<CoatedId>, gone?: UniformNode<'f
   rod(cover, 0.24, 0.05, 0.2, [X(186), 78 * M, 0.1]);
   put(cover, mergeGeometries(rods.rack), rack);
   tagged(put(cover, mergeGeometries(rods.posts), rack), 'awning');
-  put(base, mergeGeometries(rods.steel), steel);
-  return { cover, base, far };
+  put(step, mergeGeometries(rods.steel), steel);
+  return { cover, base, far, step };
 }
 
 const { bed: BED, kitchen: KITCHEN } = CAMPER.windows;
@@ -638,7 +665,9 @@ export async function createCamper(): Promise<Camper> {
   const gone = uniform(0);
   const [kit, paint] = await Promise.all([loadKit(), load(['section', ...INDOOR] as const)]);
   const { materials, dress, shade } = bodywork(kit, gone);
-  const { cover, base, far } = createHull(kit, materials, gone);
+  const { cover, base, far, step } = createHull(kit, materials, gone);
+  const spin = uniform(0);
+  roll(kit.paint.wheel, (await loadBakedMaps('camper/wheel')).a, spin);
   // 하늘빛은 지붕에 막혀 조금만 든다
   for (const name of INDOOR) paint[name].aoNode = float(0.4);
   const steel = new MeshStandardNodeMaterial({ color: 0x3a3f50, roughness: 0.6 });
@@ -804,5 +833,10 @@ export async function createCamper(): Promise<Camper> {
     wear(livery);
     bulbs = livery.exterior.lights;
   };
-  return { object, dress: clothe, shade, open, furnish: arrange, wire, lamps, shown, gone, room };
+  const drive = (metres: number | undefined): void => {
+    step.visible = metres === undefined;
+    // 0이면 구운 그림 그대로다
+    spin.value = metres === undefined ? 0 : -((metres / (CAMPER.wheel.radius * M)) % (Math.PI * 2)) || 1e-4;
+  };
+  return { object, drive, dress: clothe, shade, open, furnish: arrange, wire, lamps, shown, gone, room };
 }

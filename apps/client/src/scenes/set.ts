@@ -29,6 +29,7 @@ export class StageSet<Id extends string> {
   readonly #vents: Vent[] = [];
   readonly #shelters: Shelter[] = [];
   #wires = 0;
+  #fittings: Material | undefined;
   readonly #materials: Readonly<Record<Id, Material>>;
   readonly #maps: Readonly<Record<Id, BakedMaps>>;
   readonly #steel = new MeshStandardNodeMaterial({ color: 0x3a3f50, roughness: 0.6 });
@@ -103,7 +104,8 @@ export class StageSet<Id extends string> {
 
   /** 부품으로 지은 건물들을 재질마다 한 덩어리로 세운다 */
   async raise(building: Building<Id>): Promise<void> {
-    const fittings = bakedMaterial(await loadBakedMaps('parts/fittings'));
+    this.#fittings ??= bakedMaterial(await loadBakedMaps('parts/fittings'));
+    const fittings = this.#fittings;
     for (const [id, geometry] of building.shapes()) {
       const material =
         id === 'steel' ? this.#steel : id === 'fittings' ? fittings : this.#materials[id as Id];

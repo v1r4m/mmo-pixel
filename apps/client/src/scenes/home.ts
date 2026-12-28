@@ -47,6 +47,8 @@ interface Walkabout {
   readonly start: Hero;
   /** 이 열쇠의 차가 선 x */
   siteOf(key: string): number;
+  /** 달려온 거리. 그림에서만 이만큼 앞에 있다 */
+  shift?(): number;
   /** 이 열쇠의 차에 놓인 가구. 바뀌지 않는 동안은 같은 배열이다 */
   layoutOf(key: string): readonly Seat[];
   perches(home: string): readonly Perch[];
@@ -100,11 +102,12 @@ export function tourFrom(fleet: Fleet, params: Params, about: Walkabout): Tour {
     },
     show(hero) {
       const { home } = hero;
+      const shift = about.shift?.() ?? 0;
       fleet.show(
-        hero.x,
+        hero.x + shift,
         hero.within,
         home
-          ? { x: about.siteOf(home), layout: draft?.layout ?? about.layoutOf(home), hand: draft }
+          ? { x: about.siteOf(home) + shift, layout: draft?.layout ?? about.layoutOf(home), hand: draft }
           : undefined,
       );
       about.show(hero);

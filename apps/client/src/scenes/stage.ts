@@ -48,6 +48,8 @@ export interface Tour {
   park?(campers: Iterable<readonly [key: string, camper: ParkedVan]>): void;
   /** 달리는 차 안인지. 차가 선 곳이 길 위로 옮겨 간다. park보다 먼저 부른다 */
   ride?(on: boolean): void;
+  /** 달려온 거리를 알린다. 카메라가 함께 옮겨 갈 거리를 준다. ride의 뒤, park의 앞에 부른다 */
+  slide?(metres: number): number;
   /** 꾸미는 동안 배치를 미리 보인다. 비우면 차의 배치로 돌아간다. show보다 먼저 부른다 */
   arrange?(preview: Draft | undefined): void;
   /** 주인공의 자세와 문이 열린 정도를 그림에 옮긴다. update보다 먼저 부른다 */

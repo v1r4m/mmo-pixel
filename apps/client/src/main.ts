@@ -36,6 +36,7 @@ import { BREATH } from './looks/sheet.ts';
 import type { Session, Standing } from './net/session.ts';
 import type { Neighbor, ZoneLink } from './net/zone.ts';
 import { STAGES } from './scenes/index.ts';
+import { travelled } from './scenes/road.ts';
 import type { ParkedVan, Tour } from './scenes/stage.ts';
 import { BagPanel } from './ui/bag.tsx';
 import { BagModel } from './ui/bagModel.ts';
@@ -50,6 +51,7 @@ import { OutsidePanel } from './ui/outside.tsx';
 import { Overheads } from './ui/overheads.ts';
 import { PartyPanel } from './ui/party.tsx';
 import { PartyModel } from './ui/partyModel.ts';
+import { Passage } from './ui/passage.ts';
 import { PersonMenu } from './ui/personMenu.ts';
 import { PhotoPanel } from './ui/photo.tsx';
 import { PhotoModel } from './ui/photoModel.ts';
@@ -246,6 +248,13 @@ async function start(host: HTMLElement): Promise<void> {
       : undefined;
   let others: (readonly [id: string, who: Neighbor])[] = [];
   const pan = { ...stage.focus, ...params.focus };
+  const passage = new Passage(host, panels);
+  /** 길에 오른 때, 초 */
+  let left = params.riding ? 0 : undefined;
+  /** 그림에서 앞으로 달려온 거리, m. 판과 셈은 모두 제자리의 x를 쓴다 */
+  let run = 0;
+  /** 마지막으로 그린 화면의 눈. 첫 그림부터 달리는 차 안이면 걷을 옛 풍경이 없다 */
+  let shown: Lens | undefined;
   /** 지금 볼 곳과 다가간 정도 */
   const watch = (now: number, dt: number, t: number): View & { near: number } => {
     const held = steer();
@@ -272,7 +281,20 @@ async function start(host: HTMLElement): Promise<void> {
       painting = painter.on.value;
     }
     if (session?.link.alive) {
-      tour.ride?.(session.link.zone === ROAD_ROOM);
+      const riding = session.link.zone === ROAD_ROOM;
+      if (shown && riding !== (left !== undefined)) {
+        // 아직 아무것도 옮기지 않았다. 직전의 화면을 한 번 더 그려 담는다
+        picture.render(shown, size.width, size.height);
+        passage.fade(renderer.domElement);
+      }
+      left = riding ? (left ?? t) : undefined;
+      tour.ride?.(riding);
+    }
+    const scale = texelScale(size.height) + 1;
+    const grid = TEXELS_PER_METER * scale;
+    // 화면 픽셀에 맞춰 끊어야 차 안이 떨리지 않는다
+    run = tour.slide?.(left === undefined ? 0 : Math.round(travelled(t - left) * grid) / grid) ?? 0;
+    if (session?.link.alive) {
       tour.park?.(repainted(session.link, painter?.draft.value));
     }
     if (session && edit) {
@@ -299,7 +321,7 @@ async function start(host: HTMLElement): Promise<void> {
       tour.meet?.(others, dt, t);
       chat?.keep(NEWS[standing]);
     }
-    heroAt.value.set(hero.x, hero.y + 0.95, hero.z);
+    heroAt.value.set(hero.x + run, hero.y + 0.95, hero.z);
     const posed = photo.posed(hero);
     tour.show(still(posed.clip) ? { ...posed, phase: t / BREATH } : posed);
     const near = ease(hero.within);
@@ -322,14 +344,15 @@ async function start(host: HTMLElement): Promise<void> {
     last = now;
     const t = params.frozenAt ?? (now - began) / 1000;
     clock.value = t;
-    const { focus, pitch, near } = watch(now, dt, t);
+    const { focus: here, pitch, near } = watch(now, dt, t);
+    const focus = run ? { ...here, x: here.x + run } : here;
     stage.update?.(t);
     // 첫 두 프레임은 둘 다 그려야 빈 그림자 지도가 보이지 않는다
     const all = drawn < 2 || !QUALITY[tier].shareShadows;
     stage.air?.update(focus, all || drawn % 2 === 0);
     stage.lamps?.update(focus, all || drawn % 2 === 1);
     drawn++;
-    const lens = view.aim(
+    const seen = view.aim(
       QUALITY[tier].tiny ? onTexels(focus) : focus,
       size.width,
       size.height,
@@ -337,7 +360,10 @@ async function start(host: HTMLElement): Promise<void> {
       (QUALITY[tier].tiny ? Math.round(near) : near) + photo.zoom.value,
       pitch,
     );
-    picture.render(lens, size.width, size.height);
+    picture.render(seen, size.width, size.height);
+    shown = seen;
+    const back = <P extends { readonly x: number }>(at: P): P => ({ ...at, x: at.x - run });
+    const lens = run ? { ...seen, focus: back(seen.focus), position: back(seen.position) } : seen;
     photographer?.update(renderer.domElement, lens.scale, size.height);
     if (hero && rester) {
       const box = session?.link.alive && hero.within === 0 ? session.link.box() : undefined;

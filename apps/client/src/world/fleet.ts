@@ -123,6 +123,11 @@ export class Fleet {
     shade((at === undefined ? undefined : this.#lodgers.get(at)) ?? [], this.#wardrobe);
   }
 
+  /** 달려온 거리, m. 서 있으면 비운다 */
+  drive(metres: number | undefined): void {
+    this.camper.drive(metres);
+  }
+
   /** at은 주인공의 x. home은 밖이면 비운다: 닫힌 차의 가구는 보이지 않는다 */
   show(at: number, within: number, home?: Visit): void {
     const focus = home === undefined ? nearest([...this.#vans.keys()], at) : { x: home.x, share: 1 };
