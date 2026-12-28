@@ -16,6 +16,15 @@
 
 ---
 
+## 2026-12-28 M0-4 완료
+- `apps/client/src/engine/`: `renderer`(WebGPU, WebGL2 폴백, `?webgl2`로 강제), `lens`(순수 계산), `camera`, `textures`. `pnpm dev`에서 WASD로 이동
+- 확인: `pnpm check:texel`이 실제 Chrome 화면과 원본 텍스처를 픽셀 단위로 대조. 720p·1080p·1440p·홀수 창·dpr 2 × 초점 2곳 × 두 백엔드 = 20개 모두 다른 픽셀 0
+- 두 백엔드를 동시에 돌리면 빠르다: `node tools/shot/texel-check.ts webgpu`와 `webgl2`
+- **설계 변경**: 카메라를 숙이지 않고 시프트 렌즈를 쓴다(02 §2). 방위를 ±8도 돌리는 안은 정수 텍셀을 깨므로 뺐다
+- **M1 구도 주의**: 내려보는 각 20도에 화각 28도면 지평선이 화면 위로 벗어나 하늘이 보이지 않는다. 원경 도시와 하늘을 보이려면 이름난 장소에서 각을 약 12도로 낮추고 초점을 화면 아래쪽에 둔다. `lens.ts`의 `PITCH_DEG`를 인자로 바꿔야 한다(M1-8, M1-11)
+- 정수 텍셀은 초점 평면에서만 성립한다. 앞뒤로 떨어진 물체는 배율이 연속으로 변한다
+- `tools/shot/browser.ts`가 헤드리스 Chrome과 개발 서버를 띄운다. 개발자 도구로 dpr을 흉내 내면 `devicePixelContentBoxSize`가 틀리게 온다(실제 화면은 정상, 코드에서 방어함)
+
 ## 2026-12-28 M0-3 완료
 - `tools/bake/kit`과 `pnpm bake`. 에셋은 `tools/bake/**/*.bake.ts`에서 `defineAsset`으로 정의하면 자동으로 구워진다. 결과는 `assets/baked/<id>_{a,n,e}.png`
 - 확인: 별도 프로세스에서 두 번 구워 바이트 동일. 철판 이음매 노멀이 생기고 방향이 맞음(테스트 + 확대 이미지로 확인)

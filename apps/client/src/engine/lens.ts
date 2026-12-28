@@ -1,0 +1,50 @@
+import { TEXELS_PER_METER } from '@caravan/shared';
+
+/**
+ * 시프트 렌즈: 카메라는 수평(-z)을 보고, 내려다보는 각은 투영을 위아래로 옮겨 만든다.
+ * 그러면 카메라를 향한 세로면이 화면과 평행해서 텍셀이 정확한 정사각형으로 남는다.
+ * 카메라를 숙이면 세로 텍셀이 cos(각)배로 줄어 정수배가 깨진다. (docs/design/02-art-bible.md §2)
+ */
+export const FOV_DEG = 28;
+export const PITCH_DEG = 20;
+
+const HALF_FOV = Math.tan(((FOV_DEG / 2) * Math.PI) / 180);
+const PITCH = Math.tan((PITCH_DEG * Math.PI) / 180);
+
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+export interface Lens {
+  /** 초점 평면에서 1텍셀이 차지하는 화면 픽셀 수. 정수 */
+  readonly scale: number;
+  /** 초점이 놓이는 화면 픽셀 경계 (왼쪽 위 기준) */
+  readonly center: readonly [x: number, y: number];
+  /** 화면 격자에 맞춘 초점 */
+  readonly focus: Point;
+  readonly position: Point;
+  /** 투영 이동량, 픽셀 */
+  readonly offset: readonly [x: number, y: number];
+}
+
+export const texelScale = (height: number): number => Math.max(1, Math.round(height / 360));
+
+/** @param zoom 배율에 더하는 정수. 실내는 1 */
+export function computeLens(width: number, height: number, focus: Point, zoom = 0): Lens {
+  const scale = texelScale(height) + zoom;
+  const pixelsPerMeter = TEXELS_PER_METER * scale;
+  const distance = height / 2 / HALF_FOV / pixelsPerMeter;
+  // 초점을 화면 픽셀 단위로만 움직여야 초점 평면의 텍셀이 픽셀 경계에 놓인다
+  const snap = (v: number): number => Math.round(v * pixelsPerMeter) / pixelsPerMeter;
+  const at = { x: snap(focus.x), y: snap(focus.y), z: focus.z };
+  const center = [Math.floor(width / 2), Math.floor(height / 2)] as const;
+  return {
+    scale,
+    center,
+    focus: at,
+    position: { x: at.x, y: at.y + distance * PITCH, z: at.z + distance },
+    offset: [width / 2 - center[0], height / 2 - center[1] + distance * PITCH * pixelsPerMeter],
+  };
+}

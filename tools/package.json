@@ -9,5 +9,8 @@
   "dependencies": {
     "@caravan/content": "workspace:*",
     "@caravan/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "8.4.6"
   }
 }

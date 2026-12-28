@@ -36,10 +36,14 @@ export function encodePng({ w, h, data }: Image): Buffer {
   ]);
 }
 
-/** encodePng가 쓴 PNG(RGBA, 필터 없음)만 읽는다. */
+/** 8비트 RGB·RGBA, 비월 없는 PNG를 읽는다. 우리가 쓴 것과 Chrome 캡처가 대상이다. */
 export function decodePng(png: Buffer): Image {
   const w = png.readUInt32BE(16);
   const h = png.readUInt32BE(20);
+  const [depth, color, , , interlace] = png.subarray(24, 29);
+  if (depth !== 8 || (color !== 2 && color !== 6) || interlace !== 0)
+    throw new Error('지원하지 않는 PNG 형식');
+  const channels = color === 6 ? 4 : 3;
   const parts: Buffer[] = [];
   for (let at = 8; at < png.length; ) {
     const size = png.readUInt32BE(at);
@@ -47,12 +51,30 @@ export function decodePng(png: Buffer): Image {
     at += size + 12;
   }
   const raw = inflateSync(Buffer.concat(parts));
-  const stride = w * 4;
-  const data = new Uint8Array(stride * h);
+  const stride = w * channels;
+  const lines = new Uint8Array(stride * h);
+  const data = new Uint8Array(w * h * 4).fill(255);
   for (let y = 0; y < h; y++) {
-    const at = y * (stride + 1);
-    if (raw[at] !== 0) throw new Error('필터를 쓴 PNG는 읽지 않는다');
-    data.set(raw.subarray(at + 1, at + 1 + stride), y * stride);
+    const filter = raw[y * (stride + 1)] ?? 0;
+    for (let x = 0; x < stride; x++) {
+      const at = y * stride + x;
+      const left = x >= channels ? (lines[at - channels] ?? 0) : 0;
+      const up = y > 0 ? (lines[at - stride] ?? 0) : 0;
+      const corner = x >= channels && y > 0 ? (lines[at - stride - channels] ?? 0) : 0;
+      const value = (raw[y * (stride + 1) + 1 + x] ?? 0) + predict(filter, left, up, corner);
+      lines[at] = value;
+      data[(y * w + Math.floor(x / channels)) * 4 + (x % channels)] = value;
+    }
   }
   return { w, h, data };
+}
+
+function predict(filter: number, left: number, up: number, corner: number): number {
+  if (filter === 0) return 0;
+  if (filter === 1) return left;
+  if (filter === 2) return up;
+  if (filter === 3) return (left + up) >> 1;
+  const p = left + up - corner;
+  const [a, b, c] = [Math.abs(p - left), Math.abs(p - up), Math.abs(p - corner)];
+  return a <= b && a <= c ? left : b <= c ? up : corner;
 }

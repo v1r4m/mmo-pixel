@@ -7,8 +7,9 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "dev": "pnpm --filter @caravan/client dev",
+    "dev": "pnpm bake && pnpm --filter @caravan/client dev",
     "bake": "node tools/bake/main.ts",
+    "check:texel": "pnpm bake && node tools/shot/texel-check.ts",
     "typecheck": "pnpm -r --parallel typecheck",
     "lint": "biome check --error-on-warnings .",
     "fix": "biome check --write .",
