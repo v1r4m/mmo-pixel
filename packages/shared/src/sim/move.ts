@@ -18,9 +18,18 @@ export interface Door {
   readonly floor: number;
 }
 
+export interface Home {
+  /** 어느 집인지. 비어 있지 않은 글 */
+  readonly id: string;
+  readonly ground: Ground;
+  readonly door: Door;
+}
+
+/** 한 사람이 걸을 수 있는 곳 */
 export interface Place {
   readonly street: Ground;
-  readonly home?: { readonly ground: Ground; readonly door: Door };
+  /** 문이 열리는 집들. 들어가 있는 집은 반드시 든다 */
+  readonly homes?: readonly Home[];
 }
 
 export type Gait = 'idle' | 'walk' | 'run' | 'roll';
@@ -34,6 +43,8 @@ export interface Mover {
   readonly gait: Gait;
   /** 들어간 정도, 0 밖 … 1 안. 사이에서는 스스로 걷는다 */
   readonly within: number;
+  /** 들어가 있거나 문을 지나고 있는 집. 밖이면 빈 글 */
+  readonly home: string;
   /** 문을 지나는 중이면 떠난 자리와 방향 */
   readonly passing?: { readonly x: number; readonly z: number; readonly way: 1 | -1 };
   /** 구르는 중이면 방향과 남은 시간, 초 */
@@ -61,13 +72,14 @@ export const ROLL = { time: 0.4, speed: 5.5, rest: 0.4 } as const;
 /** 이보다 작게 남은 것은 셈의 오차다 */
 const TINY = 1e-9;
 
-export const standing = (x: number, z: number, heading: number, y = 0, within = 0): Mover => ({
+export const standing = (x: number, z: number, heading: number, y = 0, within = 0, home = ''): Mover => ({
   x,
   y,
   z,
   heading,
   gait: 'idle',
   within,
+  home,
   rest: 0,
   held: false,
 });
@@ -99,19 +111,27 @@ function aim(x: number, z: number): readonly [x: number, z: number] | null {
 
 /** dt초 뒤. 벽을 비스듬히 밀면 벽을 따라 미끄러진다 */
 export function step(before: Mover, steer: Steer, dt: number, place: Place): Mover {
-  const { home, street } = place;
+  const { homes = [], street } = place;
   const pressed = steer.roll === true;
   const { passing, roll: rolling, ...still } = before;
-  const mover = { ...still, rest: Math.max(0, before.rest - dt), held: pressed };
-  if (passing && home) {
+  const here = homes.find(({ id }) => id === before.home);
+  // 있던 집이 떠났으면 그 자리의 길 위에 선 것이다
+  const lost = !here && before.home !== '' && { home: '', within: 0, y: 0 };
+  const mover = { ...still, ...lost, rest: Math.max(0, before.rest - dt), held: pressed };
+  if (passing && here) {
     const to = before.within + (dt / ENTER) * passing.way;
     // 끝은 정확히 0과 1이다. 셈의 오차가 남으면 밖에 서고도 조금 들어간 사람이 된다
     const within = to < TINY ? 0 : to > 1 - TINY ? 1 : to;
-    const next = pass(within, home.door, passing, passing.way);
-    return { ...mover, ...next, ...(next.gait === 'walk' && { passing }) };
+    const next = pass(within, here.door, passing, passing.way);
+    return {
+      ...mover,
+      ...next,
+      home: within === 0 ? '' : here.id,
+      ...(next.gait === 'walk' && { passing }),
+    };
   }
 
-  const inside = before.within > 0.5;
+  const inside = here !== undefined && before.within > 0.5;
   const to = aim(steer.x, steer.z);
   let { x, z, rest, heading } = mover;
   let left = dt;
@@ -138,14 +158,16 @@ export function step(before: Mover, steer: Steer, dt: number, place: Place): Mov
   const gait = steer.slow || inside ? 'walk' : 'run';
   const far = SPEED[gait] * left;
   const from = { x, z };
-  ({ x, z } = slide(inside && home ? home.ground : street, from, dx * far, dz * far));
+  ({ x, z } = slide(inside ? here.ground : street, from, dx * far, dz * far));
   heading = Math.atan2(dz, dx);
-  if (home && Math.abs(x - home.door.x) < home.door.half) {
+  const near = inside ? here : homes.find(({ door }) => Math.abs(x - door.x) < door.half);
+  if (near && Math.abs(x - near.door.x) < near.door.half) {
+    const { door, id } = near;
     const way = inside ? -1 : 1;
-    const at = inside ? home.door.inside + 0.2 : home.door.outside + 0.1;
+    const at = inside ? door.inside + 0.2 : door.outside + 0.1;
     // 문 쪽으로 밀고 있을 때만. 곁을 지나가다 빨려 들지 않는다
     if (dz * way < -0.5 && (z - at) * way <= 0)
-      return { ...mover, x, z, rest, heading, gait: 'walk', passing: { x, z, way } };
+      return { ...mover, x, z, rest, heading, home: id, gait: 'walk', passing: { x, z, way } };
   }
   const [mx, mz] = [x - from.x, z - from.z];
   // 벽에 막히면 제자리에서 다리만 젓지 않는다

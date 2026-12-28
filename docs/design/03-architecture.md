@@ -103,7 +103,7 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 | 수명 | 비면 60초 후 종료(지역당 1개 상주는 아직. 첫 사람이 올 때 연다) | 도착하면 종료 |
 | 내용 | 이동, 전투, 채집, 캠프 | 실내 이동, 가구, 요리, 채팅 |
 
-실내 인물은 **차 기준 상대 좌표**를 갖는다(`parentCamperId`, `lx`, `lz`). 그래서 ZoneRoom과 RoadRoom이 같은 실내 코드를 쓴다.
+실내 인물은 있는 차의 열쇠(`home`)와 **땅 위의 좌표**를 갖는다(M3-2a에서 결정). 차가 놓인 x만 주면 `floorplan`이 그 자리의 바닥과 문을 만들므로 ZoneRoom과 RoadRoom(x 0)이 같은 실내 코드를 쓴다. 차 기준 상대 좌표보다 문을 지나는 셈과 화면이 단순하다. 사람이 탄 차는 자리를 옮기지 않는다. 저마다 열리는 문이 다르므로 걸을 수 있는 곳은 사람마다 `Camp.placeFor`가 정하고, 예측도 같은 것을 쓴다.
 
 ### 5.3 시뮬레이션
 
@@ -119,7 +119,7 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 
 ### 5.4 상태와 메시지
 
-동기화 상태: `Player{id, name, look, x, z, facing, anim, hp, parentCamperId, lx, lz}` · `Enemy{id, kind, x, z, facing, anim, hp}` · `Camper{id, ownerId, spot, paint, exterior, access, lightsOn}` · `Furniture{id, kind, gx, gy, layer, rot, tint}`(안에 있거나 6m 안일 때만)
+동기화 상태: `Player{name, look, x, y, z, heading, gait, within, home, hp}`(본인에게만: 다음 틱을 셈하는 값, `own` 내 차, `barred` 나를 내보낸 차들) · `Enemy{id, kind, x, z, facing, anim, hp}` · `Camper{owner(이름), spot(-1은 주차장), access, paint, exterior, lightsOn}`(열쇠는 방이 붙인 번호. DB의 번호는 내보내지 않는다) · `Furniture{id, kind, gx, gy, layer, rot, tint}`(안에 있거나 6m 안일 때만)
 
 개인에게만 가는 것: 인벤토리, 전리품, 채집 지점 상태. 상태에 넣지 않고 메시지로 보낸다.
 
@@ -133,7 +133,9 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 | `items` | 없음. 가방과 창고에 든 것을 답한다 |
 | `stow {opId, item, qty, to}` | 차 안인지, 잔량, 5초 30번. 가방과 창고 사이로 옮기고, DB가 받아들인 뒤의 가방과 창고를 답한다 |
 | `box.put / box.take` | 거리, 잔량 |
-| `camper.access / camper.kick`, `travel.request / ready / skip` | 권한 |
+| `access {to}` | 자기 차만. DB에 적은 뒤 상태에 반영. 안에 있던 사람은 그대로 있고, 내보냈던 사람은 풀린다. 10초 10번(`block`과 같은 몫) |
+| `kick {id}` | 자기 차 안의 남. 문밖으로 걸어 나가고, 주인이 출입을 다시 정할 때까지 그 차에 들어오지 못한다 |
+| `travel.request / ready / skip` | 권한 |
 | `chat {text}`(일행을 만들 때 `channel`을 더한다), `emote`, `report`, `block` | 200자, 5초 5개, 금칙어는 별표로 가림. 서로 보이고 집 안팎이 같고 가리지 않은 사람에게만 전함. 감정표현은 말과 같은 몫을 쓴다. `block`은 10초 10번, `report`는 1분 3번이며 신고한 사람이 들은 직전의 말 10개까지 함께 저장 |
 
 모든 메시지는 zod로 검사하고 실패는 무시하고 센다. 아이템을 바꾸는 요청에는 `opId`(UUID)가 붙어 재전송해도 한 번만 처리된다. 아이템은 `services/items.ts`의 `applyItems` 하나로만 바꾼다: 사람을 잠그고 임대를 확인 → 장부에 적기(이미 있는 번호면 여기서 끝) → 가진 것 고치기. 거절된 부탁은 장부에 남지 않으므로 같은 번호로 다시 할 수 있고, 쓰인 번호로 다른 부탁을 하면 거절한다.
@@ -155,7 +157,7 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 - 아이템·가구·제작: **즉시 트랜잭션.** DB가 성공한 뒤 메모리와 클라이언트에 반영
 - 위치·체력: 30초마다, 끊길 때, 나갈 때. 집 안이면 문 앞으로 적는다. 갑자기 꺼지면 길어야 30초 전 자리로 돌아간다
 - 작물: `planted_at`, `watered_at`만 저장하고 자란 정도는 계산
-- 연결 끊김: 자리를 30초 맡아 둔다(`allowReconnection`). 그동안 모습은 그 자리에 서 있는다. 돌아올 때는 SDK의 자동 재접속 대신 **새 접속이 자리를 물려받는다**(`client/net/session.ts`): 새로 고침, 회선 끊김, 서버 재시작이 모두 같은 길을 탄다. 밀려난 쪽(닫기 번호 4409)은 다시 잇지 않는다. 매치메이커가 방을 고르기 전에 옛 접속을 끊어 정원의 자리를 비우므로(`makeWay`) 꽉 찬 방에서 새로 고쳐도 있던 채널로 돌아간다. 채널은 붐비는 곳부터 채운다. 차는 5분 뒤 정리
+- 연결 끊김: 자리를 30초 맡아 둔다(`allowReconnection`). 그동안 모습은 그 자리에 서 있는다. 돌아올 때는 SDK의 자동 재접속 대신 **새 접속이 자리를 물려받는다**(`client/net/session.ts`): 새로 고침, 회선 끊김, 서버 재시작이 모두 같은 길을 탄다. 밀려난 쪽(닫기 번호 4409)은 다시 잇지 않는다. 매치메이커가 방을 고르기 전에 옛 접속을 끊어 정원의 자리를 비우므로(`makeWay`) 꽉 찬 방에서 새로 고쳐도 있던 채널로 돌아간다. 채널은 붐비는 곳부터 채운다. 차는 자리가 비워지고 5분 뒤 정리(안의 손님은 문 앞에 선다), 주인이 다른 채널로 가면 바로 정리. 난 자리는 주차장에서 먼저 기다린 차가 받는다. 사람이 탄 차는 모두 내릴 때까지 기다린다. 채널마다의 배정은 메모리에만 있다
 
 ## 6. DB
 

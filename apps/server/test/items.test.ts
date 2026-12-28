@@ -24,7 +24,7 @@ const someone = async (): Promise<Actor> => {
   if (!arrival.ok) throw new Error('들어가지 못했다');
   const characterId = arrival.character.id;
   const { epoch } = await claimLease(database.db, characterId, 'room');
-  return { characterId, camperId: arrival.camperId, epoch };
+  return { characterId, camperId: arrival.camper.id, epoch };
 };
 const inBag = ({ characterId }: Actor, delta: number, itemId: Line['itemId'] = 'lamp'): Line => ({
   ownerKind: 'bag',

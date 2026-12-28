@@ -25,6 +25,9 @@ export const homeBlocks = (x: number): readonly Block[] => [
   post(x + 1.81, 1.2),
 ];
 
+/** 서버 없이 걷는 장면에 하나뿐인 집의 번호 */
+export const ONLY_HOME = 'home';
+
 /** 가구 사이로 걸을 수 있는 바닥과 문. at은 차의 원점이 놓인 x */
 export function floorplan(layout: readonly Seat[], at: number): { ground: Ground; door: Door } {
   const { x, back, cell, columns, floor } = ROOM;

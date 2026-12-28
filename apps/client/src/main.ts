@@ -193,7 +193,7 @@ async function start(host: HTMLElement): Promise<void> {
       heads?.update(me, them, lens, size.height, now);
       chat?.fit(size.height);
       emotes?.fit(size.height);
-      if (bag) bag.home.value = hero.within > 0.5;
+      if (bag) bag.home.value = hero.within > 0.5 && hero.home === session.link.own;
       panel?.fit(size.height);
       menu?.update(me, them, lens, size.height);
     }

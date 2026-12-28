@@ -1,7 +1,18 @@
 import type { Land } from '@caravan/content';
 import { ITEM_IDS } from '@caravan/content';
-import type { ChatReply, Command, Emoted, Holdings, ItemReply, PersonReply, Said } from '@caravan/shared';
+import type {
+  Access,
+  CamperReply,
+  ChatReply,
+  Command,
+  Emoted,
+  Holdings,
+  ItemReply,
+  PersonReply,
+  Said,
+} from '@caravan/shared';
 import {
+  ACCESS,
   advance,
   bodyOf,
   CHANNEL_SIZE,
@@ -9,6 +20,7 @@ import {
   commandOf,
   copyBody,
   EMOTES,
+  free,
   HOLD,
   lookCode,
   MOST,
@@ -30,6 +42,7 @@ import type { Arrival, Passport } from '../services/characters.ts';
 import type { Actor, Applied, Stowing } from '../services/items.ts';
 import type { Lease, Place } from '../services/leases.ts';
 import type { Report } from '../services/social.ts';
+import { Campground, TIDY } from '../systems/campground.ts';
 import { clean, mask, Pace } from '../systems/chat.ts';
 import { Sight } from '../systems/sight.ts';
 import { openSpot } from '../systems/spot.ts';
@@ -49,6 +62,8 @@ const EmoteMessage = z.object({
 });
 const AboutMessage = z.object({ id: z.string().max(64) });
 const BlockMessage = AboutMessage.extend({ on: z.boolean() });
+const KickMessage = AboutMessage;
+const AccessMessage = z.object({ to: z.enum(ACCESS) });
 const ReportMessage = AboutMessage.extend({ reason: z.enum(REPORT_REASONS) });
 const StowMessage = z.object({
   opId: z.uuid(),
@@ -101,6 +116,8 @@ export interface Desk {
   fileReport(report: Report): Promise<void>;
   holdingsOf(who: Actor): Promise<Holdings>;
   stow(who: Actor, what: Stowing): Promise<Applied>;
+  /** 권한을 잃었으면 false */
+  setAccess(who: Actor, access: Access): Promise<boolean>;
   claimLease(characterId: string, owner: string): Promise<Lease>;
   /** 권한을 잃었으면 false */
   savePlace(characterId: string, epoch: number, place: Place, leaving?: boolean): Promise<boolean>;
@@ -122,6 +139,11 @@ const BAD = { ok: false, reason: 'bad' } as const;
 const FAST = { ok: false, reason: 'fast' } as const;
 
 const indoors = ({ within }: Player): boolean => within > 0.5;
+/** 벽으로 막히지 않은 두 사람 */
+const together = (a: Player, b: Player): boolean => (indoors(a) ? a.home : '') === (indoors(b) ? b.home : '');
+/** 밖에서는 집에 다 들어간 사람이 보이지 않고, 집에서는 다른 집의 사람이 보이지 않는다 */
+const walled = (me: Player, who: Player): boolean =>
+  who.home !== '' && who.home !== me.home && (who.within === 1 || me.within > 0);
 const finite = (value: number): number => (Number.isFinite(value) ? value : 0);
 
 /** 지역 하나의 한 채널. 이동은 모두 여기서 판정한다 */
@@ -138,6 +160,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     },
   });
   #land: Land | undefined;
+  #camp: Campground | undefined;
   protected readonly desk: Desk | undefined;
   /** 열쇠는 접속 번호 */
   readonly #seats = new Map<string, Seat>();
@@ -148,6 +171,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   /** 시험은 더 자주 저장하고 덜 기다린다 */
   protected readonly saveEvery: number = SAVE;
   protected readonly holdFor: number = HOLD;
+  protected readonly tidyAfter: number = TIDY;
 
   override messages = {
     chat: ({ sessionId }: Client, message: unknown) => this.#chat(sessionId, message),
@@ -157,12 +181,16 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     report: ({ sessionId }: Client, message: unknown) => this.#report(sessionId, message),
     items: ({ sessionId }: Client) => this.#items(sessionId),
     stow: ({ sessionId }: Client, message: unknown) => this.#stow(sessionId, message),
+    access: ({ sessionId }: Client, message: unknown) => this.#access(sessionId, message),
+    kick: ({ sessionId }: Client, message: unknown) => this.#kick(sessionId, message),
   };
 
   override onCreate({ land }: { land: Land }): void {
     this.#land = land;
+    const camp = new Campground(land, this.state.campers);
+    this.#camp = camp;
     this.setFixedTimestep(({ dt }) => {
-      this.#tick(dt, land);
+      this.#tick(dt, camp);
       this.#look();
       this.broadcastPatch();
     }, TICK_RATE);
@@ -174,6 +202,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     this.clock.setInterval(() => {
       if (this.#seats.size || this.clients.length) empty = performance.now();
       else if (performance.now() - empty > EMPTY) void this.disconnect();
+      this.#tidy(camp);
     }, 1000);
     void this.presence.subscribe(LEASES, this.#hearLease);
     this.clock.setInterval(() => {
@@ -194,9 +223,9 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   override async onJoin(
     client: Client,
     _options: unknown,
-    { character, camperId, blocked }: Passport,
+    { character, camper, blocked }: Passport,
   ): Promise<void> {
-    if (!this.#land || !this.desk) throw new Error('지역이나 저장소가 정해지지 않은 방이다');
+    if (!this.#land || !this.#camp || !this.desk) throw new Error('지역이나 저장소가 정해지지 않은 방이다');
     const { id, name, look } = character;
     const lease = await this.desk.claimLease(id, this.roomId);
     // 기다리는 사이에 더 늦은 접속이 권한을 가져갔다
@@ -208,13 +237,15 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
       copyBody(player, before[1].player);
       this.#evict(...before);
     } else copyBody(player, bodyOf(this.#arrival(this.#land, lease)));
-    void this.presence.publish(LEASES, { id, epoch: lease.epoch });
+    void this.presence.publish(LEASES, { id, epoch: lease.epoch, room: this.roomId });
+    player.own = this.#camp.arrive({ id, name, access: camper.access });
+    player.barred = this.#camp.barredFrom(id);
     player.name = name;
     player.look = lookCode(look);
     this.state.players.set(client.sessionId, player);
     this.#seats.set(client.sessionId, {
       id,
-      camperId,
+      camperId: camper.id,
       player,
       client,
       epoch: lease.epoch,
@@ -235,12 +266,13 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     });
     client.view = new StateView();
     client.view.add(player, OWNER);
+    this.#makeRoom(this.#camp);
   }
 
   /** 저장해 둔 자리의 가장 가까운 빈 곳 */
-  #arrival({ place, start }: Land, { zoneId, x, z }: Place): ReturnType<typeof standing> {
+  #arrival({ street, start }: Land, { zoneId, x, z }: Place): ReturnType<typeof standing> {
     const from = zoneId === this.roomName ? { x, z } : start;
-    const spot = openSpot(place.street, from, this.state.players.values());
+    const spot = openSpot(this.#camp?.street ?? street, from, this.state.players.values());
     return standing(spot.x, spot.z, start.heading);
   }
 
@@ -288,6 +320,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     this.#seats.delete(sessionId);
     for (const { sight } of this.#seats.values()) sight.forget(seat.player);
     this.#left.set(sessionId, seat);
+    this.#camp?.leave(seat.id, performance.now());
     this.clock.setTimeout(() => this.#left.delete(sessionId), LINGER);
   }
 
@@ -300,14 +333,44 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   }
 
   /** 다른 방에서 온 소식. 같은 사람의 더 새로운 권한이 생겼으면 여기의 것은 끝났다 */
-  readonly #hearLease = ({ id, epoch }: { id: string; epoch: number }): void => {
+  readonly #hearLease = ({ id, epoch, room }: { id: string; epoch: number; room: string }): void => {
     this.#news.set(id, Math.max(epoch, this.#news.get(id) ?? 0));
     this.clock.setTimeout(() => {
       if (this.#news.get(id) === epoch) this.#news.delete(id);
     }, NEWS);
     for (const [sessionId, seat] of this.#seats)
       if (seat.id === id && seat.epoch < epoch) this.#evict(sessionId, seat);
+    // 차도 주인을 따라 그 채널로 갔다. 5분을 기다리지 않는다
+    const key = room !== this.roomId && this.#camp?.keyOf(id);
+    if (key && this.#camp) this.#clear(this.#camp, key);
   };
+
+  /** 1초마다: 주인이 오래전에 떠난 차를 치우고, 난 자리를 주차장의 차에게 준다 */
+  #tidy(camp: Campground): void {
+    for (const key of camp.overdue(performance.now(), this.tidyAfter)) this.#clear(camp, key);
+    const occupied = new Set(Array.from(this.#seats.values(), ({ player }) => player.home));
+    if (camp.promote((key) => occupied.has(key))) this.#makeRoom(camp);
+  }
+
+  /** 안에 있던 사람을 문 앞에 세우고 차를 치운다 */
+  #clear(camp: Campground, key: string): void {
+    const door = camp.home(key)?.door;
+    camp.remove(key);
+    for (const { player } of this.#seats.values())
+      if (door && player.home === key) this.#stand(camp, player, { x: door.x, z: door.outside });
+  }
+
+  /** 새로 선 차에 깔린 사람은 가장 가까운 빈 곳으로 비킨다 */
+  #makeRoom(camp: Campground): void {
+    for (const { player } of this.#seats.values())
+      if (player.home === '' && !free(camp.street, player.x, player.z)) this.#stand(camp, player, player);
+  }
+
+  #stand(camp: Campground, player: Player, from: { readonly x: number; readonly z: number }): void {
+    const others = [...this.state.players.values()].filter((other) => other !== player);
+    const { x, z } = openSpot(camp.street, from, others);
+    copyBody(player, bodyOf(standing(x, z, player.heading)));
+  }
 
   /** 자리를 저장한다. 한 사람의 저장은 차례로 한다: 앞의 것이 늦게 닿아 새 자리를 덮지 않게 한다 */
   #save(seat: Seat, leaving = false): Promise<void> {
@@ -327,9 +390,9 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     return seat.saving;
   }
 
-  /** 집 안에 있으면 문 앞으로 적는다. 차 안의 자리는 차와 함께 저장한다(ROADMAP M3) */
-  #placeOf({ x, z, within }: Player): Place {
-    const door = this.#land?.place.home?.door;
+  /** 집 안에 있으면 문 앞으로 적는다. 차 안의 자리는 저장하지 않는다 */
+  #placeOf({ x, z, within, home }: Player): Place {
+    const door = this.#camp?.home(home)?.door;
     // 저장소의 열은 32비트다. 줄여서 견주어야 서 있는 사람을 다시 쓰지 않는다
     const at = within > 0 && door ? { x: door.x, z: door.outside } : { x, z };
     return { zoneId: this.roomName, x: Math.fround(at.x), z: Math.fround(at.z) };
@@ -369,7 +432,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
       if (!listener) continue;
       const near = listener === speaker || listener.sight.seen.has(speaker.player);
       if (!near || listener.blocked.has(speaker.id)) continue;
-      if (indoors(listener.player) !== indoors(speaker.player)) continue;
+      if (!together(listener.player, speaker.player)) continue;
       client.send(type, what);
       heard.add(listener.id);
     }
@@ -440,9 +503,49 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     return BAD;
   }
 
-  /** 창고는 차 안에서만 연다. 누구의 차인지는 저마다 차가 생길 때 따진다(ROADMAP M3-2) */
+  /** 창고는 자기 차 안에서만 연다 */
   protected reachesStorage(player: Player): boolean {
-    return indoors(player);
+    return indoors(player) && player.home === player.own;
+  }
+
+  /** 내 차에 들어올 수 있는 사람을 정한다. 이미 들어와 있는 사람은 그대로 있고, 내보냈던 사람은 풀린다 */
+  async #access(sessionId: string, message: unknown): Promise<CamperReply> {
+    const seat = this.#seats.get(sessionId);
+    const parsed = AccessMessage.safeParse(message);
+    if (!seat || !parsed.success || !this.desk || !this.#camp) return BAD;
+    if (!seat.paces.ask.take(performance.now())) return FAST;
+    const { to } = parsed.data;
+    if (!(await this.desk.setAccess(actorOf(seat), to))) {
+      if (this.#seats.get(sessionId) === seat) this.#evict(sessionId, seat);
+      return BAD;
+    }
+    this.#camp.setAccess(seat.player.own, to);
+    this.#remind();
+    return { ok: true };
+  }
+
+  /** 내 차에 있는 손님을 문밖으로 걸어 나가게 한다. 출입을 다시 정할 때까지 돌아오지 못한다 */
+  #kick(sessionId: string, message: unknown): CamperReply {
+    const seat = this.#seats.get(sessionId);
+    const parsed = KickMessage.safeParse(message);
+    const target = parsed.success ? this.#seats.get(parsed.data.id) : undefined;
+    if (!seat || !target || target.id === seat.id || !this.#camp) return BAD;
+    const { player } = target;
+    if (player.home === '' || player.home !== seat.player.own) return BAD;
+    if (!seat.paces.ask.take(performance.now())) return FAST;
+    this.#camp.bar(player.home, target.id);
+    this.#remind();
+    // 나가던 사람은 마저 나간다. 막 들어오던 사람은 들어온 셈 치고 돌려세운다
+    if (player.way < 0) return { ok: true };
+    const { x, z, heading, y, home } = player;
+    const passing = { x, z, way: -1 } as const;
+    copyBody(player, bodyOf({ ...standing(x, z, heading, y, 1, home), gait: 'walk', passing }));
+    return { ok: true };
+  }
+
+  /** 저마다 자기를 내보낸 차를 안다. 그래야 예측도 그 문을 벽으로 본다 */
+  #remind(): void {
+    for (const { id, player } of this.#seats.values()) player.barred = this.#camp?.barredFrom(id) ?? '';
   }
 
   /** 나 아닌 사람. 방금 나갔어도 찾는다 */
@@ -462,11 +565,12 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
         players.values(),
         (who) => view.add(who),
         (who) => view.remove(who),
+        (who) => walled(seat.player, who),
       );
     }
   }
 
-  #tick(dt: number, { place }: Land): void {
+  #tick(dt: number, camp: Campground): void {
     for (const [id, seat] of this.#seats) {
       const inputs = this.inputs.get(id);
       let credit = Math.min(CATCH_UP, seat.credit + REFILL);
@@ -474,11 +578,11 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
         const command: Command | undefined = inputs.next();
         if (!command) break;
         seat.quiet = 0;
-        advance(seat.player, command, dt, place);
+        advance(seat.player, command, dt, camp.placeFor(seat.player));
       }
       seat.credit = credit;
       // 끊겼거나 창을 가려 입력이 없는 사람. 달리던 모습으로 굳지 않게 세우고, 지나던 문은 마저 지난다
-      if (++seat.quiet > CATCH_UP) advance(seat.player, STILL, dt, place);
+      if (++seat.quiet > CATCH_UP) advance(seat.player, STILL, dt, camp.placeFor(seat.player));
       // 따라잡을 수 없는 만큼은 버린다. 남겨 두면 그만큼 계속 늦는다
       if (inputs.size > CATCH_UP) inputs.take(inputs.size - CATCH_UP);
     }
@@ -497,12 +601,12 @@ export function staffed(Base: Zone, desk: Desk): Zone {
     static async onAuth(token: unknown): Promise<Passport> {
       const arrival = await desk.arrive(typeof token === 'string' ? token : '');
       if (!arrival.ok) throw new ServerError(ErrorCode.AUTH_FAILED, arrival.reason);
-      const { character, camperId, blocked } = arrival;
+      const { character, camper, blocked } = arrival;
       const { room } = character;
       // 서버가 갑자기 꺼졌으면 사라진 방의 번호가 남아 있다
       if (room && (await matchMaker.driver.has(room)))
         await matchMaker.remoteRoomCall(room, 'makeWay', [character.id]).catch(() => {});
-      return { character, camperId, blocked };
+      return { character, camper, blocked };
     }
   };
 }

@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { LANDS } from '@caravan/content';
-import type { Look } from '@caravan/shared';
+import type { Access, Look } from '@caravan/shared';
 import { DEFAULT_LOOKS, LOOK_SIZES } from '@caravan/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
@@ -21,7 +21,7 @@ export interface Character {
 /** 방에 들고 들어가는 것 */
 export interface Passport {
   readonly character: Character;
-  readonly camperId: string;
+  readonly camper: { readonly id: string; readonly access: Access };
   /** 말을 가린 사람들 */
   readonly blocked: readonly string[];
 }
@@ -85,9 +85,9 @@ export async function arrive(db: Db, token: string): Promise<Arrival> {
   const entry = await authenticate(db, token);
   if (!entry.ok) return entry;
   const character = await characterOf(db, entry.accountId);
-  const [camperId, blocked] = await Promise.all([
+  const [camper, blocked] = await Promise.all([
     camperOf(db, character.id, FIRST_ZONE),
     blockedBy(db, character.id),
   ]);
-  return { ok: true, character, camperId, blocked };
+  return { ok: true, character, camper, blocked };
 }

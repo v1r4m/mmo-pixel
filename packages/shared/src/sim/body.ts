@@ -13,6 +13,7 @@ export interface Body {
   /** `GAITS`의 번호 */
   gait: number;
   within: number;
+  home: string;
   /** 문을 지나는 방향. 0이면 지나는 중이 아니다 */
   way: number;
   fromX: number;
@@ -34,13 +35,13 @@ export interface Command {
 }
 
 /** 남에게 보이는 만큼 */
-export type Seen = Pick<Mover, 'x' | 'y' | 'z' | 'heading' | 'gait' | 'within'>;
+export type Seen = Pick<Mover, 'x' | 'y' | 'z' | 'heading' | 'gait' | 'within' | 'home'>;
 
 export const GAITS: readonly Gait[] = ['idle', 'walk', 'run', 'roll'];
 export const BUTTON = { slow: 1, roll: 2 } as const;
 
 export function moverOf(body: Body): Mover {
-  const { x, y, z, heading, within, rest, held, way, fromX, fromZ, rollX, rollZ, rollLeft } = body;
+  const { x, y, z, heading, within, home, rest, held, way, fromX, fromZ, rollX, rollZ, rollLeft } = body;
   return {
     x,
     y,
@@ -48,6 +49,7 @@ export function moverOf(body: Body): Mover {
     heading,
     gait: GAITS[body.gait] ?? 'idle',
     within,
+    home,
     rest,
     held,
     ...(way !== 0 && { passing: { x: fromX, z: fromZ, way: way > 0 ? 1 : -1 } }),
@@ -76,6 +78,7 @@ export function copyBody(to: Body, from: Body): void {
   to.heading = from.heading;
   to.gait = from.gait;
   to.within = from.within;
+  to.home = from.home;
   to.way = from.way;
   to.fromX = from.fromX;
   to.fromZ = from.fromZ;

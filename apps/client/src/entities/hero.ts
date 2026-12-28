@@ -4,7 +4,7 @@ import { TEXELS_PER_METER } from '@caravan/shared';
 import type { Clip } from '../looks/sheet.ts';
 import { CLIPS } from '../looks/sheet.ts';
 
-export type { Block, Door, Ground, Place, Steer } from '@caravan/shared';
+export type { Block, Door, Ground, Home, Place, Steer } from '@caravan/shared';
 export { ENTER, free } from '@caravan/shared';
 
 /** 다리의 움직임 */

@@ -27,6 +27,8 @@ export class Sight<Someone extends Spot> {
     everyone: Iterable<Someone>,
     came: (who: Someone) => void,
     gone: (who: Someone) => void,
+    /** 가까워도 보이지 않는 사람 */
+    hidden: (who: Someone) => boolean = () => false,
   ): void {
     if (!this.#covers(me, 0, SLACK)) {
       this.#column = Math.floor(me.x / CELL);
@@ -35,7 +37,7 @@ export class Sight<Someone extends Spot> {
     for (const who of everyone) {
       if (who === me) continue;
       const before = this.#seen.has(who);
-      const now = this.#covers(who, 1, before ? SLACK : 0);
+      const now = !hidden(who) && this.#covers(who, 1, before ? SLACK : 0);
       if (now === before) continue;
       if (now) {
         this.#seen.add(who);

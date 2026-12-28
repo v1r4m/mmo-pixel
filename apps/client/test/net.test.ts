@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { MARKET } from '@caravan/content';
 import type { Mover, Seen, Steer } from '@caravan/shared';
-import { createRng, free, ROLL, SPEED } from '@caravan/shared';
+import { createRng, FIRST_HOME, floorplan, free, ROLL, SPEED } from '@caravan/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { joinZone, within } from '../src/net/join.ts';
 import type { Neighbor, ZoneLink } from '../src/net/zone.ts';
@@ -100,7 +100,7 @@ function wander(seed: number): (at: Mover, t: number) => Steer {
 
 /** 집에 들어갔다 나오기를 되풀이한다 */
 function commute(): (at: Mover, t: number) => Steer {
-  const { door } = MARKET.place.home;
+  const { door } = floorplan(FIRST_HOME, MARKET.lot);
   let home = true;
   return ({ x, z, within }) => {
     if (home && within === 1 && z < door.inside - 0.3) home = false;
@@ -155,7 +155,12 @@ test.concurrent('남들은 끊기지 않고 움직이고, 멈추면 서버의 �
   const id = walker.room.sessionId;
   const seen: { x: number; z: number; dt: number; gait: Seen['gait'] }[] = [];
   const spot = (): Seen | undefined => [...watcher.others()].find(([other]) => other === id)?.[1];
-  const steer = wander(9);
+  const anywhere = wander(9);
+  // 자기 차에 들어가면 밖에서는 보이지 않는다. 문 앞까지 가지 않는다
+  const steer = (at: Mover, t: number): Steer => {
+    const way = anywhere(at, t);
+    return at.z < 1.6 ? { ...way, z: Math.abs(way.z) } : way;
+  };
   const watching = play(
     watcher,
     8,
@@ -263,7 +268,8 @@ test.concurrent('서버가 모르는 계정이면 새로 받아 들어가고, �
   await expect(within(20, joinZone(await wire(200, 0), 'neon-shallows', shelf))).rejects.toThrow('20ms');
 });
 
-test.concurrent('먼 사람은 보내지 않고, 가까워지면 제자리에서 나타난다', async () => {
+// 차는 지역 모두에게 보낸다. 다른 시험의 차가 오가지 않을 때 혼자 재야 한다
+test('먼 사람은 보내지 않고, 가까워지면 제자리에서 나타난다', async () => {
   const made = await badWire(port, { delay: 5, loss: 0, seed: 1 });
   wires.push(made);
   const [watcher, stranger] = await Promise.all([enter(made.url), enter(await wire(5, 0))]);

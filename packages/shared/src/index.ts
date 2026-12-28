@@ -1,3 +1,4 @@
+export * from './camp.ts';
 export * from './camper.ts';
 export * from './chat.ts';
 export * from './constants.ts';

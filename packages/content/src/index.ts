@@ -1,14 +1,14 @@
-import type { Place } from '@caravan/shared';
+import type { Campsite } from '@caravan/shared';
 import { MARKET } from './zones/market.ts';
 
 export * from './items.ts';
+export { CAMP_LAND } from './zones/camp-land.ts';
 export { MARKET } from './zones/market.ts';
 
 export const ZONE_IDS = ['neon-shallows', 'salt-highway', 'greenhouse-dome'] as const;
 export type ZoneId = (typeof ZONE_IDS)[number];
 
-export interface Land {
-  readonly place: Place;
+export interface Land extends Campsite {
   readonly start: { readonly x: number; readonly z: number; readonly heading: number };
 }
 

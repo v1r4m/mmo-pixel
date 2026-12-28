@@ -36,6 +36,7 @@ const someone = (over: Partial<Neighbor>): Neighbor => ({
   heading: 0,
   gait: 'idle',
   within: 0,
+  home: '',
   name: '젖은 우산',
   look: coat,
   ...over,

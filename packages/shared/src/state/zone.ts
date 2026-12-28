@@ -16,6 +16,8 @@ export const Player = schema(
     heading: t.float64(),
     gait: t.uint8(),
     within: t.float64(),
+    /** 있는 차. `campers`의 열쇠 */
+    home: t.string(),
     name: t.string(),
     /** `lookCode`로 적은 외형 */
     look: t.string(),
@@ -28,13 +30,33 @@ export const Player = schema(
     rollLeft: t.float64().view(OWNER),
     rest: t.float64().view(OWNER),
     held: t.boolean().view(OWNER),
+    /** 내 차와, 나를 내보낸 차들(빈칸으로 잇는다) */
+    own: t.string().view(OWNER),
+    barred: t.string().view(OWNER),
   },
   'Player',
 );
 export type Player = SchemaType<typeof Player>;
 
-/** 열쇠는 접속 번호(sessionId). 저마다의 `StateView`에 더한 사람만 보인다 */
-export const ZoneState = schema({ players: t.map(Player).view() }, 'ZoneState');
+/** 서 있는 차 한 대. 지역 모두에게 보낸다 */
+export const Camper = schema(
+  {
+    /** 주인의 이름 */
+    owner: t.string(),
+    /** 캠프 자리의 번호. `LOT`이면 외곽 주차장 */
+    spot: t.int8(),
+    /** `ACCESS`의 번호 */
+    access: t.uint8(),
+  },
+  'Camper',
+);
+export type Camper = SchemaType<typeof Camper>;
+
+/**
+ * 사람의 열쇠는 접속 번호(sessionId)이고, 저마다의 `StateView`에 더한 사람만 보인다.
+ * 차의 열쇠는 방이 붙인 번호다. DB의 번호는 내보내지 않는다
+ */
+export const ZoneState = schema({ players: t.map(Player).view(), campers: t.map(Camper) }, 'ZoneState');
 export type ZoneState = SchemaType<typeof ZoneState>;
 
 /** 클라이언트가 틱마다 하나씩 보낸다. 값은 `sim/body.ts`의 `Command`와 같다 */

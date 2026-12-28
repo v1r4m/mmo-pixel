@@ -1,5 +1,5 @@
-import type { Ground, Place } from '@caravan/shared';
-import { FIRST_HOME, floorplan, homeBlocks, post } from '@caravan/shared';
+import type { Ground } from '@caravan/shared';
+import { homeBlocks, post } from '@caravan/shared';
 
 /** 집이 서는 x */
 const HOME_X = -4.5;
@@ -22,14 +22,14 @@ const STREET: Ground = {
   ],
 };
 
-const place = { street: STREET, home: floorplan(FIRST_HOME, HOME_X) } satisfies Place;
-
 /** 잠긴 시장 어귀에서 걸을 수 있는 곳. 그림은 클라이언트의 `scenes/market.ts` */
 export const MARKET = {
   homeX: HOME_X,
   walkway: WALKWAY,
   street: STREET,
-  place,
+  /** 캠프 자리는 아직 없다(ROADMAP M3-2b). 그때까지 시장의 차가 주차장의 문이다 */
+  camps: [],
+  lot: HOME_X,
   /** 처음 서는 곳. heading은 라디안 */
   start: { x: 1.05, z: 1.5, heading: (7 * Math.PI) / 4 },
 } as const;

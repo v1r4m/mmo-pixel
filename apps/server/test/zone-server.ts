@@ -4,7 +4,8 @@
  */
 
 import type { ItemId } from '@caravan/content';
-import { bodyOf, copyBody, standing } from '@caravan/shared';
+import { CAMP_LAND } from '@caravan/content';
+import { bodyOf, copyBody, FIRST_HOME, floorplan, LOT, standing } from '@caravan/shared';
 import { reports } from '../src/db/schema.ts';
 import { ZoneRoom } from '../src/rooms/zone.ts';
 import { startServer } from '../src/server.ts';
@@ -14,16 +15,23 @@ import { grant } from './grant.ts';
 class ShovingRoom extends ZoneRoom {
   protected override readonly saveEvery = 1000;
   protected override readonly holdFor = 3;
+  protected override readonly tidyAfter = 1000;
   override onCreate(options: Parameters<ZoneRoom['onCreate']>[0]): void {
-    super.onCreate(options);
+    const { land } = process.env.ZONE_LAND === 'camp' ? { land: CAMP_LAND } : options;
+    super.onCreate({ land });
     this.onMessage('shove', ({ sessionId }, metres: number) => {
       const player = this.state.players.get(sessionId);
       if (player) player.x += metres;
     });
     this.onMessage('indoors', ({ sessionId }) => {
       const player = this.state.players.get(sessionId);
-      const door = options.land.place.home?.door;
-      if (player && door) copyBody(player, bodyOf({ ...standing(door.x, door.inside, 0), within: 1 }));
+      const spot = this.state.campers.get(player?.own ?? '')?.spot ?? LOT;
+      const { door } = floorplan(FIRST_HOME, land.camps[spot] ?? land.lot);
+      if (player) copyBody(player, bodyOf(standing(door.x, door.inside, 0, door.floor, 1, player.own)));
+    });
+    this.onMessage('put', ({ sessionId }, [x, z]: [number, number]) => {
+      const player = this.state.players.get(sessionId);
+      if (player) copyBody(player, bodyOf(standing(x, z, 0)));
     });
     this.onMessage('grant', (client, [item, qty]: [ItemId, number]) => grant(database.db, client, item, qty));
     this.onMessage('reports', () => database.db.select().from(reports));

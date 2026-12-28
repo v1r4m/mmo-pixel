@@ -174,7 +174,16 @@ describe('구르기', () => {
   it('서 있을 때는 보던 쪽으로 구르고, 집 안에서는 구르지 않는다', () => {
     const mover = step(standing(0, 0, Math.PI), go(0, 0, true), DT, open);
     expect(mover.x).toBeLessThan(-0.2);
-    const indoors = step(standing(0, 0, 0, 0.5, 1), go(1, 0, true), DT, open);
+    const indoors = step(standing(0, 0, 0, 0.5, 1, 'h'), go(1, 0, true), DT, {
+      ...open,
+      homes: [
+        {
+          id: 'h',
+          ground: open.street,
+          door: { x: 9, half: 0.5, outside: 0.5, inside: -0.75, floor: 0.5 },
+        },
+      ],
+    });
     expect(indoors.gait).toBe('walk');
   });
 });
@@ -221,10 +230,13 @@ it('대각선으로 가도 더 빠르지 않고, 잘못된 입력에는 서 있�
 it('주고받는 몸(Body)으로 셈해도 이동 결과가 같다: 문을 지나고 구르는 도중까지', () => {
   const place = {
     street: { bounds: { left: -6, right: 6, back: 0, front: 6 }, blocks: [] },
-    home: {
-      ground: { bounds: { left: -2, right: 2, back: -3, front: -0.2 }, blocks: [] },
-      door: { x: 0, half: 0.5, outside: 0.5, inside: -0.75, floor: 0.5 },
-    },
+    homes: [
+      {
+        id: 'h',
+        ground: { bounds: { left: -2, right: 2, back: -3, front: -0.2 }, blocks: [] },
+        door: { x: 0, half: 0.5, outside: 0.5, inside: -0.75, floor: 0.5 },
+      },
+    ],
   };
   const rng = createRng(31);
   const pick = (): number => Math.floor(rng() * 3) - 1;
@@ -246,7 +258,7 @@ it('문을 다 지나면 들어간 정도가 정확히 0이나 1이다: 틱의 �
   const door = { x: 0, half: 0.5, outside: 0.5, inside: -0.75, floor: 0.5 };
   const place = {
     street: { bounds: { left: -6, right: 6, back: 0, front: 6 }, blocks: [] },
-    home: { ground: { bounds: { left: -2, right: 2, back: -3, front: -0.2 }, blocks: [] }, door },
+    homes: [{ id: 'h', ground: { bounds: { left: -2, right: 2, back: -3, front: -0.2 }, blocks: [] }, door }],
   };
   const rng = createRng(5);
   let mover = standing(0, 0.5, 0);
@@ -267,4 +279,26 @@ it('문을 다 지나면 들어간 정도가 정확히 0이나 1이다: 틱의 �
   }
   expect(passed).toBeGreaterThan(1000);
   expect([...rest].sort()).toEqual([0, 1]);
+});
+
+it('집이 여럿이면 저마다의 문으로 그 집에 들어가고, 있던 집이 떠나면 길에 선다', () => {
+  const homes = [-3, 3].map((x) => ({
+    id: `집${x}`,
+    ground: { bounds: { left: x - 1, right: x + 1, back: -3, front: -0.2 }, blocks: [] },
+    door: { x, half: 0.5, outside: 0.5, inside: -0.75, floor: 0.5 },
+  }));
+  const street = { bounds: { left: -6, right: 6, back: 0, front: 6 }, blocks: [] };
+  const into = (x: number, open: typeof homes): Mover => {
+    let mover = standing(x, 0.6, 0);
+    for (let i = 0; i < 40; i++) mover = step(mover, go(0, -1), DT, { street, homes: open });
+    return mover;
+  };
+  for (const x of [-3, 3]) expect(into(x, homes)).toMatchObject({ home: `집${x}`, within: 1 });
+  // 열리지 않는 문은 벽이다
+  expect(into(3, homes.slice(0, 1))).toMatchObject({ home: '', within: 0 });
+  const inside = into(-3, homes);
+  expect(step(inside, go(0, 0), DT, { street, homes: [] })).toMatchObject({ home: '', within: 0, y: 0 });
+  let out = inside;
+  for (let i = 0; i < 40; i++) out = step(out, go(0, 1), DT, { street, homes });
+  expect(out).toMatchObject({ home: '', within: 0 });
 });

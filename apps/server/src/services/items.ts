@@ -1,5 +1,5 @@
 import type { ItemId } from '@caravan/content';
-import type { Holdings, Store } from '@caravan/shared';
+import type { Access, Holdings, Store } from '@caravan/shared';
 import { and, asc, eq, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { campers, characters, itemLedger, itemStacks } from '../db/schema.ts';
@@ -177,14 +177,18 @@ export function stow(
 }
 
 /** 이 사람의 차. 없으면 만든다 */
-export async function camperOf(db: Db, characterId: string, zoneId: string): Promise<string> {
+export async function camperOf(
+  db: Db,
+  characterId: string,
+  zoneId: string,
+): Promise<{ id: string; access: Access }> {
   await db.insert(campers).values({ characterId, zoneId }).onConflictDoNothing();
   const [camper] = await db
-    .select({ id: campers.id })
+    .select({ id: campers.id, access: campers.access })
     .from(campers)
     .where(eq(campers.characterId, characterId));
   if (!camper) throw new Error('차를 만들지 못했다');
-  return camper.id;
+  return camper;
 }
 
 export interface Mismatch {

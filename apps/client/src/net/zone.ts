@@ -1,7 +1,10 @@
-import type { ZoneId } from '@caravan/content';
+import type { Land, ZoneId } from '@caravan/content';
 import { LANDS } from '@caravan/content';
 import type {
+  Access,
   Body,
+  Camper,
+  CamperReply,
   ChatReply,
   Emoted,
   ItemReply,
@@ -19,6 +22,7 @@ import type {
 import {
   advance,
   bodyOf,
+  Camp,
   commandOf,
   copyBody,
   GAITS,
@@ -50,6 +54,8 @@ export interface Entrance {
   readonly url: string;
   readonly token: string;
   readonly zone: ZoneId;
+  /** 시험은 땅을 바꿔 끼운다. 서버와 같아야 한다 */
+  readonly land?: Land;
 }
 
 interface Turn {
@@ -79,6 +85,14 @@ export interface ZoneLink {
   items(): Promise<ItemReply>;
   /** 가방과 창고 사이로 옮긴다. 답이 없으면 실패하며, 옮겨졌는지는 알 수 없다. 같은 opId로 다시 부탁한다 */
   stow(move: { opId: string; item: string; qty: number; to: Store }): Promise<ItemReply>;
+  /** 내 차의 열쇠. 첫 상태가 오기 전에는 빈 글 */
+  readonly own: string;
+  /** 서 있는 차들 */
+  readonly campers: Iterable<readonly [key: string, camper: Camper]>;
+  /** 내 차에 들어올 수 있는 사람을 정한다 */
+  allow(to: Access): Promise<CamperReply>;
+  /** 내 차에서 내보낸다. id는 접속 번호 */
+  kick(id: string): Promise<CamperReply>;
   /** kind는 EMOTES의 번호 */
   emote(kind: number): Promise<ChatReply>;
   onEmoted(listener: (emoted: Emoted) => void): void;
@@ -101,8 +115,7 @@ export interface ZoneLink {
  * 지역에 들어간다. 예측, 보정, 보간은 SDK의 `Predict`가 하고 여기서는 우리 규칙을 끼운다.
  * (고른 까닭은 docs/design/03-architecture.md §4)
  */
-export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLink> {
-  const land = LANDS[zone];
+export async function enterZone({ url, token, zone, land = LANDS[zone] }: Entrance): Promise<ZoneLink> {
   if (!land) throw new Error(`아직 걸을 수 없는 지역: ${zone}`);
   const client = new Client(url);
   client.auth.token = token;
@@ -122,6 +135,7 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
   const input = room.input({ type: MoveInput, mode: 'reliable' });
 
   let listener: (metres: number) => void = () => {};
+  const camp = new Camp(land);
   const follow = (player: Player) => {
     const body: Body = bodyOf(standing(0, 0, 0));
     copyBody(body, player);
@@ -130,7 +144,11 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
       input,
       // 감싸 두면 SDK가 모든 숫자를 화면 값으로 다루지 않는다. 방향이 바뀐 것이 순간이동으로 읽히지 않게 한다
       world: { body },
-      step: ({ dt }, world, command) => advance(world.body, command, dt, land.place),
+      step: ({ dt }, world, command) => {
+        camp.update(room.state.campers.entries());
+        const { own, barred } = player;
+        advance(world.body, command, dt, camp.placeFor({ home: world.body.home, own, barred }));
+      },
       adopt: (world) => {
         before.x = world.body.x;
         before.z = world.body.z;
@@ -214,9 +232,17 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
       for (const [id, player] of room.state?.players ?? []) {
         if (id === room.sessionId) continue;
         const shown = predict.read(player, ['x', 'y', 'z', 'within']);
-        yield [id, { ...shown, ...recall(player), name: player.name }];
+        yield [id, { ...shown, ...recall(player), home: player.home, name: player.name }];
       }
     },
+    get own() {
+      return room.state?.players?.get(room.sessionId)?.own ?? '';
+    },
+    get campers() {
+      return room.state?.campers?.entries() ?? [];
+    },
+    allow: (to) => room.request('access', { to }),
+    kick: (id) => room.request('kick', { id }),
     get alive() {
       return alive;
     },

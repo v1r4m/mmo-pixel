@@ -1,11 +1,11 @@
-import { createRng, FIRST_HOME, FURNITURE, floorplan, ROOM } from '@caravan/shared';
+import { createRng, FIRST_HOME, FURNITURE, floorplan, ONLY_HOME, ROOM } from '@caravan/shared';
 import { expect, test } from 'vitest';
 import type { Framing, Zone } from '../src/engine/framing.ts';
 import { viewAt } from '../src/engine/framing.ts';
 import type { Hero, Place, Steer } from '../src/entities/hero.ts';
 import { ENTER, follow, free, standing, walk } from '../src/entities/hero.ts';
 
-const home = floorplan(FIRST_HOME, 0);
+const home = { id: ONLY_HOME, ...floorplan(FIRST_HOME, 0) };
 const place: Place = {
   street: {
     bounds: { left: -8, right: 8, back: -4, front: 5 },
@@ -14,7 +14,7 @@ const place: Place = {
       { left: 2, right: 2.1, back: 1, front: 1.1 },
     ],
   },
-  home,
+  homes: [home],
 };
 const go = (x: number, z: number, slow = false): Steer => ({ x, z, slow });
 const DT = 1 / 60;
