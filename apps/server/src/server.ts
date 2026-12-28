@@ -8,7 +8,7 @@ import { connect, migrateDatabase } from './db/client.ts';
 import { createApp } from './http/app.ts';
 import type { Zone } from './rooms/zone.ts';
 import { guarded, ZoneRoom } from './rooms/zone.ts';
-import { authenticate } from './services/auth.ts';
+import { arrive } from './services/characters.ts';
 
 export interface Running {
   readonly port: number;
@@ -30,7 +30,7 @@ export async function startServer({ databaseUrl, port }: Config, room: Zone = Zo
       app.use(createApp(db));
     },
   });
-  const zone = guarded(room, (token) => authenticate(db, token));
+  const zone = guarded(room, (token) => arrive(db, token));
   for (const [id, land] of Object.entries(LANDS)) game.define(id, zone, { land });
   await game.listen(port);
   return {

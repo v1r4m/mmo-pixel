@@ -3,7 +3,9 @@ import type { Command } from '@caravan/shared';
 import {
   advance,
   bodyOf,
+  CHANNEL_SIZE,
   copyBody,
+  lookCode,
   MoveInput,
   OWNER,
   Player,
@@ -14,8 +16,9 @@ import {
 import type { Client } from '@colyseus/core';
 import { ErrorCode, Room, ServerError } from '@colyseus/core';
 import { StateView } from '@colyseus/schema';
-import type { Entry } from '../services/auth.ts';
+import type { Arrival, Character } from '../services/characters.ts';
 import { Sight } from '../systems/sight.ts';
+import { openSpot } from '../systems/spot.ts';
 
 /** 늦게 몰려온 입력을 한 번에 따라잡는 한도, 틱. 이보다 오래 끊기면 그동안의 걸음은 없던 일이 된다 */
 const CATCH_UP = 10;
@@ -26,7 +29,7 @@ const finite = (value: number): number => (Number.isFinite(value) ? value : 0);
 
 /** 지역 하나의 한 채널. 이동은 모두 여기서 판정한다 */
 export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
-  override maxClients = 40;
+  override maxClients = CHANNEL_SIZE;
   /** 정상은 초당 20개. 끊겼다 이어지면 몰려오므로 넉넉히 둔다. 빠르기는 `credit`이 막는다 */
   override maxMessagesPerSecond = 200;
   override state = new ZoneState();
@@ -53,11 +56,14 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     this.patchRate = null;
   }
 
-  override onJoin(client: Client): void {
+  override onJoin(client: Client, _options: unknown, { name, look }: Character): void {
     if (!this.#land) throw new Error('지역이 정해지지 않은 방이다');
-    const { x, z, heading } = this.#land.start;
+    const { place, start } = this.#land;
+    const { x, z } = openSpot(place.street, start, this.state.players.values());
     const player = new Player();
-    copyBody(player, bodyOf(standing(x, z, heading)));
+    copyBody(player, bodyOf(standing(x, z, start.heading)));
+    player.name = name;
+    player.look = lookCode(look);
     this.state.players.set(client.sessionId, player);
     this.#credit.set(client.sessionId, CATCH_UP);
     this.#sights.set(client.sessionId, new Sight());
@@ -108,12 +114,12 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
 export type Zone = new () => ZoneRoom;
 
 /** 토큰을 확인하고 들이는 방. 방이 만들어지기 전에 확인한다 */
-export function guarded(Base: Zone, enter: (token: string) => Promise<Entry>): Zone {
+export function guarded(Base: Zone, enter: (token: string) => Promise<Arrival>): Zone {
   return class extends Base {
-    static async onAuth(token: unknown): Promise<{ accountId: string }> {
-      const entry = await enter(typeof token === 'string' ? token : '');
-      if (!entry.ok) throw new ServerError(ErrorCode.AUTH_FAILED, entry.reason);
-      return { accountId: entry.accountId };
+    static async onAuth(token: unknown): Promise<Character> {
+      const arrival = await enter(typeof token === 'string' ? token : '');
+      if (!arrival.ok) throw new ServerError(ErrorCode.AUTH_FAILED, arrival.reason);
+      return arrival.character;
     }
   };
 }

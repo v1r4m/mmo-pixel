@@ -2,7 +2,7 @@ import { TEXELS_PER_METER } from '@caravan/shared';
 import { Vector3 } from 'three/webgpu';
 import { expect, test } from 'vitest';
 import { TexelCamera } from '../src/engine/camera.ts';
-import { onTexels, texelScale } from '../src/engine/lens.ts';
+import { computeLens, onScreen, onTexels, texelScale } from '../src/engine/lens.ts';
 
 const SIZES = [
   [1280, 720, 2],
@@ -45,6 +45,25 @@ test('초점은 화면 가운데, 앞쪽 바닥은 그 아래에 보인다', () 
   view.aim({ x: 0, y: 0, z: 0 }, 1920, 1080);
   expect(project(view, 1920, 1080, 0, 0, 0)[1]).toBeCloseTo(540, 3);
   expect(project(view, 1920, 1080, 0, 0, 2)[1]).toBeGreaterThan(560);
+});
+
+test('화면 자리를 셈한 값이 카메라가 그리는 자리와 같다', () => {
+  const view = new TexelCamera();
+  for (const [w, h] of SIZES)
+    for (const [zoom, pitch] of [
+      [0, 20],
+      [0.4, 10],
+      [1, 15],
+    ] as const) {
+      const focus = { x: 3.21, y: 2.4, z: -1.7 };
+      view.aim(focus, w, h, zoom, pitch);
+      for (const at of [focus, { x: 6, y: 0, z: 2 }, { x: -4, y: 5, z: -12 }]) {
+        const [x, y] = onScreen(computeLens(w, h, focus, zoom, pitch), at);
+        const drawn = project(view, w, h, at.x, at.y, at.z);
+        expect(x).toBeCloseTo(drawn[0], 2);
+        expect(y).toBeCloseTo(drawn[1], 2);
+      }
+    }
 });
 
 test('낮은 단계의 초점은 텍셀 가운데에 놓인다', () => {

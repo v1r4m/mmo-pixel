@@ -1,4 +1,4 @@
-import type { Door, Mover, Place, Steer } from '@caravan/shared';
+import type { Door, Mover, Place, Seen, Steer } from '@caravan/shared';
 import * as sim from '@caravan/shared';
 import { TEXELS_PER_METER } from '@caravan/shared';
 import type { Clip } from '../looks/sheet.ts';
@@ -7,11 +7,14 @@ import { CLIPS } from '../looks/sheet.ts';
 export type { Block, Door, Ground, Place, Steer } from '@caravan/shared';
 export { ENTER, free } from '@caravan/shared';
 
-/** 이동의 결과(`shared/sim`)에 보이는 동작을 더한 것 */
-export interface Hero extends Mover {
+/** 다리의 움직임 */
+export interface Stride {
   readonly clip: Clip;
   readonly phase: number;
 }
+
+/** 이동의 결과(`shared/sim`)에 보이는 동작을 더한 것 */
+export interface Hero extends Mover, Stride {}
 
 export const standing = (...at: Parameters<typeof sim.standing>): Hero => ({
   ...sim.standing(...at),
@@ -39,7 +42,11 @@ export const walk = (hero: Hero, steer: Steer, dt: number, place: Place): Hero =
   follow(hero, sim.step(hero, steer, dt, place), dt);
 
 /** 이동의 결과에 동작을 입힌다 */
-export function follow(hero: Hero, next: Mover, dt: number): Hero {
+export function follow<To extends Seen>(
+  hero: Stride & { readonly x: number; readonly z: number },
+  next: To,
+  dt: number,
+): To & Stride {
   // 문을 다 지난 순간에도 마지막 걸음은 걷던 동작이다
   const moved = Math.hypot(next.x - hero.x, next.z - hero.z);
   // 서버와 걸을 때 그림은 판정보다 한 틱 늦다. 다 멈출 때까지는 걷던 다리를 멈추지 않는다

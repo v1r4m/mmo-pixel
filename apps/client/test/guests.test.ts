@@ -1,0 +1,107 @@
+import type { Look } from '@caravan/shared';
+import { DEFAULT_LOOKS, lookCode } from '@caravan/shared';
+import { expect, test } from 'vitest';
+import { Guests } from '../src/entities/guests.ts';
+import type { LookBank } from '../src/looks/bank.ts';
+import { Slots } from '../src/looks/slots.ts';
+import type { Neighbor } from '../src/net/zone.ts';
+import type { Tag } from '../src/ui/tags.ts';
+import { stack } from '../src/ui/tags.ts';
+
+/** 입은 수만 세는 옷장 */
+function counting() {
+  const worn = new Map<string, number>();
+  const add = (look: Look, by: number): void => {
+    worn.set(lookCode(look), (worn.get(lookCode(look)) ?? 0) + by);
+  };
+  const bank = {
+    wear: (look: Look) => {
+      add(look, 1);
+      return { worn: { layer: DEFAULT_LOOKS.indexOf(look), row: 0 }, ready: Promise.resolve() };
+    },
+    shed: (look: Look) => add(look, -1),
+  } as unknown as LookBank;
+  return { bank, users: () => [...worn.values()].reduce((sum, n) => sum + n, 0) };
+}
+
+const [coat, apron] = DEFAULT_LOOKS as [Look, Look];
+const someone = (over: Partial<Neighbor>): Neighbor => ({
+  x: 0,
+  y: 0,
+  z: 0,
+  heading: 0,
+  gait: 'idle',
+  within: 0,
+  name: '젖은 우산',
+  look: coat,
+  ...over,
+});
+
+test('남들이 걸으면 다리가 걷고, 갈아입으면 옷이 바뀌고, 떠나면 옷을 돌려준다', () => {
+  const { bank, users } = counting();
+  const guests = new Guests(bank);
+  guests.update(
+    [
+      ['a', someone({})],
+      ['b', someone({ x: 3, look: undefined })],
+    ],
+    0.1,
+    0,
+  );
+  expect(guests.people).toHaveLength(2);
+  const [a] = guests.people;
+  guests.update([['a', someone({ x: 0.33, gait: 'run' })]], 0.1, 0.1);
+  expect(guests.people).toEqual([a]);
+  expect(a).toMatchObject({ x: 0.33, clip: 'run' });
+  expect(a?.phase).toBeGreaterThan(0);
+  expect(users()).toBe(1);
+  guests.update([['a', someone({ x: 0.33, look: apron })]], 0.1, 0.2);
+  expect(guests.people[0]).toBe(a);
+  expect(a?.worn.layer).toBe(1);
+  expect(users()).toBe(1);
+  guests.update([], 0.1, 0.3);
+  expect(guests.people).toEqual([]);
+  expect(users()).toBe(0);
+});
+
+test('자리는 쓰는 동안 빼앗지 않고, 모자라면 가장 오래전에 돌려받은 것부터 비운다', () => {
+  const slots = new Slots<string>(1, 2);
+  expect(slots.take('a')).toEqual({ index: 1, fresh: true });
+  expect(slots.take('a')).toEqual({ index: 1, fresh: false });
+  expect(slots.take('b')).toEqual({ index: 2, fresh: true });
+  expect(slots.take('c')).toBeUndefined();
+  slots.give('b');
+  // 돌려받은 뒤에도 남아 있다
+  expect(slots.take('b')).toEqual({ index: 2, fresh: false });
+  slots.give('b');
+  slots.give('a');
+  // 한 사람이 아직 입고 있다
+  expect(slots.take('c')).toEqual({ index: 2, fresh: true });
+  expect(slots.take('d')).toBeUndefined();
+  slots.give('a');
+  slots.give('c');
+  expect(slots.take('d')).toEqual({ index: 1, fresh: true });
+});
+
+test('겹치는 이름표는 한 줄까지만 밀려 올라가고, 더 밀릴 것은 감춘다', () => {
+  const tag = (x: number, y: number): Tag => ({ x, y, w: 60, h: 14 });
+  expect(stack([tag(0, 100), tag(100, 100), tag(10, 100), tag(5, 95), tag(300, 0)])).toEqual([
+    100,
+    100,
+    86,
+    null,
+    0,
+  ]);
+  const crowd = Array.from({ length: 12 }, (_, i) => tag(i * 17, 100 + ((i * 5) % 11)));
+  const ys = stack(crowd);
+  expect(ys.filter((y) => y !== null).length).toBeGreaterThan(3);
+  crowd.forEach((a, i) => {
+    const y = ys[i] ?? null;
+    if (y === null) return;
+    expect(a.y - y).toBeLessThanOrEqual(14);
+    crowd.slice(0, i).forEach((b, j) => {
+      const other = ys[j] ?? null;
+      expect(other === null || Math.abs(a.x - b.x) >= 60 || Math.abs(y - other) >= 14).toBe(true);
+    });
+  });
+});

@@ -63,3 +63,15 @@ export function computeLens(width: number, height: number, focus: Point, zoom = 
     offset: [width / 2 - center[0], height / 2 - center[1] + distance * drop * pixelsPerMeter],
   };
 }
+
+/** 공간의 한 점이 놓이는 화면 자리, 물리 픽셀 (왼쪽 위 기준). 렌즈보다 뒤에 있는 점에는 쓰지 않는다 */
+export function onScreen(
+  { scale, center, focus, position }: Lens,
+  { x, y, z }: Point,
+): [x: number, y: number] {
+  const near = TEXELS_PER_METER * scale;
+  const distance = position.z - focus.z;
+  const size = (near * distance) / (position.z - z);
+  const horizon = center[1] - (position.y - focus.y) * near;
+  return [center[0] + (x - position.x) * size, horizon + (position.y - y) * size];
+}

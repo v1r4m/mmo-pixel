@@ -12,6 +12,7 @@
     "@caravan/content": "workspace:*",
     "@caravan/shared": "workspace:*",
     "@colyseus/sdk": "~0.18.11",
+    "galmuri": "2.40.3",
     "three": "0.188.0"
   },
   "devDependencies": {

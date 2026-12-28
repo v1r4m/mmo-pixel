@@ -1,10 +1,10 @@
+import { DEFAULT_LOOKS } from '@caravan/shared';
 import { Lamp } from '../engine/lamps.ts';
 import type { Params } from '../engine/params.ts';
 import { LookBank } from '../looks/bank.ts';
 import type { Person } from '../looks/people.ts';
 import { People } from '../looks/people.ts';
 import type { Clip } from '../looks/sheet.ts';
-import { DEFAULT_LOOKS } from '../looks/wardrobe.ts';
 import type { SignId } from '../world/neon.ts';
 import { createSign } from '../world/neon.ts';
 import { StageSet } from './set.ts';

@@ -1,4 +1,5 @@
 import type { Look } from '@caravan/shared';
+import { DEFAULT_LOOKS, lookCode } from '@caravan/shared';
 import {
   DataArrayTexture,
   DataTexture,
@@ -8,7 +9,7 @@ import {
   SRGBColorSpace,
 } from 'three/webgpu';
 import { cutOf, PALETTE_SIZE, SHEET } from './sheet.ts';
-import { DEFAULT_LOOKS } from './wardrobe.ts';
+import { Slots } from './slots.ts';
 import type { BakeReply, BakeRequest } from './worker.ts';
 
 /** 그릴 때 읽는 자리. 다 구워지기 전에는 공용 실루엣(0, 0)을 가리킨다 */
@@ -31,14 +32,19 @@ export class LookBank {
 
   readonly #worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   readonly #waiting = new Map<number, (reply: BakeReply) => void>();
-  readonly #layers = new Map<string, { index: number; ready: Promise<void> }>();
-  readonly #worn = new Map<string, { worn: Worn; ready: Promise<void> }>();
-  readonly #capacity: number;
+  /** 재단마다 한 층. 벗은 옷의 시트도 자리가 모자랄 때까지는 남겨 둔다 */
+  readonly #layers: Slots<string>;
+  readonly #rows: Slots<string>;
+  /** 층을 다 구웠는지 */
+  readonly #baked = new Map<string, Promise<void>>();
+  readonly #worn = new Map<string, { worn: Worn; ready: Promise<void>; users: number }>();
   #sent = 0;
 
   /** capacity: 한 번에 담는 재단 수(1층 1MB). 외형은 네 배까지 */
   constructor(capacity: number) {
-    this.#capacity = capacity;
+    // 0번은 공용 실루엣이다
+    this.#layers = new Slots(1, capacity);
+    this.#rows = new Slots(1, capacity * 4);
     this.sheets = new DataArrayTexture(
       new Uint8Array(LAYER_BYTES * (capacity + 1)),
       SHEET.w,
@@ -66,36 +72,60 @@ export class LookBank {
     if (plain) this.#ask(plain, 0).then(() => this.#paint(0, SILHOUETTE), report);
   }
 
-  /** 자리를 바로 돌려주고, 다 구워지면 그 자리의 번호가 바뀐다 */
+  /** 자리를 바로 돌려주고, 다 구워지면 그 자리의 번호가 바뀐다. 떠난 사람의 옷은 `shed`로 벗긴다 */
   wear(look: Look): { readonly worn: Worn; readonly ready: Promise<void> } {
-    const key = `${cutOf(look)}/${look.colors.join('-')}`;
+    const key = lookCode(look);
     const known = this.#worn.get(key);
-    if (known) return known;
+    if (known) {
+      known.users++;
+      return known;
+    }
     const worn: Worn = { layer: 0, row: 0 };
-    const entry = { worn, ready: this.#bake(look, worn, this.#worn.size + 1) };
+    const entry = { worn, ready: this.#dress(look, worn), users: 1 };
     this.#worn.set(key, entry);
     entry.ready.catch(report);
     return entry;
   }
 
-  async #bake(look: Look, worn: Worn, row: number): Promise<void> {
-    if (row > this.#capacity * 4) throw new Error('외형 팔레트가 가득 찼다');
+  /** `wear` 한 번에 한 번 부른다. 아무도 입지 않으면 자리를 내놓는다 */
+  shed(look: Look): void {
+    const key = lookCode(look);
+    const entry = this.#worn.get(key);
+    if (!entry || --entry.users > 0) return;
+    this.#worn.delete(key);
+    // 굽는 중인 자리를 남에게 주면 늦게 온 그림이 그 사람을 덮는다
+    const give = (): void => {
+      this.#rows.give(key);
+      this.#layers.give(cutOf(look));
+    };
+    entry.ready.then(give, () => {});
+  }
+
+  async #dress(look: Look, worn: Worn): Promise<void> {
     const cut = cutOf(look);
-    const shared = this.#layers.get(cut);
-    let layer = shared?.index ?? 0;
-    if (shared) {
-      const [palette] = await Promise.all([this.#ask(look, null), shared.ready]);
-      this.#paint(row, palette);
-    } else {
-      layer = this.#layers.size + 1;
-      if (layer > this.#capacity) throw new Error('외형 시트가 가득 찼다');
-      const baked = this.#ask(look, layer);
-      const ready = baked.then(() => {});
-      this.#layers.set(cut, { index: layer, ready });
-      this.#paint(row, await baked);
+    const key = lookCode(look);
+    const row = this.#rows.take(key);
+    const layer = row && this.#layers.take(cut);
+    if (!row || !layer) {
+      if (row) this.#rows.give(key);
+      throw new Error('옷장이 가득 찼다');
     }
-    worn.layer = layer;
-    worn.row = row;
+    try {
+      const sheet = layer.fresh ? this.#ask(look, layer.index) : undefined;
+      if (sheet)
+        this.#baked.set(
+          cut,
+          sheet.then(() => {}),
+        );
+      const [palette] = await Promise.all([sheet ?? this.#ask(look, null), this.#baked.get(cut)]);
+      this.#paint(row.index, palette);
+    } catch (cause) {
+      this.#rows.give(key);
+      this.#layers.give(cut);
+      throw cause;
+    }
+    worn.layer = layer.index;
+    worn.row = row.index;
   }
 
   /** 팔레트를 받는다. layer가 있으면 시트도 구워 그 층에 넣는다 */

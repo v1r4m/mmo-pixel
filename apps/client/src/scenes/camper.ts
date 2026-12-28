@@ -1,4 +1,4 @@
-import { homeBlocks, post } from '@caravan/shared';
+import { DEFAULT_LOOKS, homeBlocks, post } from '@caravan/shared';
 import type { Zone } from '../engine/framing.ts';
 import { Lamp } from '../engine/lamps.ts';
 import type { Params } from '../engine/params.ts';
@@ -9,7 +9,6 @@ import { standing } from '../entities/hero.ts';
 import { LookBank } from '../looks/bank.ts';
 import type { Person } from '../looks/people.ts';
 import { People } from '../looks/people.ts';
-import { DEFAULT_LOOKS } from '../looks/wardrobe.ts';
 import { createSign } from '../world/neon.ts';
 import { createSkyline } from '../world/skyline.ts';
 import { EIGHTH, parkHome, tourFrom } from './home.ts';

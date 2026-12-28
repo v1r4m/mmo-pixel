@@ -5,7 +5,7 @@ import { schema, t } from '@colyseus/schema';
 export const OWNER = 1;
 
 /**
- * 한 사람. 이동 값은 `sim/body.ts`의 `Body`와 같다.
+ * 한 사람. 이름과 외형 말고는 `sim/body.ts`의 `Body`와 같다.
  * float32로 줄이면 구르기의 쉬는 시간처럼 경계를 따지는 값이 서버와 한 틱 어긋날 수 있어 줄이지 않는다
  */
 export const Player = schema(
@@ -16,6 +16,9 @@ export const Player = schema(
     heading: t.float64(),
     gait: t.uint8(),
     within: t.float64(),
+    name: t.string(),
+    /** `lookCode`로 적은 외형 */
+    look: t.string(),
     // 여기부터는 다음 틱을 셈하는 데만 드는 값이다. 남에게는 보내지 않는다
     way: t.int8().view(OWNER),
     fromX: t.float64().view(OWNER),

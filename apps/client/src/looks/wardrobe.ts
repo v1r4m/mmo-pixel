@@ -1,4 +1,3 @@
-import type { Look } from '@caravan/shared';
 import { rampFrom } from '../../../../vendor/pixelcore/assets/engine/pixelcore.js';
 
 /** 번호가 가리키는 옷과 색. 배열은 뒤에만 붙인다. (packages/shared/src/look.ts의 LOOK_SIZES와 길이가 같다) */
@@ -133,13 +132,3 @@ export const COLORS = {
   /** 고를 수 없는 색 */
   shoes: rampFrom([0x0e0c14, 0x2c2630, 0x5c505c], 5),
 } as const;
-
-/** 처음 고르는 화면에 놓이는 여섯 사람 */
-export const DEFAULT_LOOKS: readonly Look[] = [
-  { build: 1, hair: 0, outfit: 0, colors: [0, 0, 0, 1, 2] },
-  { build: 2, hair: 4, outfit: 1, colors: [3, 6, 4, 0, 4] },
-  { build: 1, hair: 2, outfit: 2, colors: [4, 1, 4, 2, 0] },
-  { build: 0, hair: 3, outfit: 3, colors: [1, 4, 5, 1, 3] },
-  { build: 0, hair: 2, outfit: 4, colors: [2, 0, 3, 0, 1] },
-  { build: 1, hair: 2, outfit: 5, colors: [0, 3, 7, 2, 4] },
-];

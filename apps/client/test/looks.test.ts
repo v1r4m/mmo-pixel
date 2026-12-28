@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Look } from '@caravan/shared';
-import { isLook, LOOK_SIZES } from '@caravan/shared';
+import { DEFAULT_LOOKS, isLook, LOOK_SIZES, lookCode, lookFrom } from '@caravan/shared';
 import { describe, expect, it } from 'vitest';
 import {
   BAKE_VERSION,
@@ -16,7 +16,7 @@ import {
   SHEET,
   VIEWS,
 } from '../src/looks/sheet.ts';
-import { BUILDS, COLORS, DEFAULT_LOOKS, HAIRS, OUTFITS } from '../src/looks/wardrobe.ts';
+import { BUILDS, COLORS, HAIRS, OUTFITS } from '../src/looks/wardrobe.ts';
 
 const COLUMNS = SHEET.w / CELL.w;
 const at = (view: number, column: number, x: number, y: number): number =>
@@ -56,6 +56,12 @@ describe('외형 숫자', () => {
       { ...good, colors: [0, 0, 0, 0, 99] },
     ])
       expect(isLook(bad)).toBe(false);
+  });
+
+  it('한 줄로 보내고 되돌린다. 망가진 줄은 외형이 아니다', () => {
+    for (const look of DEFAULT_LOOKS) expect(lookFrom(lookCode(look))).toEqual(look);
+    for (const bad of ['', '1.0.0.0.0.0.1', '1.0.0.0.0.0.1.2.0', '1..0.0.0.0.1.2', '9.0.0.0.0.0.1.2', 'x'])
+      expect(lookFrom(bad)).toBeUndefined();
   });
 });
 

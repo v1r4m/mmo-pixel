@@ -1,14 +1,15 @@
 import { MARKET } from '@caravan/content';
+import { CHANNEL_SIZE, DEFAULT_LOOKS } from '@caravan/shared';
 import type { Zone } from '../engine/framing.ts';
 import { Lamp } from '../engine/lamps.ts';
 import type { Params } from '../engine/params.ts';
 import { mirrored } from '../engine/wet.ts';
 import { Crowd, strangers } from '../entities/crowd.ts';
+import { Guests } from '../entities/guests.ts';
 import { standing } from '../entities/hero.ts';
 import { LookBank } from '../looks/bank.ts';
 import type { Person } from '../looks/people.ts';
 import { People } from '../looks/people.ts';
-import { DEFAULT_LOOKS } from '../looks/wardrobe.ts';
 import { createDrone } from '../world/drone.ts';
 import type { SignId } from '../world/neon.ts';
 import { createSign } from '../world/neon.ts';
@@ -99,7 +100,7 @@ export async function createMarket(params: Params): Promise<Stage> {
   for (const { look, x, z } of CAST)
     if (look === 4) set.light(new Lamp(0x2fd8e0, 0.5, 1.8), [x, 0.3, z + 0.12]);
 
-  const bank = new LookBank(8 + params.crowd);
+  const bank = new LookBank(8 + CHANNEL_SIZE + params.crowd);
   const worn = DEFAULT_LOOKS.map((look) => bank.wear(look));
   await Promise.all(worn.map(({ ready }) => ready));
   const cast = CAST.flatMap(({ look, x, y, z, way, clip }): Person[] => {
@@ -109,8 +110,9 @@ export async function createMarket(params: Params): Promise<Stage> {
   const crowd = new Crowd(bank, strangers(params.crowd, params.seed), STREET, params.seed);
   await crowd.ready;
   const [hero, ...others] = cast;
-  const everyone = [...cast, ...crowd.people];
-  const people = new People(bank, everyone.length);
+  const locals = [...cast, ...crowd.people];
+  const guests = new Guests(bank);
+  const people = new People(bank, locals.length + CHANNEL_SIZE);
   set.scene.add(mirrored(people.object));
   const stage = await set.finish({ x: 0, y: 3.2, z: 0 }, -2, (t) => {
     for (const sign of signs) sign.update(t);
@@ -119,7 +121,7 @@ export async function createMarket(params: Params): Promise<Stage> {
       person.phase = t / (person.clip === 'walk' ? 1 : 3.6) + i * 0.37;
     });
     crowd.update(t);
-    people.update(everyone);
+    people.update([...locals, ...guests.people]);
   });
   home.wire(stage);
   const walk = tourFrom(home, params, {
@@ -134,7 +136,21 @@ export async function createMarket(params: Params): Promise<Stage> {
   // 해가 낮게 비칠 때만 빛줄기를 긋는다. 흐린 낮과 달 없는 밤에는 까닭 없는 빛이 된다
   const low = (params.hour >= 5 && params.hour < 8) || (params.hour >= 17 && params.hour < 20);
   const fog = stage.fog && { ...stage.fog, rays: low ? (rain ? 0.4 : 1) : 0 };
-  return { ...stage, ...(fog && { fog }), pitch: 10, walk: { ...walk, zone: 'neon-shallows' } };
+  return {
+    ...stage,
+    ...(fog && { fog }),
+    pitch: 10,
+    walk: {
+      ...walk,
+      zone: 'neon-shallows',
+      async dress(look) {
+        const { worn, ready } = bank.wear(look);
+        await ready;
+        if (hero) hero.worn = worn;
+      },
+      meet: (others, dt, t) => guests.update(others, dt, t),
+    },
+  };
 }
 
 type Skin =

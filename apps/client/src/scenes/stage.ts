@@ -1,4 +1,5 @@
 import type { ZoneId } from '@caravan/content';
+import type { Look } from '@caravan/shared';
 import type { Scene } from 'three/webgpu';
 import type { FogSource } from '../engine/fog.ts';
 import type { Framing, Zone } from '../engine/framing.ts';
@@ -7,6 +8,7 @@ import type { Point } from '../engine/lens.ts';
 import type { Params } from '../engine/params.ts';
 import type { Mirror } from '../engine/wet.ts';
 import type { Hero, Place } from '../entities/hero.ts';
+import type { Neighbor } from '../net/zone.ts';
 import type { Air } from '../world/air.ts';
 
 /** 주인공이 걸어 다니는 장면 */
@@ -21,6 +23,10 @@ export interface Tour {
   readonly indoors?: Framing;
   /** 주인공의 자세와 문이 열린 정도를 그림에 옮긴다. update보다 먼저 부른다 */
   show(hero: Hero): void;
+  /** 주인공을 갈아입힌다. 다 입으면 끝난다 */
+  dress?(look: Look): Promise<void>;
+  /** 함께 있는 남들을 그림에 옮긴다. update보다 먼저 부른다 */
+  meet?(others: Iterable<readonly [id: string, who: Neighbor]>, dt: number, t: number): void;
 }
 
 export interface Stage {

@@ -35,6 +35,9 @@ importers:
       '@colyseus/sdk':
         specifier: ~0.18.11
         version: 0.18.11(@colyseus/core@0.18.31)(typescript@7.1.2)(zod@4.6.7)
+      galmuri:
+        specifier: 2.40.3
+        version: 2.40.3
       three:
         specifier: 0.188.0
         version: 0.188.0
@@ -1277,6 +1280,9 @@ packages:
 
   function-bind@1.1.2:
     resolution: {integrity: sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA==}
+
+  galmuri@2.40.3:
+    resolution: {integrity: sha512-eXflXih1AWy2J+jWeT5sGVj4PUCb1bMK7lnwKDKMzEd3lx+F6myuxqp6c0eZlD7EMXOicUYaM+FH7DAoQ7mWbw==}
 
   get-intrinsic@1.3.0:
     resolution: {integrity: sha512-9fSjSaos/fRIVIp+xSJlE6lfwhES7LNtKaCBIamHsjr2na1BiABJPo0mOjjz8GJDURarmCPGqaiVg5mfjb98CQ==}
@@ -2560,6 +2566,8 @@ snapshots:
     optional: true
 
   function-bind@1.1.2: {}
+
+  galmuri@2.40.3: {}
 
   get-intrinsic@1.3.0:
     dependencies:

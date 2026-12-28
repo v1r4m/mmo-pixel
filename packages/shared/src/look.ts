@@ -29,3 +29,24 @@ export function isLook(value: unknown): value is Look {
     LOOK_SIZES.colors.every((size, i) => isIndex(colors[i], size))
   );
 }
+
+/** 처음 고르는 화면에 놓이는 여섯 사람 */
+export const DEFAULT_LOOKS: readonly Look[] = [
+  { build: 1, hair: 0, outfit: 0, colors: [0, 0, 0, 1, 2] },
+  { build: 2, hair: 4, outfit: 1, colors: [3, 6, 4, 0, 4] },
+  { build: 1, hair: 2, outfit: 2, colors: [4, 1, 4, 2, 0] },
+  { build: 0, hair: 3, outfit: 3, colors: [1, 4, 5, 1, 3] },
+  { build: 0, hair: 2, outfit: 4, colors: [2, 0, 3, 0, 1] },
+  { build: 1, hair: 2, outfit: 5, colors: [0, 3, 7, 2, 4] },
+];
+
+/** 전송할 때 쓰는 한 줄. 수가 늘어도 형식이 바뀌지 않는다 */
+export const lookCode = ({ build, hair, outfit, colors }: Look): string =>
+  [build, hair, outfit, ...colors].join('.');
+
+/** `lookCode`를 되돌린다. 그릴 수 없는 값이면 없다 */
+export function lookFrom(code: string): Look | undefined {
+  const [build, hair, outfit, ...colors] = code.split('.').map((part) => (part ? Number(part) : Number.NaN));
+  const look = { build, hair, outfit, colors };
+  return isLook(look) ? look : undefined;
+}

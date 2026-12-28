@@ -6,7 +6,7 @@ import type { Mover, Seen, Steer } from '@caravan/shared';
 import { createRng, free, ROLL, SPEED } from '@caravan/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { joinZone, within } from '../src/net/join.ts';
-import type { ZoneLink } from '../src/net/zone.ts';
+import type { Neighbor, ZoneLink } from '../src/net/zone.ts';
 import { enterZone } from '../src/net/zone.ts';
 import type { Wire } from './wire.ts';
 import { badWire } from './wire.ts';
@@ -153,7 +153,7 @@ test.concurrent('남들은 끊기지 않고 움직이고, 멈추면 서버의 �
   const url = await wire(75, 0);
   const [walker, watcher] = await Promise.all([enter(url), enter(url)]);
   const id = walker.room.sessionId;
-  const seen: { x: number; z: number; dt: number }[] = [];
+  const seen: { x: number; z: number; dt: number; gait: Seen['gait'] }[] = [];
   const spot = (): Seen | undefined => [...watcher.others()].find(([other]) => other === id)?.[1];
   const steer = wander(9);
   const watching = play(
@@ -162,7 +162,7 @@ test.concurrent('남들은 끊기지 않고 움직이고, 멈추면 서버의 �
     () => STILL,
     (_, dt) => {
       const at = spot();
-      if (at) seen.push({ x: at.x, z: at.z, dt });
+      if (at) seen.push({ x: at.x, z: at.z, dt, gait: at.gait });
     },
   );
   const end = await play(walker, 8, (at, t) => (t < 6.5 ? steer(at, t) : STILL));
@@ -171,6 +171,9 @@ test.concurrent('남들은 끊기지 않고 움직이고, 멈추면 서버의 �
     const before = seen[i];
     return { dt, metres: before ? Math.hypot(x - before.x, z - before.z) : 0 };
   });
+  // 걸음과 자리가 함께 온다: 멈춘 자세로 미끄러지지 않는다
+  const sliding = moves.filter(({ metres, dt }, i) => seen[i + 1]?.gait === 'idle' && metres > 0.5 * dt);
+  expect(sliding.length / moves.length).toBeLessThan(0.03);
   const walked = moves.reduce((sum, { metres }) => sum + metres, 0);
   const moving = moves.filter(({ metres }) => metres > 1e-6);
   // 보간하지 않으면 전송이 올 때마다, 곧 세 프레임에 한 번씩 0.165m 넘게 뛴다. 시험하는 컴퓨터가 멈칫한 몫만 봐준다
@@ -268,7 +271,7 @@ test.concurrent('먼 사람은 보내지 않고, 가까워지면 제자리에서
   // 상대는 화면을 돌리지 않는다: 입력이 없으니 지역 밖으로 밀려나도 그 자리에 있다
   const shove = (metres: number): void => stranger.room.send('shove', metres);
   const known = () => watcher.room.state.players.get(id);
-  const shown = (): Seen | undefined => [...watcher.others()].find(([other]) => other === id)?.[1];
+  const shown = (): Neighbor | undefined => [...watcher.others()].find(([other]) => other === id)?.[1];
   const wait = (seconds: number) => play(watcher, seconds, () => STILL);
   /** 상대가 metres씩 스무 번 오가는 1초 동안 받은 양 */
   const heard = async (metres: number): Promise<number> => {
@@ -285,6 +288,10 @@ test.concurrent('먼 사람은 보내지 않고, 가까워지면 제자리에서
   await wait(0.5);
   expect(watcher.room.state.players.size).toBe(2);
   expect(shown()).toMatchObject({ gait: 'idle', within: 0 });
+  // 이름과 외형도 함께 온다. 외형은 그대로인 동안 같은 객체다
+  expect(shown()?.name).toMatch(/^\S+ \S+( \d+)?$/);
+  expect(shown()?.look).toEqual(await stranger.look);
+  expect(shown()?.look).toBe(shown()?.look);
   // 셈에만 드는 값은 나에게만 온다
   expect(known()?.rollLeft).toBeUndefined();
   expect(known()?.held).toBeUndefined();
@@ -314,7 +321,8 @@ test.concurrent('먼 사람은 보내지 않고, 가까워지면 제자리에서
   );
   // 처음 나타난 순간부터 제자리다. 옛 자리에서 미끄러져 오지 않는다
   expect(seen.length).toBeGreaterThan(5);
-  for (const x of seen) expect(x).toBeCloseTo(MARKET.start.x + 520, 6);
+  const there = stranger.room.state.players.get(id)?.x ?? 0;
+  for (const x of seen) expect(x).toBeCloseTo(there, 6);
   await stranger.leave();
   links.splice(links.indexOf(stranger), 1);
   await wait(0.2);

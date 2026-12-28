@@ -1,7 +1,17 @@
 import type { ZoneId } from '@caravan/content';
 import { LANDS } from '@caravan/content';
-import type { Body, Mover, Player, Seen, Steer, ZoneState } from '@caravan/shared';
-import { advance, bodyOf, commandOf, copyBody, GAITS, MoveInput, moverOf, standing } from '@caravan/shared';
+import type { Body, Look, Mover, Player, Seen, Steer, ZoneState } from '@caravan/shared';
+import {
+  advance,
+  bodyOf,
+  commandOf,
+  copyBody,
+  GAITS,
+  lookFrom,
+  MoveInput,
+  moverOf,
+  standing,
+} from '@caravan/shared';
 import type { Room } from '@colyseus/sdk';
 import { Client, Predict } from '@colyseus/sdk';
 
@@ -14,10 +24,23 @@ const TELEPORT = 1;
 /** 남의 자리가 한 번에 이만큼 뛰면 순간이동이다. 끊겼다 이어진 걸음과 헷갈리지 않게 더 넉넉하다, m */
 const FAR = 3;
 
+/** 남이 보는 한 사람 */
+export interface Neighbor extends Seen {
+  readonly name: string;
+  /** 바뀌지 않는 동안은 같은 객체다. 이 화면이 그릴 줄 모르는 외형이면 없다 */
+  readonly look: Look | undefined;
+}
+
 export interface Entrance {
   readonly url: string;
   readonly token: string;
   readonly zone: ZoneId;
+}
+
+interface Turn {
+  readonly at: number;
+  readonly heading: number;
+  readonly gait: number;
 }
 
 export interface ZoneLink {
@@ -25,7 +48,9 @@ export interface ZoneLink {
   /** 화면을 그릴 때마다 부른다. 때가 된 입력을 보내고 내 자리를 셈한다. 서버의 첫 상태가 오기 전에는 null */
   frame(now: number, steer: Steer): Mover | null;
   /** 지금 화면에 보일 남들. 서버는 가까운 사람만 보낸다 */
-  others(): Iterable<readonly [id: string, seen: Seen]>;
+  others(): Iterable<readonly [id: string, seen: Neighbor]>;
+  /** 서버가 아는 내 외형. 첫 상태가 오면 정해진다 */
+  readonly look: Promise<Look | undefined>;
   /** 서버의 답으로 내 자리가 고쳐질 때마다 부른다. 맞았으면 0, m */
   onCorrect(listener: (metres: number) => void): void;
   /** 끊기면 false. 다시 잇는 일은 아직 하지 않는다(ROADMAP M2-7) */
@@ -75,12 +100,43 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
     return { body, sim };
   };
   let me: ReturnType<typeof follow> | undefined;
+  const look = new Promise<Look | undefined>((done) => {
+    const check = (): void => {
+      const mine = room.state?.players?.get(room.sessionId);
+      if (!mine) return;
+      room.onStateChange.remove(check);
+      done(lookFrom(mine.look));
+    };
+    room.onStateChange(check);
+    room.onLeave(() => done(undefined));
+    check();
+  });
+
+  let clock = 0;
+  /** 남들의 외형과, 아직 화면에 옮기지 않은 방향과 걸음 */
+  const known = new WeakMap<Player, { code: string; look: Look | undefined; turns: Turn[] }>();
+  /** 방향과 걸음은 섞을 수 없는 값이라 SDK가 늦추지 않는다. 자리와 같은 만큼 늦춰야 발보다 몸이 먼저 돌지 않는다 */
+  const recall = (player: Player) => {
+    let kept = known.get(player);
+    if (kept?.code !== player.look) {
+      kept = { code: player.look, look: lookFrom(player.look), turns: kept?.turns ?? [] };
+      known.set(player, kept);
+    }
+    const { turns } = kept;
+    const newest = turns.at(-1);
+    if (newest?.heading !== player.heading || newest.gait !== player.gait)
+      turns.push({ at: clock, heading: player.heading, gait: player.gait });
+    while (turns[1] && turns[1].at <= clock - BEHIND) turns.shift();
+    return { look: kept.look, heading: turns[0]?.heading ?? 0, gait: GAITS[turns[0]?.gait ?? 0] ?? 'idle' };
+  };
   /** 지난 틱 뒤에 눌린 것. 틱보다 짧게 누른 키도 한 틱은 듣는다 */
   let tapped: Steer | undefined;
 
   return {
     room,
+    look,
     frame(now, steer) {
+      clock = now;
       const due = predict.tick(now);
       if (!me) {
         const player = room.state?.players?.get(room.sessionId);
@@ -104,7 +160,7 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
       for (const [id, player] of room.state?.players ?? []) {
         if (id === room.sessionId) continue;
         const shown = predict.read(player, ['x', 'y', 'z', 'within']);
-        yield [id, { ...shown, heading: player.heading, gait: GAITS[player.gait] ?? 'idle' }];
+        yield [id, { ...shown, ...recall(player), name: player.name }];
       }
     },
     get alive() {

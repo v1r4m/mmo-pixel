@@ -46,7 +46,7 @@ import type { Clip } from './sheet.ts';
 import { CELL, columnOf, facing, GLOW_SHIFT, RIM_BIT } from './sheet.ts';
 
 export interface Person {
-  readonly worn: Worn;
+  worn: Worn;
   /** 발이 닿는 곳, m */
   x: number;
   y: number;

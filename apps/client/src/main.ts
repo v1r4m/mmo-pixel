@@ -17,9 +17,10 @@ import { createSurface } from './engine/renderer.ts';
 import type { Hero } from './entities/hero.ts';
 import { follow, walk } from './entities/hero.ts';
 import { watchKeys } from './input/keys.ts';
-import type { ZoneLink } from './net/zone.ts';
+import type { Neighbor, ZoneLink } from './net/zone.ts';
 import { STAGES } from './scenes/index.ts';
 import type { Tour } from './scenes/stage.ts';
+import { NameTags } from './ui/tags.ts';
 
 declare global {
   interface Window {
@@ -81,9 +82,14 @@ async function start(host: HTMLElement): Promise<void> {
   const { walk: tour } = stage;
   let hero = tour?.start;
   const online = tour && (await link(tour, params));
+  const look = await online?.look;
+  // 옷을 굽지 못해도 걷는 데는 지장이 없다. 까닭은 옷장이 적는다
+  if (look) await tour?.dress?.(look).catch(() => {});
+  const tags = online && new NameTags(host);
+  let others: (readonly [id: string, who: Neighbor])[] = [];
   const pan = { ...stage.focus, ...params.focus };
   /** 지금 볼 곳과 다가간 정도 */
-  const look = (now: number, dt: number, t: number): View & { near: number } => {
+  const watch = (now: number, dt: number, t: number): View & { near: number } => {
     const keys = steer();
     if (!tour || !hero) {
       pan.x += keys.x * PAN * dt;
@@ -94,6 +100,11 @@ async function start(host: HTMLElement): Promise<void> {
       const next = online.frame(now, keys);
       if (next) hero = follow(hero, next, dt);
     } else if (params.frozenAt === null) hero = walk(hero, keys, dt, tour.place);
+    if (online) {
+      // 끊기면 남들은 떠난 것으로 본다. 멈춰 선 허깨비를 남기지 않는다
+      others = online.alive ? [...online.others()] : [];
+      tour.meet?.(others, dt, t);
+    }
     heroAt.value.set(hero.x, hero.y + 0.95, hero.z);
     tour.show(hero.clip === 'idle' ? { ...hero, phase: t / 3.6 } : hero);
     const near = ease(hero.within);
@@ -111,7 +122,7 @@ async function start(host: HTMLElement): Promise<void> {
     last = now;
     const t = params.frozenAt ?? (now - began) / 1000;
     clock.value = t;
-    const { focus, pitch, near } = look(now, dt, t);
+    const { focus, pitch, near } = watch(now, dt, t);
     stage.update?.(t);
     // 첫 두 프레임은 둘 다 그려야 빈 그림자 지도가 보이지 않는다
     const all = drawn < 2 || !QUALITY[tier].shareShadows;
@@ -127,6 +138,7 @@ async function start(host: HTMLElement): Promise<void> {
       pitch,
     );
     picture.render(lens, size.width, size.height);
+    if (hero) tags?.update(others, hero, lens, size.height);
     return lens;
   };
 
@@ -147,7 +159,7 @@ async function start(host: HTMLElement): Promise<void> {
       tier,
       hero,
       online: online?.alive ?? false,
-      others: () => (online ? [...online.others()].map(([id, { x, z }]) => [id, x, z] as const) : []),
+      others: () => others.map(([id, { x, z }]) => [id, x, z] as const),
       measure: measureAlone,
     };
   };
