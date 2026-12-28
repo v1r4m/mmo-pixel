@@ -197,21 +197,57 @@ export function furnish(layout: readonly Seat[], marked: readonly Seat[] = [], r
   return geometry;
 }
 
-/** 갓 가운데에서 빛이 나는 곳까지, 텍셀 */
-const SHINE = { x: -2, y: -1, z: 22 };
-/** 빛이 뒷벽과 앞벽에서 떨어진 거리, 텍셀. 벽에 붙은 등이 벽만 태우지 않고 곁의 가구를 함께 밝힌다 */
-const APART = { back: 30, front: 10 };
+/** 가구가 내는 빛. at은 돌리기 전 가구의 왼쪽 아래 뒤에서 잰 텍셀. 앞을 비추는 것은 앞면보다 앞에 둔다 */
+interface Shine {
+  readonly at: Spot;
+  readonly color: number;
+  readonly power: number;
+  /** 빛이 닿는 거리, m */
+  readonly reach: number;
+}
+const SHINES: Partial<Record<Seat['kind'], Shine>> = {
+  // 스탠드의 빛은 갓보다 앞에서 난다. 벽에 붙어도 곁의 가구를 함께 밝힌다
+  lamp: { at: [2, 40, 26], color: 0xffb878, power: 4.6, reach: 4.5 },
+  lampBlue: { at: [2, 40, 26], color: 0x7fd8e8, power: 4.4, reach: 4.5 },
+  heater: { at: [8, 13, 24], color: 0xff7a34, power: 2.2, reach: 3 },
+  lantern: { at: [4, 8, 16], color: 0xffa850, power: 2, reach: 3 },
+  neon: { at: [12, 4, 24], color: 0xff4088, power: 1.9, reach: 3 },
+  aquarium: { at: [8, 8, 20], color: 0x5fd0d8, power: 1.2, reach: 2.6 },
+  arcade: { at: [12, 32, 38], color: 0x86a8ff, power: 2.1, reach: 3.2 },
+  tv: { at: [6, 8, 24], color: 0x9fe6dc, power: 1.6, reach: 2.6 },
+  stove: { at: [12, 10, 32], color: 0xff8a3c, power: 1.2, reach: 2 },
+};
+/** 빛이 벽에서 떨어진 거리, 텍셀. 벽에 붙은 등이 벽만 태우지 않게 한다 */
+const APART = { back: 30, front: 10, side: 8 };
+/** 옆을 보게 돌린 것이 벽에 이보다 가까우면 그만큼 약해진다, 텍셀. 벽을 보고 선 화면은 방을 비추지 못한다 */
+const ROOMY = 30;
 
-/** 스탠드의 빛이 나는 자리. 차의 원점에서 잰 미터. 켜는 등은 하나라 먼저 놓은 것이 빛난다 */
-export function lampSpot(layout: readonly Seat[]): Spot | undefined {
-  const seat = layout.find(({ kind }) => kind === 'lamp');
-  const space = seat && spaceOf(seat, layout);
-  if (!space) return undefined;
-  const { at, size } = furnitureOf('lamp').parts.shade ?? { at: [0, 0, 0], size: [0, 0, 0] };
-  const x = space.left + at[0] + size[0] / 2 + SHINE.x - CAMPER.size[0] / 2;
-  const deep = Math.max(space.back + at[2] + size[2] / 2 + SHINE.z, APART.back);
-  const z = Math.min(deep, ROOM.back - APART.front) - ROOM.back;
-  return [x * M, (space.low + at[1] + size[1] / 2 + SHINE.y) * M, z * M];
+export interface Glow extends Omit<Shine, 'at'> {
+  /** 차의 원점에서 잰 미터 */
+  readonly at: Spot;
+}
+
+/** 놓인 가구가 내는 빛. 밝은 것부터, 같으면 놓은 차례 */
+export function glowsOf(layout: readonly Seat[]): Glow[] {
+  const glows = layout.flatMap((seat): Glow[] => {
+    const shine = SHINES[seat.kind];
+    const space = spaceOf(seat, layout);
+    if (!shine || !space) return [];
+    const { cells, round, on } = furnitureOf(seat.kind);
+    const way = round || on === 'wall' ? 0 : (seat.turn ?? 0);
+    const turned = turning(way, cells[0] * ROOM.cell, cells[1] * ROOM.cell);
+    const [across, deep] = turned(shine.at[0], shine.at[2]);
+    const z = Math.min(Math.max(space.back + deep, APART.back), ROOM.back - APART.front) - ROOM.back;
+    const [left, right] = [ROOM.x, ROOM.x + ROOM.columns * ROOM.cell];
+    const spot = space.left + across;
+    const away = Math.min(spot - left, right - spot);
+    const power = shine.power * (way % 2 ? Math.min(Math.max(away / ROOMY, 0), 1) : 1);
+    if (!power) return [];
+    const side = way % 2 ? APART.side : 0;
+    const x = Math.min(Math.max(spot, left + side), right - side) - CAMPER.size[0] / 2;
+    return [{ ...shine, power, at: [x * M, (space.low + shine.at[1]) * M, z * M] }];
+  });
+  return glows.sort((a, b) => b.power - a.power);
 }
 
 /** 자리 표시가 가구 밖으로 나가는 폭, 텍셀. 바닥은 눕혀 보여 앞뒤로는 더 넓혀야 같은 굵기로 보인다 */

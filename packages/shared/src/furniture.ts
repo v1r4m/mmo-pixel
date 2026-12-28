@@ -33,7 +33,8 @@ export interface Furniture {
   readonly parts: Readonly<Record<string, Part>>;
 }
 
-export const FURNITURE = {
+/** 모양이 저마다 다른 가구 */
+const SHAPES = {
   bed: {
     on: 'floor',
     cells: [9, 5],
@@ -254,6 +255,88 @@ export const FURNITURE = {
       three: { at: [4, 1, 1], size: [27, 11, 0] },
     },
   },
+  screen: {
+    on: 'floor',
+    cells: [5, 1],
+    parts: {
+      panels: { at: [0, 0, 3], size: [40, 46, 2], back: true },
+    },
+  },
+  bench: {
+    on: 'floor',
+    cells: [5, 2],
+    parts: {
+      legs: { at: [1, 0, 2], size: [38, 9, 12], open: true },
+      seat: { at: [0, 9, 1], size: [40, 4, 14] },
+    },
+  },
+  suitcases: {
+    on: 'floor',
+    cells: [3, 2],
+    top: 23,
+    parts: {
+      lower: { at: [0, 0, 0], size: [24, 12, 15], back: true },
+      upper: { at: [0, 12, 1], size: [23, 11, 14], back: true },
+    },
+  },
+  lantern: {
+    on: 'top',
+    cells: [1, 1],
+    parts: {
+      body: { at: [0, 0, 4], size: [8, 15, 0] },
+    },
+  },
+  aquarium: {
+    on: 'top',
+    cells: [2, 1],
+    parts: {
+      tank: { at: [0, 0, 0], size: [16, 12, 7], back: true },
+    },
+  },
+  record: {
+    on: 'top',
+    cells: [3, 2],
+    parts: {
+      box: { at: [2, 0, 2], size: [20, 5, 13], back: true },
+      lid: { at: [2, 5, 1], size: [20, 11, 1], back: true },
+    },
+  },
+  neon: {
+    on: 'wall',
+    cells: [3, 2],
+    parts: {
+      sign: { at: [0, 0, 1], size: [24, 15, 0] },
+    },
+  },
+  pennant: {
+    on: 'wall',
+    cells: [4, 1],
+    parts: {
+      line: { at: [0, 0, 1], size: [32, 8, 0] },
+    },
+  },
+} as const satisfies Record<string, Furniture>;
+
+/** 색만 다른 가구와 그 바탕. 치수와 규칙은 같다 */
+export const VARIANTS = {
+  sofaPlum: 'sofa',
+  bedFaded: 'bed',
+  fridgeGreen: 'fridge',
+  armchairCream: 'armchair',
+  lampBlue: 'lamp',
+  cabinetMint: 'cabinet',
+} as const satisfies Record<string, keyof typeof SHAPES>;
+export type FurnitureVariant = keyof typeof VARIANTS;
+
+/** 놓을 수 있는 가구. 열쇠는 저장소에 적히므로 바꾸지 않는다 */
+export const FURNITURE = {
+  ...SHAPES,
+  sofaPlum: SHAPES.sofa,
+  bedFaded: SHAPES.bed,
+  fridgeGreen: SHAPES.fridge,
+  armchairCream: SHAPES.armchair,
+  lampBlue: SHAPES.lamp,
+  cabinetMint: SHAPES.cabinet,
 } as const satisfies Record<string, Furniture>;
 export type FurnitureKind = keyof typeof FURNITURE;
 /** 좁은 형 대신 `Furniture`로 읽는다 */

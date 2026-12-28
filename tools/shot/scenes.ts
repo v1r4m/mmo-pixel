@@ -28,18 +28,24 @@ const LAYOUTS = {
     '1.bed.0.0.1 2.shelf.8.0.1 3.stove.13.0.0 4.fridge.20.0.0 5.sofa.24.2.1 6.table.20.4.1 7.chest.9.8.2 8.lamp.7.0.0 9.globe.8.1.1 10.radio.20.1.0 11.tea.20.4.1 12.cards.18.8.0',
   back: '1.bed.0.0.0 2.stove.11.0.0 3.fridge.18.0.0 4.shelf.9.4.2 5.sofa.21.6.2 6.table.22.1.0 7.chest.13.9.2 8.lamp.27.5.0 9.globe.9.5.0 10.radio.19.2.0 11.tea.23.2.0 12.cards.18.8.0',
   // 처음 받는 차에는 없는 가구로 꾸민 방
-  more: '1.bed.0.0.0 2.desk.12.0.0 3.stool.14.3.0 4.cabinet.18.0.0 5.plant.9.0.0 6.arcade.25.0.0 7.armchair.21.4.1 8.heater.22.0.0 9.washer.9.6.1 10.tv.18.0.0 11.cactus.12.0.0 12.books.15.0.0 13.lamp.24.0.0 14.clock.18.8.0 15.poster.9.6.0',
+  more: '1.bed.0.0.0 2.desk.12.0.0 3.stool.14.3.0 4.cabinet.18.0.0 5.plant.9.0.0 6.arcade.25.0.0 7.armchair.21.4.1 8.heater.22.0.0 9.washer.9.6.0 10.tv.18.0.0 11.cactus.12.0.0 12.books.15.0.0 13.lamp.24.0.0 14.clock.18.8.0 15.poster.9.6.0',
   moreTurned:
-    '1.arcade.0.0.1 2.heater.4.0.0 3.cabinet.6.0.1 4.armchair.9.0.0 5.washer.14.0.0 6.desk.18.0.1 7.stool.21.2.0 8.plant.25.0.0 9.sofa.13.7.2 10.lamp.27.3.0 11.tv.6.1.1 12.books.18.4.1 13.cactus.15.1.0 14.guitar.9.5.0 15.clock.18.8.0 16.table.22.7.0 17.tea.22.7.0',
+    '1.arcade.0.0.1 2.heater.4.0.0 3.cabinet.6.0.1 4.armchair.9.0.0 5.washer.14.0.0 6.desk.18.0.1 7.stool.21.2.0 8.plant.25.0.0 9.sofa.9.7.2 10.lamp.27.3.0 11.tv.6.1.1 12.books.18.4.1 13.cactus.15.1.0 14.guitar.9.5.0 15.clock.18.8.0 16.table.22.7.0 17.tea.22.7.0',
   moreBack:
     '1.desk.2.4.2 2.stool.4.2.0 3.arcade.10.4.2 4.armchair.14.4.2 5.cabinet.19.4.2 6.washer.24.4.2 7.heater.24.0.2 8.plant.0.0.0 9.sofa.15.0.0 10.lamp.20.0.0 11.tv.19.4.2 12.books.5.5.2 13.cactus.25.5.0 14.guitar.9.5.0 15.clock.18.8.0 16.poster.9.0.0',
+  // 빛나는 가구와 색만 다른 가구
+  glow: '1.bedFaded.0.0.0 2.cabinetMint.9.0.0 3.fridgeGreen.13.0.0 4.suitcases.16.0.0 5.sofaPlum.20.0.0 6.lampBlue.25.0.0 7.heater.17.3.0 8.armchairCream.21.6.0 9.bench.10.6.0 10.aquarium.9.0.0 11.cactus.12.1.0 12.record.16.0.0 13.radio.13.0.0 14.neon.18.8.0 15.poster.9.6.0',
+  // 스탠드 없이 작은 빛들로만 밝힌 방
+  dim: '1.screen.1.3.0 2.bench.0.0.0 3.plant.7.0.0 4.heater.9.0.0 5.cabinetMint.12.0.2 6.desk.17.0.0 7.arcade.25.0.0 8.suitcases.13.6.2 9.armchairCream.21.6.1 10.lantern.18.0.0 11.aquarium.12.0.0 12.record.20.0.0 13.neon.18.8.0 14.guitar.9.5.0 15.stool.23.0.0 16.cactus.14.6.0 17.pennant.3.9.0',
 } as const;
 
 /** 새 가구를 가리지 않게 사람이 서는 곳: x, z, 보는 쪽 */
 const WHERE = {
   more: '-3.2,-1.31,1',
-  moreTurned: '2.02,-0.71,3',
+  moreTurned: '-0.35,-1.0,1',
   moreBack: '2.06,-0.62,3',
+  glow: '-3.2,-1.31,1',
+  dim: '0.1,-0.95,2',
 } as const;
 
 export const SHOTS: readonly ShotScene[] = [
@@ -119,8 +125,8 @@ export const SHOTS: readonly ShotScene[] = [
       t: 2,
     })),
   ),
-  ...(['more', 'moreTurned', 'moreBack'] as const).map((name) => ({
-    id: `home-${name === 'more' ? name : name.replace('more', 'more-').toLowerCase()}`,
+  ...(['more', 'moreTurned', 'moreBack', 'glow', 'dim'] as const).map((name) => ({
+    id: `home-${name.replace(/more(?=.)/, 'more-').toLowerCase()}`,
     scene: 'camper',
     layout: LAYOUTS[name],
     hero: `${WHERE[name]},idle`,

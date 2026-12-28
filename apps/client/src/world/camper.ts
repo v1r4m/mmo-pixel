@@ -30,6 +30,7 @@ import {
   MeshBasicNodeMaterial,
   MeshStandardNodeMaterial,
   PlaneGeometry,
+  PointLight,
   Shape,
   ShapeGeometry,
   Vector3,
@@ -39,7 +40,8 @@ import type { Uv, Vec } from '../engine/geometry.ts';
 import { box, plane, Quads } from '../engine/geometry.ts';
 import { Lamp, SHADOW_ONLY } from '../engine/lamps.ts';
 import { bakedMaterial, loadBakedMaps } from '../engine/textures.ts';
-import { CUT, furnish, lampSpot, MARK, outline } from './furniture.ts';
+import type { Glow } from './furniture.ts';
+import { CUT, furnish, glowsOf, MARK, outline } from './furniture.ts';
 
 type Item = keyof typeof CAMPER.load;
 
@@ -213,7 +215,7 @@ export interface Camper {
   readonly object: Group;
   /** 앞벽과 지붕을 사라지게 한다, 0..1. 천장 등이 켜지고 실내가 드러난다 */
   open(amount: number): void;
-  /** 방의 가구를 바꾼다. 스탠드의 빛도 따라간다. 같은 배치면 아무 일도 하지 않는다 */
+  /** 방의 가구를 바꾼다. 가구의 빛도 따라간다. 같은 배치면 아무 일도 하지 않는다 */
   furnish(layout: readonly Seat[], hand?: Hand): void;
   /** 방의 재질이 받는 빛을 정한다: 하늘빛과 `HOME_SLOTS`. 바깥의 등이 벽을 뚫고 들지 않게 한다 */
   wire(sources: readonly Light[]): void;
@@ -241,7 +243,7 @@ interface Shift {
   /** 없으면 안에서는 켜지 않는다 */
   in: Vec | undefined;
   /** 안에서의 밝기 비율 */
-  readonly level: number;
+  level: number;
 }
 
 type Paint<Id extends string> = Readonly<Record<Id, MeshStandardNodeMaterial>>;
@@ -432,6 +434,9 @@ const OUTER = {
   bed: { at: [X(BED.x + BED.w / 2), (BED.y - 4) * M, 1.1], color: 0xffa04a, power: 6, reach: 6 },
 } as const satisfies Record<string, { at: Vec; color: number; power: number; reach: number }>;
 
+/** 스탠드 말고도 켜 두는 가구의 빛의 수. 넘치면 어두운 것부터 끈다 */
+const EMBERS = 4;
+
 function outerLamp(name: keyof typeof OUTER, slot?: number): Lamp {
   const { at, color, power, reach } = OUTER[name];
   const lamp = new Lamp(color, power, reach, slot === 0, slot);
@@ -480,7 +485,16 @@ export async function createCamper(): Promise<Camper> {
   const inner = new Group();
   object.add(cover, inner, base);
 
-  const stand: Shift = { lamp: outerLamp('front', 2), out: OUTER.front.at, in: undefined, level: 1.7 };
+  const stand: Shift = { lamp: outerLamp('front', 2), out: OUTER.front.at, in: undefined, level: 0 };
+  // 가구의 빛 가운데 가장 밝은 것은 stand가 맡아 사람도 비춘다. 나머지는 방의 재질만 비추므로 장면에 넣지 않는다
+  const embers = Array.from({ length: EMBERS }, () => new PointLight(0xffffff, 0, 1));
+  let glows: readonly Glow[] = [];
+  const kindle = (layout: readonly Seat[]): void => {
+    glows = glowsOf(layout);
+    const [first] = glows;
+    stand.in = first?.at;
+    stand.level = first ? first.power / stand.lamp.power : 0;
+  };
   const shifts: readonly Shift[] = [
     // 그림자를 드리우는 등: 문 옆에서 천장으로
     { lamp: outerLamp('door', 0), out: OUTER.door.at, in: [X(150), 90 * M, -0.85], level: 1.4 },
@@ -564,13 +578,24 @@ export async function createCamper(): Promise<Camper> {
       lamp.position.fromArray(inside && within ? within : out);
       lamp.level = inside ? (within ? swing * level : 0) : swing;
     }
+    const [first, ...rest] = glows;
+    stand.lamp.color.set(amount >= 0.5 && first ? first.color : OUTER.front.color);
+    embers.forEach((ember, i) => {
+      const glow = rest[i];
+      ember.intensity = glow && amount >= 0.5 ? glow.power * swing : 0;
+      if (!glow) return;
+      ember.color.set(glow.color);
+      ember.distance = glow.reach;
+      ember.position.fromArray(glow.at).add(object.position);
+      ember.updateMatrixWorld();
+    });
     leak.level = 1 - amount;
     yard.level = amount;
   };
   let drawn: readonly Seat[] = FIRST_HOME;
   let marked: readonly Seat[] | undefined;
   let raised = 0;
-  stand.in = lampSpot(drawn);
+  kindle(drawn);
   const arrange = (layout: readonly Seat[], hand?: Hand): void => {
     if (hand) {
       tone.value.set(TONES[hand.tone]);
@@ -587,18 +612,18 @@ export async function createCamper(): Promise<Camper> {
     ring.geometry.dispose();
     ring.geometry = outline(marked ?? [], layout);
     ring.visible = ring.geometry.getAttribute('position').count > 0;
-    stand.in = lampSpot(layout);
+    kindle(layout);
   };
   open(0);
   const room = new Box3(new Vector3(X(0), 0, -DEPTH), new Vector3(X(W), ROOF, 0));
   const wire = (sources: readonly Light[]): void => {
-    const inside = lights([...sources]);
+    const inside = lights([...sources, ...embers]);
     for (const name of INDOOR) paint[name].lightsNode = inside;
     // 등을 등진 면도 바닥과 벽에서 튄 빛을 조금 받는다. 가구만 비추므로 장면에는 넣지 않는다
     const bounce = new DirectionalLight(0xffb070, 0.8);
     bounce.position.set(-0.3, 0.2, 1);
     bounce.updateMatrixWorld();
-    paint.furniture.lightsNode = lights([...sources, bounce]);
+    paint.furniture.lightsNode = lights([...sources, ...embers, bounce]);
   };
   return { object, open, furnish: arrange, wire, lamps, shown, gone, room };
 }

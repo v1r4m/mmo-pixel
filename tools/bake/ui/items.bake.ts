@@ -1,6 +1,8 @@
 /** 아이템 아이콘. 한 칸 24텍셀, 순서는 `packages/content/src/items.ts`의 ITEMS와 같다. 차 안의 가구와 같은 색을 쓴다 */
 import type { ItemId } from '@caravan/content';
 import { ITEM_IDS } from '@caravan/content';
+import type { FurnitureVariant } from '@caravan/shared';
+import { dyed } from '../camper/dyes.ts';
 import { defineAsset } from '../kit/asset.ts';
 import type { Ramp } from '../kit/pixelcore.ts';
 import { paintTile } from '../kit/tile.ts';
@@ -17,7 +19,7 @@ type Fill = (x: number, y: number, w: number, h: number, ramp: Ramp, step: numbe
 
 const PATCHES = [R.tarpRed, R.sun, R.paint, R.tarpCream, R.signPlum, R.leaf];
 
-const ICONS: Readonly<Record<ItemId, (fill: Fill) => void>> = {
+const ICONS: Readonly<Record<Exclude<ItemId, FurnitureVariant>, (fill: Fill) => void>> = {
   bed(fill) {
     // 머리판, 베개, 조각보 이불, 서랍
     fill(1, 4, 3, 17, R.wood, 5);
@@ -463,12 +465,128 @@ const ICONS: Readonly<Record<ItemId, (fill: Fill) => void>> = {
     fill(11, 13, 2, 2, R.wood, 0);
     fill(10, 18, 4, 1, R.wood, 2);
   },
+  screen(fill) {
+    for (let i = 0; i < 3; i++) {
+      const x = 2 + i * 7;
+      fill(x, 2 + (i % 2), 6, 19, R.wood, 6);
+      fill(x + 1, 3 + (i % 2), 4, 7, R.paint, 6);
+      fill(x + 1, 10 + (i % 2), 4, 3, R.signPlum, 5);
+      fill(x + 1, 13 + (i % 2), 4, 3, R.tarpRed, 5);
+      fill(x + 1, 16 + (i % 2), 4, 3, R.sun, 6);
+    }
+    fill(10, 5, 4, 4, R.tarpCream, 8);
+  },
+  bench(fill) {
+    const dyes = [R.tarpRed, R.sun, R.tarpCream, R.paint, R.leaf];
+    fill(1, 9, 22, 6, R.wood, 6);
+    for (let i = 0; i < 9; i++) fill(3 + i * 2, 8, 2, 6, dyes[i % 5] ?? R.sun, 5 + (i % 2));
+    fill(3, 8, 18, 1, R.tarpCream, 7);
+    fill(1, 14, 22, 1, R.wood, 3);
+    fill(2, 15, 3, 6, R.wood, 5);
+    fill(19, 15, 3, 6, R.wood, 5);
+    fill(5, 18, 14, 1, R.wood, 4);
+  },
+  suitcases(fill) {
+    fill(10, 2, 5, 1, R.wood, 6);
+    fill(3, 3, 17, 8, R.paint, 5);
+    fill(3, 3, 17, 1, R.paint, 7);
+    fill(3, 7, 17, 1, R.paint, 2);
+    fill(6, 6, 2, 3, R.zinc, 8);
+    fill(15, 6, 2, 3, R.zinc, 8);
+    fill(10, 9, 3, 1, R.tarpRed, 6);
+    fill(1, 12, 21, 10, R.tarpRed, 5);
+    fill(1, 12, 21, 1, R.tarpRed, 7);
+    fill(1, 16, 21, 1, R.tarpRed, 2);
+    for (const x of [1, 20]) {
+      fill(x, 12, 2, 2, R.wood, 7);
+      fill(x, 20, 2, 2, R.wood, 7);
+    }
+    fill(5, 15, 2, 3, R.zinc, 8);
+    fill(16, 15, 2, 3, R.zinc, 8);
+    fill(9, 18, 5, 2, R.wood, 5);
+    fill(4, 19, 3, 2, R.sun, 7);
+  },
+  lantern(fill) {
+    fill(8, 1, 8, 1, R.zinc, 7);
+    fill(7, 2, 1, 4, R.zinc, 7);
+    fill(16, 2, 1, 4, R.zinc, 5);
+    fill(9, 4, 6, 2, R.tarpRed, 7);
+    fill(7, 6, 10, 2, R.tarpRed, 5);
+    fill(8, 8, 8, 9, R.lit, 7);
+    fill(10, 10, 4, 7, R.lit, 8);
+    fill(7, 8, 1, 9, R.zinc, 7);
+    fill(16, 8, 1, 9, R.zinc, 5);
+    fill(6, 17, 12, 4, R.tarpRed, 5);
+    fill(6, 17, 12, 1, R.tarpRed, 7);
+    fill(5, 21, 14, 1, R.tarpRed, 3);
+  },
+  aquarium(fill) {
+    fill(2, 4, 20, 3, R.frame, 5);
+    fill(2, 4, 20, 1, R.frame, 7);
+    fill(2, 7, 20, 12, R.paint, 5);
+    fill(2, 7, 20, 2, R.paint, 8);
+    fill(4, 12, 1, 5, R.leaf, 7);
+    fill(5, 11, 1, 5, R.leaf, 5);
+    fill(18, 13, 1, 4, R.leaf, 7);
+    fill(8, 11, 4, 2, R.sun, 6);
+    fill(7, 10, 1, 4, R.sun, 5);
+    fill(14, 14, 3, 1, R.tarpRed, 6);
+    fill(17, 13, 1, 3, R.tarpRed, 5);
+    fill(2, 17, 20, 2, R.tarpCream, 6);
+    fill(2, 19, 20, 2, R.frame, 4);
+  },
+  record(fill) {
+    fill(4, 1, 16, 9, R.wood, 5);
+    fill(5, 2, 14, 7, R.tarpRed, 4);
+    fill(8, 2, 7, 7, R.signPlum, 5);
+    fill(10, 4, 3, 3, R.sun, 8);
+    fill(2, 10, 20, 7, R.sun, 5);
+    fill(5, 10, 10, 6, R.frame, 2);
+    fill(4, 11, 12, 4, R.frame, 2);
+    fill(9, 12, 2, 2, R.tarpRed, 7);
+    fill(17, 11, 1, 4, R.zinc, 8);
+    fill(15, 14, 2, 1, R.zinc, 8);
+    fill(2, 17, 20, 4, R.wood, 5);
+    fill(2, 17, 20, 1, R.wood, 7);
+    fill(17, 19, 1, 1, R.zinc, 8);
+    fill(19, 19, 1, 1, R.zinc, 8);
+  },
+  neon(fill) {
+    fill(1, 4, 22, 16, R.signNavy, 1);
+    fill(4, 11, 1, 6, R.rose, 7);
+    fill(11, 11, 1, 6, R.rose, 7);
+    fill(4, 11, 8, 1, R.rose, 7);
+    fill(5, 17, 6, 1, R.rose, 7);
+    fill(12, 12, 1, 1, R.rose, 7);
+    fill(13, 13, 1, 2, R.rose, 7);
+    fill(12, 15, 1, 1, R.rose, 7);
+    fill(6, 6, 1, 3, R.paint, 8);
+    fill(9, 7, 1, 3, R.paint, 8);
+    fill(17, 6, 3, 1, R.lit, 8);
+    fill(16, 7, 2, 5, R.lit, 8);
+    fill(17, 12, 4, 1, R.lit, 8);
+    fill(20, 11, 1, 1, R.lit, 8);
+  },
+  pennant(fill) {
+    fill(1, 6, 4, 1, R.tarpCream, 7);
+    fill(5, 7, 14, 1, R.tarpCream, 7);
+    fill(19, 6, 4, 1, R.tarpCream, 7);
+    const dyes = [R.tarpRed, R.sun, R.paint, R.leaf];
+    for (let i = 0; i < 4; i++) {
+      const [x, y] = [2 + i * 5, i % 3 ? 8 : 7];
+      for (const [row, inset] of [0, 0, 1, 1, 2].entries())
+        fill(x + inset, y + row * 2, 5 - inset * 2, 2, dyes[i] ?? R.sun, row ? 5 : 7);
+    }
+  },
 };
 
 /** 어두운 칸에서도 덩어리가 보이게 둘레에 한 텍셀을 두른다 */
 function drawn(id: ItemId): readonly (Dab | undefined)[] {
   const cell: (Dab | undefined)[] = Array(CELL * CELL).fill(undefined);
-  ICONS[id]((x, y, w, h, ramp, step) => {
+  const variant = dyed(id);
+  const icon = ICONS[(variant?.base ?? id) as keyof typeof ICONS];
+  icon((x, y, w, h, plain, step) => {
+    const ramp = variant?.dye(plain) ?? plain;
     if (x < 1 || y < 1 || x + w > CELL - 1 || y + h > CELL - 1)
       throw new Error(`${id}: 둘레를 두를 자리가 없다`);
     for (let v = y; v < y + h; v++) for (let u = x; u < x + w; u++) cell[v * CELL + u] = { ramp, step };

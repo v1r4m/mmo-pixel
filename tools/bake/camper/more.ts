@@ -87,12 +87,22 @@ const chairArm: Faces = {
     return flat(R.leaf, box(x, y, w, h - 2, 0, 2) === 0 ? 7 : 4, 2, 1);
   },
   top: (x) => flat(R.leaf, [5, 7, 8, 7, 5][x] ?? 6, 2, 1),
+  // 걸친 담요, 가장자리를 두른 놋쇠 못, 밑단의 주름치마
   side(z, y, [, h, d]) {
     if (y < 2) return z < 3 || z > d - 4 ? flat(R.wood, 4) : null;
+    // 걸쳐 둔 체크무늬 담요. 끝에 술이 달렸다
+    const hang = h - 1 - y;
+    if (z >= 8 && z <= 16 && hang < 10) {
+      if (hang === 9) return z % 2 ? flat(R.tarpCream, 6, 3, 1) : flat(R.leaf, 4, 1, 1);
+      const line = z % 4 === 0 || hang % 4 === 2;
+      return flat(line ? R.tarpCream : R.tarpRed, line ? 7 : z === 16 ? 4 : 6, 4, 1);
+    }
     const up = h - 1 - y;
-    if (up < 4) return flat(R.leaf, [6, 7, 6, 4][up] ?? 5, 3 - up, 1);
-    if (up === 4) return flat(R.leaf, 1, -3, 1);
-    return y === 2 ? flat(R.leaf, 2, -1, 1) : cord(R.leaf, z, -1);
+    if (up < 3) return flat(R.leaf, [8, 7, 5][up] ?? 5, 3 - up, 1);
+    if (y < 5) return flat(R.leaf, z % 6 === 0 ? 4 : y === 4 ? 6 : 5, z % 6 === 0 ? -1 : 1, 1);
+    if (y === 5) return flat(R.leaf, 2, -2, 1);
+    if ((y === 7 || z === d - 2) && (z + y) % 3 === 0) return brass(8);
+    return flat(R.leaf, BODY + 1 + (f.patches(z, y, 32, 26) > 0.62 ? -1 : 0), 1, 1);
   },
 };
 const armchair: Record<string, Faces> = {
@@ -106,7 +116,9 @@ const armchair: Record<string, Faces> = {
     top: (_x, z) => flat(R.leaf, z < 2 ? 5 : 7, 2, 1),
     side(z, y, [, h, d]) {
       if (y < 2) return z < 3 || z > d - 4 ? flat(R.wood, 4) : null;
-      return y > h - 4 ? flat(R.leaf, 7, 2, 1) : cord(R.leaf, z, -1);
+      if (y > h - 4) return flat(R.leaf, y === h - 1 ? 8 : 6, 2, 1);
+      if ((z === 1 || z === d - 2) && y % 3 === 0) return brass(8);
+      return flat(R.leaf, BODY + (z < 2 ? 2 : 1), 1, 1);
     },
     // 뒤는 못으로 둘러 박은 한 장짜리 천
     back(x, y, [w, h]) {
@@ -169,7 +181,16 @@ const cabinet: Record<string, Faces> = {
       const edge = box(z, y, d - 4, h - 4, 2, 2);
       return edge === 0 ? flat(R.wood, 2, -3) : wood(z, y, edge > 0 ? 0 : 1);
     },
-    back: board(R.wood),
+    // 등판에 엇갈려 댄 버팀목
+    back(x, y, size) {
+      const [w, h] = size;
+      const edge = box(x, y, w, h);
+      if (edge < 2) return wood(x, y, edge ? 1 : 3);
+      const slope = ((y - 2) / (h - 5)) * (w - 5);
+      const cross = Math.min(Math.abs(x - 2 - slope), Math.abs(w - 3 - x - slope));
+      if (cross < 1.6) return { ...wood(x, y, 3), height: 4 };
+      return { ...wood(x, y, cross < 2.6 ? -3 : -1), height: -3 };
+    },
   },
 };
 
@@ -291,7 +312,7 @@ const racing = (a: number, b: number): Texel | null => {
 };
 /** 화면 속: 달 밝은 밤 언덕길을 달리는 캠핑카. 17 × 14 */
 const game: Paint = (x, y) => {
-  const glow = (ramp: Ramp, step: number, light: number): Texel => ({ ramp, step, rough: 0.2, glow: light });
+  const glow = (ramp: Ramp, step: number, light: number): Texel => ({ ramp, step, rough: 0.9, glow: light });
   if (y > 12) return glow(R.sun, x < 7 ? 8 : 3, x < 7 ? 0.7 : 0.2);
   if (Math.hypot(x - 13, y - 10) < 1.9) return glow(R.lit, 8, 0.9);
   if (x >= 4 && x <= 10 && y >= 3 && y <= 6) {
@@ -304,16 +325,20 @@ const game: Paint = (x, y) => {
   if (y < hill) return glow(R.paint, 5, 0.45);
   return glow(R.signNavy, f.hash(x, y, 81) > 0.92 ? 8 : 3, f.hash(x, y, 81) > 0.92 ? 0.8 : 0.35);
 };
-/** 오락기의 뒤: 붉은 테, 바람구멍, 노란 주의 딱지 */
+/** 오락기의 뒤: 못 박은 아연 철판, 바람구멍, 늘어진 전선, 노란 주의 딱지 */
 const cabinetBack =
   (low: number, high: number): Paint =>
   (x, y, [w, h]) => {
     const edge = box(x, y, w, h);
     if (edge === 0) return flat(R.tarpRed, 6, 3, 0.5);
-    if (y > low && y < high && x > 4 && x < w - 5) return y % 2 ? dark(1) : flat(R.signNavy, 6, 1, 0.5);
+    const cord = Math.abs(x - 4 - Math.round(Math.sin(y / 3.4) * 1.3)) < 1 && y < h - 5;
+    if (cord) return flat(R.frame, y % 2 ? 2 : 4, 5, 0.6);
+    if (y > low && y < high && x > 7 && x < w - 4) return y % 2 ? dark(1) : metal(7, 1);
     const label = box(x, y, 6, 4, w - 9, high + 2);
     if (label >= 0) return flat(label ? R.frame : R.sun, label ? 2 : 7, 1);
-    return plate(R.signNavy, x, y, w, h, 0);
+    if (edge === 2 && (x + y) % 5 === 0) return metal(8, 3);
+    if (f.patches(x, y, 16, 27) > 0.74) return flat(R.rust, 4, -1, 0.9);
+    return { ramp: R.zinc, step: edge === 1 ? 3 : 5, height: 0, rough: 0.35 };
   };
 const machines: Record<string, Faces> = {
   'arcade.base': {
@@ -385,21 +410,23 @@ const machines: Record<string, Faces> = {
       if (y > h - 8) {
         // 다이얼, 세제 칸, 켜진 표시등
         if (y === h - 7) return flat(R.tile, 2, -3, 0.4);
-        if (Math.hypot(x - 16, y - (h - 4)) < 2.2) return metal(y > h - 4 ? 8 : 4, 5);
+        if (Math.abs(x - 16) < 2 && Math.abs(y - (h - 4)) < 2)
+          return flat(R.frame, x === 16 && y >= h - 4 ? 8 : 4, 2, 0.7);
         if (x === 11 && y === h - 4) return { ...flat(R.lit, 8), glow: 0.9 };
         const tray = box(x, y, 7, 4, 2, h - 6);
         if (tray >= 0) return flat(R.tile, tray === 0 ? 4 : 7, tray === 0 ? -1 : 1, 0.4);
         return flat(R.tile, edge === 0 ? 8 : 6, 1, 0.35);
       }
       const r = Math.hypot(x - 10.5, y - 11.5);
-      if (r < 5.6) {
-        // 유리 너머로 돌던 빨래와 물
-        if (Math.abs(x - 7) + Math.abs(y - 14.5) < 1.6) return flat(R.tile, 8, 2, 0.1);
-        if (y > 12) return flat(R.glass, 3, 0, 0.1);
-        const wash = f.patches(x * 2, y * 2, 16, 91);
-        return flat(wash > 0.6 ? R.tarpRed : wash > 0.42 ? R.sun : R.tarpCream, 5, 1, 0.3);
+      if (r < 5.4) {
+        // 유리 너머로 돌던 빨래와 물. 왼쪽 위에 비친 빛
+        if (Math.abs(x - 7.5) + Math.abs(y - 14.5) < 1.6) return flat(R.tile, 8, 0, 0.7);
+        const heap = 11 + Math.round(Math.sin(x * 0.9) * 1.2);
+        if (y > heap) return flat(R.glass, y === heap + 1 ? 6 : 3, 0, 0.7);
+        return flat(x < 9 ? R.tarpRed : x < 13 ? R.tarpCream : R.sun, y === heap ? 7 : 5, 0, 0.9);
       }
-      if (r < 7.6) return metal(r > 6.7 ? 4 : y > 11 ? 8 : 6, 4);
+      if (r < 6.5) return flat(R.frame, 2, -2, 0.8);
+      if (r < 7.7) return flat(R.zinc, y > 11 ? 8 : 6, 2, 0.7);
       if (x >= 18 && x <= 19 && y >= 10 && y <= 13) return metal(7, 5);
       if (box(x, y, 4, 4, 1, 17) >= 0) return flat(R.leaf, 6, 1);
       if (f.patches(x, y, 16, 24) > 0.76) return flat(R.rust, 4, -1, 0.9);
@@ -485,10 +512,14 @@ const tops: Record<string, Faces> = {
       box(z, y, d, h) > 1 && y % 2 && z > 5
         ? flat(R.tarpRed, 1, -2)
         : plainSide(R.tarpRed, 0, 0.5)(z, y, [0, h, d]),
+    // 뒤로 불룩한 검은 통, 바람구멍, 전선
     back(x, y, [w, h]) {
       const edge = box(x, y, w, h);
-      if (edge === 0) return flat(R.frame, 5, 2);
-      return box(x, y, 6, 5, 5, 4) >= 0 ? metal(4, 3) : flat(R.frame, y % 2 ? 1 : 3, -1);
+      if (edge < 2) return flat(R.tarpRed, edge ? 5 : 7, 2, 0.4);
+      const bulge = box(x, y, 8, 7, 4, 3);
+      if (bulge < 0) return flat(R.tarpRed, x % 2 ? 2 : 4, -1, 0.5);
+      if (bulge === 0) return flat(R.frame, 6, 3, 0.5);
+      return y === 6 && x > 6 && x < 10 ? metal(8, 5) : flat(R.frame, 2, 4, 0.5);
     },
   },
   'tv.aerial': {

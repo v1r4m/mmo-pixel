@@ -5,8 +5,10 @@ import type { Ramp } from '../kit/pixelcore.ts';
 import type { Texel } from '../kit/tile.ts';
 import { paintTile } from '../kit/tile.ts';
 import { RAMPS as R } from '../ramps.ts';
+import { dyed } from './dyes.ts';
+import { LATEST } from './latest.ts';
 import { MORE } from './more.ts';
-import type { Faces, Paint } from './paints.ts';
+import type { Faces, Paint, Size } from './paints.ts';
 import { BODY, board, box, cloth, cord, f, panel, plainSide, quilted, wood } from './paints.ts';
 
 /** 조각보: 여섯 가지 천을 이어 붙였다 */
@@ -108,7 +110,8 @@ const sofaBack: Paint = (x, y, [w, h]) => {
   if (across === 0 && y === 17) return { ramp: R.sun, step: 6, height: -4, rough: 0.7 };
   const fold = across === 0 && y < 17 && y > 8;
   if (y === 3) return { ramp: R.paint, step: 2, height: -2, rough: 1 };
-  return { ...cloth(R.paint, x, y, fold ? -2 : 0), height: fold ? -3 : 2 };
+  // 앞과 같은 골진 천이라 돌려도 같은 소파로 읽힌다
+  return cord(R.paint, x, fold ? -2 : y > 17 ? 1 : 0);
 };
 /** 팔걸이와 등받이의 옆: 위로 말린 천과 나무 발 */
 const sofaSide: Paint = (z, y, [, h, d]) => {
@@ -550,6 +553,15 @@ const SHARED: Readonly<Record<string, Faces>> = {
   'table.legs': legs,
 };
 
+/** 모음 그림의 한 자리에 오는 면을 골라 칠한다 */
+function drawnBy(faces: Faces, a: number, b: number, size: Size): Texel | null {
+  const [w, h, d] = size;
+  if (a >= w + d) return (faces.back ?? faces.front)(a - w - d, b, size);
+  if (a >= w) return (faces.side ?? faces.front)(a - w, b, size);
+  if (b >= h) return (faces.top ?? faces.front)(a, b - h, size);
+  return faces.front(a, b, size);
+}
+
 export default defineAsset({
   id: 'camper/furniture',
   size: [FURNITURE_SHEET_WIDTH, FURNITURE_SHEET_HEIGHT],
@@ -562,12 +574,13 @@ export default defineAsset({
         const [a, b] = [u - sheet[0], y - sheet[1]];
         const wide = w + d + (back ? w : 0);
         if (a < 0 || b < 0 || a >= wide || b >= h + d || (a >= w && b >= h)) continue;
-        const faces = FACES[id] ?? SHARED[id] ?? MORE[id];
+        const [kind = '', name] = id.split('.');
+        const variant = dyed(kind);
+        const from = variant ? `${variant.base}.${name}` : id;
+        const faces = FACES[from] ?? SHARED[from] ?? MORE[from] ?? LATEST[from];
         if (!faces) throw new Error(`가구 그림이 없다: ${id}`);
-        if (a >= w + d) return (faces.back ?? faces.front)(a - w - d, b, size);
-        if (a >= w) return (faces.side ?? faces.front)(a - w, b, size);
-        if (b >= h) return (faces.top ?? faces.front)(a, b - h, size);
-        return faces.front(a, b, size);
+        const texel = drawnBy(faces, a, b, size);
+        return texel && variant ? { ...texel, ramp: variant.dye(texel.ramp) } : texel;
       }
       return null;
     });
