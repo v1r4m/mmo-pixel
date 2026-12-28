@@ -17,9 +17,24 @@
 - three r188: `DataArrayTexture.addLayerUpdate(layer)`로 한 층만 올린다(두 백엔드). 한 면짜리 판은 `shadowSide = DoubleSide`라야 그림자가 진다. `material.mrtNode = mrt({ emissive })`로 재질마다 발광 출력을 바꾼다
 - three r188 그림자: `material.receivedShadowPositionNode`(받는 자리), `castShadowPositionNode`(드리우는 모양), `light.shadow.filterNode`(거르는 법)를 갈아 끼울 수 있다. 점광원의 빛 계산 자리는 `material.contextNode = context({ positionView })`로 바꾼다
 - three r188 `reflector()`: 시프트 렌즈와 맞는다. 비친 그림은 좌우가 뒤집혀 있다. 비치는 면 자신이 거울 카메라에 보이면 WebGPU 검증 오류가 난다. 레이어가 다른 카메라로 그리면 그림자 지도를 한 번 더 그리므로 `shadow.autoUpdate = false`로 두고 프레임마다 `needsUpdate`를 켠다. 그림자 카메라의 레이어도 직접 정해야 벽의 그림자가 남는다
+- three 후처리: `rtt(노드, null, null, { resolutionScale, depthBuffer: false })`로 일부만 작게 그린다. `mix(a, b, t)`는 함수로 쓴다(메서드 `t.mix(a, b)`는 첫 값이 비율). LUT를 sRGB에서 걸려면 `outputColorTransform = false`로 두고 `renderOutput()`을 직접 부른다. 그림자 지도는 첫 프레임 전까지 null이다
 - Colyseus 0.18: `defineInput`, `setFixedTimestep`, `allowRewindState` 내장. 스키마는 `schema()`와 `t.*`
 
 ---
+
+## 2026-12-28 M1-7 완료
+- 만든 것: `engine/post.ts`(심도, 빛줄기 `Rays`, LUT, 비네팅), `engine/quality.ts`(3단계, `TierPicker`), `world/grade.ts`(시각별 색 보정 → 24³ LUT), `pipeline.ts`의 `createPicture`. 순서: 장면 → 심도 → 안개·빛무리·빛줄기 → 블룸 → 비네팅 → 밝기 누르기 → LUT
+- **독립 채점 1차 13/16, 2차 13/16, 0점 없음, 통과(둘 다 통과선에 딱 걸침).** 두 번 다 1점: 시선, 텍셀 고름(바닥 반사), 상자·반복. 2차 요구 조건: 심도·블룸·색 보정·비네팅 충족, 빛줄기 부분 충족(낮은 분명, 밤과 노을은 약함), 중간 단계 충족, 낮은 단계 부분 충족
+- 2차 채점 뒤에 낮은 단계만 고쳤다: 인물의 가운데 텍셀이 픽셀 두 개에 걸쳐 눈이 뭉개졌다. 카메라를 반 칸 맞춰(`onTexels`) 눈이 보인다. **이 수정은 다시 채점받지 않았다.** 초점과 텍셀 자리가 어긋난 다른 인물은 여전히 뭉개질 수 있다
+- 심도: 뒤 8~24m, 앞 2.6~4.2m. 앞쪽 바닥은 흐리지 않는다(높이로 가림). 블룸은 발광 버퍼만 받는다
+- 품질: 중간 = 반사 ¼, 빛줄기 끔, 달과 등의 그림자를 한 프레임씩 번갈아 그림. 낮음 = 1텍셀 1픽셀로 그려 늘림, 반사 끔. 프레임 90개의 중앙값이 21ms를 넘으면 한 단계 낮추고 다시 올리지 않는다. 주소의 `quality=high|mid|low`로 고정
+- 자동 전환: 프레임마다 30ms 부하를 걸어 두 백엔드에서 높음 → 중간 → 낮음을 확인. 내려간 뒤 그림이 처음부터 낮음으로 연 그림과 0픽셀 차이. 실제로 느린 컴퓨터에서는 확인하지 않았다
+- GPU(1080p, WebGPU, 단독, 중앙값/p95): water-night 높음 10.3/11.4, 중간 7.4/12.0, 낮음 5.8/8.2ms. lights-night 7.0/12.3, 5.2/11.7, 3.5/8.2ms. 그리기 최대 326회. **water-night 높음은 중앙값도 예산 10ms를 조금 넘는다**(같은 장면이 앞선 측정에서는 약 8ms, 흔들림이 크다). CPU 중앙값 1.8~3.4ms, p95 6.0~8.3ms로 p95는 예산 5ms를 넘는다. M1-12에서 줄인다
+- 확인: `pnpm check`(테스트 115개), 텍셀 배율 20개 조합, WebGPU에서 water-night·lights-night를 단계마다 두 번 찍어 동일, 두 백엔드 콘솔 오류 없음(water·lights 밤은 세 단계, 노을·비·낮은 높음. people·signs·lights-dusk·fog는 WebGPU만)
+- `docs/art/approved/`를 모두 새로 찍었다(후처리가 모든 장면을 바꾼다). 간판·조명·물을 새 그림으로 다시 채점받지는 않았다
+- 확인하지 않음: 걸을 때 심도와 그림자 번갈아 그리기가 어떻게 보이는지, 낮은 단계에서 걸을 때 카메라가 텍셀 단위로 끊기는 느낌
+- 넘길 것(M1-11): 주인공으로 시선 모으기, 밤·노을 빛줄기를 또렷하게, 물 장면에 앞 실루엣, 간판 견본의 하늘에 걸린 넓은 빛 띠, M1-6의 반사 정리 목록
+- 다음은 M1-8
 
 ## 2026-12-28 M1-6 완료
 - 만든 것: `engine/wet.ts`(`Mirror`: 절반 해상도 평면 반사, 웅덩이, 젖은 돌 번짐, 잔물결, 물방울 고리), 장면 `water-night/rain/dusk`

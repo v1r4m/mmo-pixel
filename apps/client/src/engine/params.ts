@@ -1,5 +1,9 @@
+import { TIERS } from './quality.ts';
+
 export const VIEWS = ['final', 'albedo', 'normal', 'light'] as const;
 export type View = (typeof VIEWS)[number];
+
+export const QUALITIES = ['auto', ...TIERS] as const;
 
 export const WEATHERS = ['clear', 'rain', 'fog', 'dust'] as const;
 export type Weather = (typeof WEATHERS)[number];
@@ -15,6 +19,8 @@ export interface Params {
   readonly frozenAt: number | null;
   readonly view: View;
   readonly forceWebGL: boolean;
+  /** auto는 이 컴퓨터의 속도를 보고 고른다. 캡처는 늘 단계를 정한다 */
+  readonly quality: (typeof QUALITIES)[number];
   /** 지정한 축만 장면의 기본 초점을 대신한다 */
   readonly focus: { x?: number; y?: number; z?: number };
 }
@@ -49,6 +55,7 @@ export function parseParams(search: string): Params {
     frozenAt: number('t') ?? null,
     view: oneOf('view', VIEWS, 'final'),
     forceWebGL: query.has('webgl2'),
+    quality: oneOf('quality', QUALITIES, 'auto'),
     focus,
   };
 }

@@ -60,6 +60,10 @@ const TAPS = [-1, -0.67, -0.33, 0, 0.33, 0.67, 1];
 export class Mirror {
   /** 물가의 한 줄과 수면에 어리는 하늘빛 */
   readonly sky = uniform(new Color());
+  /** 거울이 꺼지면 하늘만 비치므로 어둡게 한다. 그대로 두면 웅덩이가 파란 판이 된다 */
+  readonly #power = uniform(1);
+  /** 거울이 없을 때는 등불의 반짝임이 비친 간판을 대신한다 */
+  readonly #gloss = uniform(0.9);
   readonly #wet: Wetness;
   readonly #image: ReturnType<typeof reflector>;
 
@@ -75,9 +79,14 @@ export class Mirror {
     return this.#image.target;
   }
 
-  /** 이 카메라로 볼 때 비치는 것을 `mirrored`로만 줄인다 */
-  watch(camera: Camera): void {
-    this.#image.reflector.getVirtualCamera(camera).layers.set(MIRRORED);
+  /** 0이면 아무것도 그리지 않아 하늘색만 비친다 */
+  resolution(scale: number, camera: Camera): void {
+    this.#image.reflector.resolutionScale = scale || 0.05;
+    this.#power.value = scale ? 1 : 0.4;
+    this.#gloss.value = scale ? 0.9 : 0.3;
+    const { layers } = this.#image.reflector.getVirtualCamera(camera);
+    if (scale) layers.set(MIRRORED);
+    else layers.disableAll();
   }
 
   /** 구운 바닥 재질을 적신다. 거칠기가 낮은 곳일수록 또렷하게 비친다 */
@@ -97,7 +106,7 @@ export class Mirror {
       (colorNode as Node<'vec4'>).rgb.mul(select(up, tint, vec3(1))),
       (colorNode as Node<'vec4'>).a,
     );
-    material.roughnessNode = select(flooded, float(0.9), rough);
+    material.roughnessNode = select(flooded, this.#gloss, rough);
     material.normalNode = select(flooded, normalView, normalNode as Node<'vec3'>);
     material.emissiveNode = (emissiveNode as Node<'vec3'>).add(
       select(up, this.#shine(cell, at, depth, rough), vec3(0)),
@@ -204,8 +213,8 @@ export class Mirror {
         select(flooded, float(0.07), float(0)),
       );
       const crest = select(flooded, ring.x, ring.x.mul(still).mul(0.5)).mul(0.45);
-      const light = sum.div(TAPS.length);
-      return light.mul(strength).add(this.sky.mul(rim)).add(light.add(0.12).mul(crest));
+      const light = sum.div(TAPS.length).mul(this.#power);
+      return light.mul(strength).add(this.sky.mul(rim).mul(this.#power)).add(light.add(0.12).mul(crest));
     })() as Node<'vec3'>;
   }
 }

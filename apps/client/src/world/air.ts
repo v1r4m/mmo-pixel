@@ -2,6 +2,8 @@ import { Color, DirectionalLight, HemisphereLight, Vector3 } from 'three/webgpu'
 import { crispShadow } from '../engine/lamps.ts';
 import type { Point } from '../engine/lens.ts';
 import type { Weather } from '../engine/params.ts';
+import type { Grade } from './grade.ts';
+import { blendGrade, GRADES } from './grade.ts';
 
 /** 한 시각의 하늘과 공기 */
 interface Moment {
@@ -18,6 +20,7 @@ interface Moment {
   readonly fog: number;
   /** 1m에 짙어지는 정도 */
   readonly density: number;
+  readonly grade: Grade;
 }
 
 /** 물네온 거리의 하루. (docs/design/02-art-bible.md §6의 어둠과 중간 사이에서 고른다) */
@@ -33,6 +36,7 @@ const NEON_DAY: readonly Moment[] = [
     from: [-9, 10, 2.5],
     fog: 0x2b3068,
     density: 0.034,
+    grade: GRADES.night,
   },
   {
     hour: 7,
@@ -44,6 +48,7 @@ const NEON_DAY: readonly Moment[] = [
     from: [10, 5, 3],
     fog: 0x7d6c98,
     density: 0.045,
+    grade: GRADES.dawn,
   },
   {
     hour: 10,
@@ -55,6 +60,7 @@ const NEON_DAY: readonly Moment[] = [
     from: [5, 11, 5],
     fog: 0x8c98bc,
     density: 0.026,
+    grade: GRADES.day,
   },
   {
     hour: 15.5,
@@ -66,6 +72,7 @@ const NEON_DAY: readonly Moment[] = [
     from: [-6, 10, 5],
     fog: 0x9298b8,
     density: 0.026,
+    grade: GRADES.day,
   },
   {
     hour: 18.5,
@@ -77,6 +84,7 @@ const NEON_DAY: readonly Moment[] = [
     from: [-10, 5, 2.5],
     fog: 0x7a5084,
     density: 0.036,
+    grade: GRADES.dusk,
   },
   {
     hour: 20.5,
@@ -88,6 +96,7 @@ const NEON_DAY: readonly Moment[] = [
     from: [-9, 10, 2.5],
     fog: 0x2b3068,
     density: 0.034,
+    grade: GRADES.night,
   },
 ];
 
@@ -104,6 +113,7 @@ export interface Weathering {
   readonly from: Vector3;
   readonly fog: Color;
   readonly density: number;
+  readonly grade: Grade;
 }
 
 export function weatherAt(hour: number, weather: Weather): Weathering {
@@ -124,6 +134,7 @@ export function weatherAt(hour: number, weather: Weather): Weathering {
     from: new Vector3(...a.from).lerp(new Vector3(...b.from), f).normalize(),
     fog: blend(a.fog, b.fog),
     density: mix(a.density, b.density) * THICKER[weather],
+    grade: blendGrade(a.grade, b.grade, f),
   };
 }
 
@@ -132,6 +143,10 @@ export class Air {
   readonly #sky = new HemisphereLight();
   readonly #key = new DirectionalLight();
   readonly now: Weathering;
+  /** 갓레이를 만드는 빛. 지역마다 하나 */
+  get key(): DirectionalLight {
+    return this.#key;
+  }
   readonly ambient = [this.#sky, this.#key] as const;
   readonly lights = [this.#sky, this.#key, this.#key.target] as const;
 
@@ -149,10 +164,10 @@ export class Air {
   }
 
   /** 그림자 지도를 초점에 맞춘다. 2m 칸으로만 옮겨 그림자 가장자리가 흐르지 않게 한다 */
-  update(focus: Point): void {
+  update(focus: Point, redraw = true): void {
     const snap = (v: number): number => Math.round(v / 2) * 2;
     this.#key.target.position.set(snap(focus.x), snap(focus.y), snap(focus.z) - 4);
     this.#key.position.copy(this.now.from).multiplyScalar(45).add(this.#key.target.position);
-    this.#key.shadow.needsUpdate = true;
+    this.#key.shadow.needsUpdate = redraw;
   }
 }

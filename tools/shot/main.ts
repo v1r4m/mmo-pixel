@@ -1,7 +1,7 @@
 /**
  * 기준 장면 캡처.
- *   pnpm shot <id|all> [--view final,albedo,normal,light] [--size 1920x1080] [--webgl2] [--measure 120] [--twice]
- * 결과: shots/<id>-<보기>[-webgl2].png. 콘솔 오류나 경고가 있으면 실패한다.
+ *   pnpm shot <id|all> [--view final,albedo,normal,light] [--size 1920x1080] [--webgl2] [--quality high|mid|low] [--measure 120] [--twice]
+ * 결과: shots/<id>-<보기>[-webgl2][-mid|-low].png. 콘솔 오류나 경고가 있으면 실패한다.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -16,6 +16,7 @@ const { values, positionals } = parseArgs({
     view: { type: 'string', default: 'final,albedo,normal,light' },
     size: { type: 'string', default: '1920x1080' },
     webgl2: { type: 'boolean', default: false },
+    quality: { type: 'string', default: 'high' },
     measure: { type: 'string', default: '0' },
     twice: { type: 'boolean', default: false },
   },
@@ -49,13 +50,17 @@ await withPage(async (page) => {
         weather: shot.weather,
         seed: String(shot.seed),
         t: String(shot.t),
+        quality: values.quality,
       });
       for (const [axis, value] of Object.entries(shot.focus ?? {})) query.set(axis, String(value));
       if (values.webgl2) query.set('webgl2', '');
 
       await page.open(`/?${query}`, { width, height });
       const png = await page.screenshot();
-      const file = join(OUT, `${shot.id}-${view}${values.webgl2 ? '-webgl2' : ''}.png`);
+      const file = join(
+        OUT,
+        `${shot.id}-${view}${values.webgl2 ? '-webgl2' : ''}${values.quality === 'high' ? '' : `-${values.quality}`}.png`,
+      );
       writeFileSync(file, png);
 
       const faults = [...page.problems];

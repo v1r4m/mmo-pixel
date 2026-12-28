@@ -120,13 +120,13 @@ export class LampPool {
     return this.#lamps.length;
   }
 
-  update(focus: Point): void {
+  update(focus: Point, redraw = true): void {
     const scores = this.#lamps.map((lamp) =>
       // 그림자 자리는 하나뿐이라 다투지 않는다
       lamp.casts ? Number.MAX_VALUE : importance(lamp, lamp.getWorldPosition(this.#at), focus),
     );
     const [first] = this.#slots;
-    if (first) first.shadow.needsUpdate = true;
+    if (first) first.shadow.needsUpdate = redraw;
     const parts = shares(scores, LAMP_SLOTS);
     const lit = new Set(this.#lamps.filter((_, i) => (parts[i] ?? 0) > 0));
     this.#holders.forEach((lamp, i) => {

@@ -1,10 +1,13 @@
 import { TexelCamera } from './engine/camera.ts';
 import { clock } from './engine/clock.ts';
 import type { Lens } from './engine/lens.ts';
+import { onTexels } from './engine/lens.ts';
 import type { Measurement } from './engine/measure.ts';
 import { measure } from './engine/measure.ts';
 import { parseParams } from './engine/params.ts';
-import { createPipeline } from './engine/pipeline.ts';
+import { createPicture } from './engine/pipeline.ts';
+import type { Tier } from './engine/quality.ts';
+import { QUALITY, TierPicker } from './engine/quality.ts';
 import type { Backend } from './engine/renderer.ts';
 import { createSurface } from './engine/renderer.ts';
 import { STAGES } from './scenes/index.ts';
@@ -13,7 +16,13 @@ declare global {
   interface Window {
     /** 캡처 도구가 읽는 상태 */
     __caravan?:
-      | { backend: Backend; lens: Lens; frames: number; measure(frames: number): Promise<Measurement> }
+      | {
+          backend: Backend;
+          lens: Lens;
+          frames: number;
+          tier: Tier;
+          measure(frames: number): Promise<Measurement>;
+        }
       | { error: string };
   }
 }
@@ -28,8 +37,14 @@ async function start(host: HTMLElement): Promise<void> {
   renderer.shadowMap.enabled = true;
   const stage = await factory(params);
   const view = new TexelCamera();
-  stage.mirror?.watch(view.camera);
-  const pipeline = createPipeline(renderer, stage.scene, view.camera, params.view, stage.fog);
+  const around = stage.fog && stage.air && { fog: stage.fog, air: stage.air };
+  const paint = (tier: Tier) => {
+    stage.mirror?.resolution(QUALITY[tier].mirror, view.camera);
+    return createPicture(renderer, stage.scene, view.camera, params.view, QUALITY[tier], around);
+  };
+  const picker = params.quality === 'auto' ? new TierPicker() : undefined;
+  let tier: Tier = params.quality === 'auto' ? 'high' : params.quality;
+  let picture = paint(tier);
   const focus = { ...stage.focus, ...params.focus };
 
   const held = new Set<string>();
@@ -40,6 +55,7 @@ async function start(host: HTMLElement): Promise<void> {
 
   const began = performance.now();
   let last = began;
+  let drawn = 0;
   const renderFrame = (): Lens => {
     const now = performance.now();
     const dt = Math.min(0.1, (now - last) / 1000);
@@ -49,17 +65,27 @@ async function start(host: HTMLElement): Promise<void> {
     const t = params.frozenAt ?? (now - began) / 1000;
     clock.value = t;
     stage.update?.(t);
-    stage.air?.update(focus);
-    stage.lamps?.update(focus);
-    const lens = view.aim(focus, size.width, size.height);
-    pipeline.render();
+    // 첫 두 프레임은 둘 다 그려야 빈 그림자 지도가 보이지 않는다
+    const all = drawn < 2 || !QUALITY[tier].shareShadows;
+    stage.air?.update(focus, all || drawn % 2 === 0);
+    stage.lamps?.update(focus, all || drawn % 2 === 1);
+    drawn++;
+    const lens = view.aim(QUALITY[tier].tiny ? onTexels(focus) : focus, size.width, size.height);
+    picture.render(lens, size.width, size.height);
     return lens;
   };
 
   let frames = 0;
   const loop = (): void => {
+    const before = last;
     const lens = renderFrame();
-    window.__caravan = { backend, lens, frames: ++frames, measure: measureAlone };
+    if (picker?.push(last - before)) {
+      tier = picker.tier;
+      picture.dispose();
+      picture = paint(tier);
+      console.info(`품질을 ${tier}로 낮춘다`);
+    }
+    window.__caravan = { backend, lens, frames: ++frames, tier, measure: measureAlone };
   };
   const measureAlone = async (count: number): Promise<Measurement> => {
     await renderer.setAnimationLoop(null);

@@ -2,7 +2,7 @@ import { TEXELS_PER_METER } from '@caravan/shared';
 import { Vector3 } from 'three/webgpu';
 import { expect, test } from 'vitest';
 import { TexelCamera } from '../src/engine/camera.ts';
-import { texelScale } from '../src/engine/lens.ts';
+import { onTexels, texelScale } from '../src/engine/lens.ts';
 
 const SIZES = [
   [1280, 720, 2],
@@ -45,4 +45,12 @@ test('초점은 화면 가운데, 앞쪽 바닥은 그 아래에 보인다', () 
   view.aim({ x: 0, y: 0, z: 0 }, 1920, 1080);
   expect(project(view, 1920, 1080, 0, 0, 0)[1]).toBeCloseTo(540, 3);
   expect(project(view, 1920, 1080, 0, 0, 2)[1]).toBeGreaterThan(560);
+});
+
+test('낮은 단계의 초점은 텍셀 가운데에 놓인다', () => {
+  const { x, y, z } = onTexels({ x: 0.63, y: 3.01, z: 2.1 });
+  expect((x * 32) % 1).toBeCloseTo(0.5);
+  expect((y * 32) % 1).toBeCloseTo(0);
+  expect(Math.abs(x - 0.63)).toBeLessThan(1 / 32);
+  expect(z).toBe(2.1);
 });

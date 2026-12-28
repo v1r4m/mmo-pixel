@@ -31,6 +31,18 @@ export interface Lens {
 
 export const texelScale = (height: number): number => Math.max(1, Math.round(height / 360));
 
+/**
+ * 1텍셀을 1픽셀로 그릴 때 쓰는 초점. 인물의 가운데 텍셀은 자리의 양옆으로 반씩 걸치므로 가로는 반 칸을 더한다.
+ * 이렇게 맞추지 않으면 눈처럼 1텍셀인 것이 이웃과 섞여 사라진다.
+ */
+export function onTexels({ x, y, z }: Point): Point {
+  return {
+    x: (Math.floor(x * TEXELS_PER_METER) + 0.5) / TEXELS_PER_METER,
+    y: Math.round(y * TEXELS_PER_METER) / TEXELS_PER_METER,
+    z,
+  };
+}
+
 /** @param zoom 배율에 더하는 정수. 실내는 1 */
 export function computeLens(width: number, height: number, focus: Point, zoom = 0): Lens {
   const scale = texelScale(height) + zoom;

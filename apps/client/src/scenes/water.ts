@@ -22,7 +22,7 @@ const CURB = 0.16;
 const EIGHTH = Math.PI / 4;
 /** 주인공은 웅덩이 가장자리에서 물에 비친 간판을 내려다본다 */
 const CAST = [
-  { look: 2, x: 0.6, y: 0, z: 2.1, way: 2, clip: 'idle' },
+  { look: 2, x: 0.625, y: 0, z: 2.1, way: 2, clip: 'idle' },
   { look: 0, x: -5.0, y: CURB, z: 0.0, way: 1, clip: 'idle' },
   { look: 4, x: 1.0, y: CURB, z: -4.6, way: 2, clip: 'walk' },
 ] as const;
@@ -106,7 +106,7 @@ export async function createWater(params: Params): Promise<Stage> {
   });
   const people = new People(bank, cast.length);
   set.scene.add(mirrored(people.object));
-  return set.finish({ x: 0, y: 2.6, z: 1 }, -2, (t) => {
+  return set.finish({ x: 0, y: 3, z: 2.1 }, -2, (t) => {
     for (const sign of signs) sign.update(t);
     cast.forEach((person, i) => {
       person.phase = t / (person.clip === 'walk' ? 1 : 3.6) + i * 0.37;
