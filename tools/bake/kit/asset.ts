@@ -1,5 +1,5 @@
 import type { MapOptions, Maps } from './maps.ts';
-import { extractMaps } from './maps.ts';
+import { createRoughness, extractMaps } from './maps.ts';
 import type { PixelBuf } from './pixelcore.ts';
 import { px } from './pixelcore.ts';
 
@@ -8,7 +8,8 @@ export interface Asset {
   id: string;
   size: readonly [w: number, h: number];
   maps?: MapOptions;
-  paint(pb: PixelBuf): void;
+  /** rough는 텍셀마다 거칠기 1바이트. 건드리지 않으면 기본값 */
+  paint(pb: PixelBuf, rough: Uint8Array): void;
 }
 
 /** `*.bake.ts` 파일은 이것으로 만든 에셋(또는 배열)을 default로 내보낸다. */
@@ -23,6 +24,7 @@ export function paintAsset(asset: Asset): Maps {
   px.setFrame(640, 360);
   px.resetMaterials();
   const pb = new px.PixelBuf(...asset.size);
-  asset.paint(pb);
-  return extractMaps(pb, asset.maps);
+  const rough = createRoughness(...asset.size);
+  asset.paint(pb, rough);
+  return extractMaps(pb, asset.maps, rough);
 }

@@ -11,7 +11,7 @@ export interface MapOptions {
 export interface Maps {
   /** 빛 없는 색. sRGB. 알파는 0 또는 255 */
   albedo: Image;
-  /** 접선 공간 노멀, +y가 위 (three.js 규칙) */
+  /** R, G = 접선 공간 노멀의 x, y(+y가 위). B = 거칠기. 노멀의 z는 셰이더에서 되살린다 */
   normal: Image;
   /** 색 × 발광. sRGB */
   emissive: Image;
@@ -22,8 +22,18 @@ export const DEFAULT_RELIEF = 0.25;
 /** pixelcore의 재질 요철은 z ±6바이트다. 그보다 큰 차이는 다른 물체의 경계이므로 경사로 보지 않는다 */
 const MAX_RELIEF_STEP = 12;
 
+export const DEFAULT_ROUGHNESS = 0.85;
+
+/** 텍셀마다 거칠기 1바이트 */
+export const createRoughness = (w: number, h: number): Uint8Array =>
+  new Uint8Array(w * h).fill(Math.round(DEFAULT_ROUGHNESS * 255));
+
 /** PixelBuf 하나에서 `_a`, `_n`, `_e` 세 장을 뽑는다. */
-export function extractMaps(pb: PixelBuf, { relief = DEFAULT_RELIEF, wrap = false }: MapOptions = {}): Maps {
+export function extractMaps(
+  pb: PixelBuf,
+  { relief = DEFAULT_RELIEF, wrap = false }: MapOptions = {},
+  rough: Uint8Array = createRoughness(pb.w, pb.h),
+): Maps {
   const { w, h, albedo: color, aux } = pb;
   const image = (): Image => ({ w, h, data: new Uint8Array(w * h * 4) });
   const albedo = image();
@@ -45,7 +55,7 @@ export function extractMaps(pb: PixelBuf, { relief = DEFAULT_RELIEF, wrap = fals
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4;
       const z = aux[i] ?? 0;
-      normal.data.set([128, 128, 255, 255], i);
+      normal.data.set([128, 128, rough[i / 4] ?? 0, 255], i);
       emissive.data[i + 3] = 255;
       if (z === 0) continue;
 
@@ -66,7 +76,6 @@ export function extractMaps(pb: PixelBuf, { relief = DEFAULT_RELIEF, wrap = fals
       const k = 127 / Math.hypot(nx, ny, 1);
       normal.data[i] = Math.round(nx * k) + 128;
       normal.data[i + 1] = Math.round(-ny * k) + 128;
-      normal.data[i + 2] = Math.round(k) + 128;
     }
   }
   return { albedo, normal, emissive };

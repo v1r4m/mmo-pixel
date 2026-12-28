@@ -1,6 +1,7 @@
 import { TEXELS_PER_METER } from '@caravan/shared';
+import { uv } from 'three/tsl';
 import { Color, Mesh, MeshBasicNodeMaterial, PlaneGeometry, Scene } from 'three/webgpu';
-import { loadBaked } from '../engine/textures.ts';
+import { loadBaked, texels } from '../engine/textures.ts';
 import type { Stage } from './stage.ts';
 
 const GRID_TEXELS = 64;
@@ -11,18 +12,15 @@ export async function createTexelTest(): Promise<Stage> {
   scene.background = new Color(0x141a33);
   const size = GRID_TEXELS / TEXELS_PER_METER;
 
-  const panel = new Mesh(
-    new PlaneGeometry(size, size),
-    new MeshBasicNodeMaterial({ map: await loadBaked('test/grid', 'a') }),
-  );
+  const grid = await loadBaked('test/grid', 'a');
+  const panelMaterial = new MeshBasicNodeMaterial();
+  panelMaterial.colorNode = texels(grid);
+  const panel = new Mesh(new PlaneGeometry(size, size), panelMaterial);
   panel.position.set(size / 2, size / 2, 0);
 
-  const groundMap = await loadBaked('test/grid', 'a');
-  groundMap.repeat.set(40 / size, 40 / size);
-  const ground = new Mesh(
-    new PlaneGeometry(40, 40),
-    new MeshBasicNodeMaterial({ map: groundMap, color: 0x808080 }),
-  );
+  const groundMaterial = new MeshBasicNodeMaterial();
+  groundMaterial.colorNode = texels(grid, uv().mul(40 / size)).mul(0.2);
+  const ground = new Mesh(new PlaneGeometry(40, 40), groundMaterial);
   ground.rotation.x = -Math.PI / 2;
 
   scene.add(ground, panel);
