@@ -1,3 +1,4 @@
+import { createCamp } from './camper.ts';
 import { createLights } from './lights.ts';
 import { createMaterials } from './materials.ts';
 import { createOverlook } from './overlook.ts';
@@ -9,6 +10,7 @@ import { createTexelTest } from './texelTest.ts';
 import { createWater } from './water.ts';
 
 export const STAGES: Readonly<Record<string, StageFactory>> = {
+  camper: createCamp,
   lights: createLights,
   materials: createMaterials,
   overlook: createOverlook,

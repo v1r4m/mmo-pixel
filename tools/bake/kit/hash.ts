@@ -3,18 +3,23 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '../../..');
-const IMPORT = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
+const IMPORT = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+|@caravan\/[a-z]+)['"]/g;
 
 export const sha256 = (data: string | Uint8Array): string => createHash('sha256').update(data).digest('hex');
 
-/** 파일과, 거기서 상대 경로로 이어지는 모든 소스. 경로순. */
+const locate = (from: string, path: string): string =>
+  path.startsWith('@caravan/')
+    ? resolve(ROOT, 'packages', path.slice('@caravan/'.length), 'src/index.ts')
+    : resolve(dirname(from), path);
+
+/** 파일과, 거기서 상대 경로나 우리 패키지로 이어지는 모든 소스. 경로순. */
 export function sourcesOf(entries: readonly string[]): string[] {
   const seen = new Set<string>();
   const visit = (file: string): void => {
     if (seen.has(file) || !existsSync(file)) return;
     seen.add(file);
     for (const [, path] of readFileSync(file, 'utf8').matchAll(IMPORT)) {
-      if (path) visit(resolve(dirname(file), path));
+      if (path) visit(locate(file, path));
     }
   };
   for (const entry of entries) visit(resolve(entry));
