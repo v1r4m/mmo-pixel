@@ -23,6 +23,8 @@ export interface Params {
   readonly quality: (typeof QUALITIES)[number];
   /** 지정한 축만 장면의 기본 초점을 대신한다 */
   readonly focus: { x?: number; y?: number; z?: number };
+  /** 캠핑카의 앞벽이 사라진 정도, 0..1. 1이면 실내에서 시작한다 */
+  readonly inside: number;
 }
 
 export function parseParams(search: string): Params {
@@ -47,6 +49,8 @@ export function parseParams(search: string): Params {
   }
   const hour = number('hour') ?? 22;
   if (hour < 0 || hour >= 24) throw new Error(`hour: 0 이상 24 미만이어야 한다 (${hour})`);
+  const inside = number('inside') ?? 0;
+  if (inside < 0 || inside > 1) throw new Error(`inside: 0 이상 1 이하여야 한다 (${inside})`);
   return {
     scene: query.get('scene') ?? 'studio',
     seed: number('seed') ?? 1,
@@ -57,5 +61,6 @@ export function parseParams(search: string): Params {
     forceWebGL: query.has('webgl2'),
     quality: oneOf('quality', QUALITIES, 'auto'),
     focus,
+    inside,
   };
 }

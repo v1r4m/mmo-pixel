@@ -43,7 +43,7 @@ export function onTexels({ x, y, z }: Point): Point {
 }
 
 /**
- * @param zoom 배율에 더하는 정수. 실내는 1
+ * @param zoom 배율에 더하는 값. 실내는 1. 다가가는 동안에만 소수다
  * @param pitch 내려보는 각, 도. 하늘과 먼 도시가 보이는 구역은 낮춘다
  */
 export function computeLens(width: number, height: number, focus: Point, zoom = 0, pitch = PITCH_DEG): Lens {

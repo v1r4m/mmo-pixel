@@ -17,15 +17,19 @@ export class Lamp extends Object3D {
   readonly reach: number;
   /** 그림자를 드리우는 창 하나. 장면에 하나만 둔다 */
   readonly casts: boolean;
+  /** 정해 둔 자리. 방 안의 재질이 이 자리의 빛만 받게 할 때 쓴다. 다른 등과 다투지 않는다 */
+  readonly slot: number | undefined;
+
   /** 깜빡임, 0..1. 고를 때는 보지 않는다: 깜빡일 때마다 다른 빛과 자리를 바꾸면 안 된다 */
   level = 1;
 
-  constructor(color: number, power: number, reach: number, casts = false) {
+  constructor(color: number, power: number, reach: number, casts = false, slot = casts ? 0 : undefined) {
     super();
     this.color = new Color(color);
     this.power = power;
     this.reach = reach;
     this.casts = casts;
+    this.slot = slot;
   }
 }
 
@@ -74,6 +78,9 @@ const plainShadow = ({ depthTexture, shadowCoord }: FilterInput): Node<'float'> 
 const plainCubeShadow = ({ depthTexture, bd3D, dp }: CubeInput): Node<'float'> =>
   cubeTexture(depthTexture as never, bd3D).compare(dp) as unknown as Node<'float'>;
 
+/** 보이지 않지만 빛은 막는 것. 단면 보기에서 사라진 지붕과 앞벽이 여기에 남는다 */
+export const SHADOW_ONLY = 2;
+
 /** 텍셀 크기로 끊긴 그림자. 재질 쪽의 짝은 `engine/textures.ts`의 `texelLit` */
 export function crispShadow(light: Light & { shadow?: LightShadow }, size: number): void {
   const { shadow } = light;
@@ -82,6 +89,7 @@ export function crispShadow(light: Light & { shadow?: LightShadow }, size: numbe
   shadow.mapSize.set(size, size);
   // 비워 두면 three가 보는 카메라의 레이어를 따라간다: 거울이 먼저 그리면 벽의 그림자가 사라진다
   shadow.camera.layers.enable(1);
+  shadow.camera.layers.enable(SHADOW_ONLY);
   const cube = light instanceof PointLight;
   shadow.filterNode = (cube ? plainCubeShadow : plainShadow) as unknown as LightShadow['filterNode'];
 }
@@ -104,6 +112,8 @@ export class LampPool {
     });
     const casters = this.#lamps.filter(({ casts }) => casts);
     if (casters.length > 1) throw new Error('그림자를 드리우는 등은 하나만 둔다');
+    const slots = this.#lamps.flatMap(({ slot }) => slot ?? []);
+    if (new Set(slots).size < slots.length) throw new Error('두 등이 같은 자리를 정했다');
     this.#slots = Array.from({ length: LAMP_SLOTS }, () => new PointLight(0xffffff, 0, 1));
     this.#holders = this.#slots.map(() => null);
     const [first] = this.#slots;
@@ -116,14 +126,18 @@ export class LampPool {
     scene.add(...this.#slots);
   }
 
+  /** 정해 둔 자리의 빛. `Lamp.slot`과 같은 번호다 */
+  fixed(slots: readonly number[]): PointLight[] {
+    return this.#slots.filter((_, i) => slots.includes(i));
+  }
+
   get size(): number {
     return this.#lamps.length;
   }
 
   update(focus: Point, redraw = true): void {
     const scores = this.#lamps.map((lamp) =>
-      // 그림자 자리는 하나뿐이라 다투지 않는다
-      lamp.casts ? Number.MAX_VALUE : importance(lamp, lamp.getWorldPosition(this.#at), focus),
+      lamp.slot !== undefined ? Number.MAX_VALUE : importance(lamp, lamp.getWorldPosition(this.#at), focus),
     );
     const [first] = this.#slots;
     if (first) first.shadow.needsUpdate = redraw;
@@ -132,10 +146,11 @@ export class LampPool {
     this.#holders.forEach((lamp, i) => {
       if (lamp && !lit.has(lamp)) this.#holders[i] = null;
     });
-    const caster = this.#lamps.find(({ casts }) => casts);
+    const kept = new Set(this.#lamps.map(({ slot }) => slot));
+
     for (const lamp of lit) {
       if (this.#holders.includes(lamp)) continue;
-      const free = lamp.casts ? 0 : this.#holders.findIndex((held, i) => !held && !(caster && i === 0));
+      const free = lamp.slot ?? this.#holders.findIndex((held, i) => !held && !kept.has(i));
       this.#holders[free] = lamp;
     }
     this.#slots.forEach((light, i) => {

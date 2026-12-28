@@ -53,6 +53,7 @@ await withPage(async (page) => {
         quality: values.quality,
       });
       for (const [axis, value] of Object.entries(shot.focus ?? {})) query.set(axis, String(value));
+      if (shot.inside !== undefined) query.set('inside', String(shot.inside));
       if (values.webgl2) query.set('webgl2', '');
 
       await page.open(`/?${query}`, { width, height });

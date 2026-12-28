@@ -24,12 +24,15 @@ import {
 import type { Camera, MeshStandardNodeMaterial, Node, Object3D } from 'three/webgpu';
 import { Color } from 'three/webgpu';
 import { clock } from './clock.ts';
+import { SHADOW_ONLY } from './lamps.ts';
 
 /** 물에 비치는 것만 담는 레이어. 인물, 캠핑카, 발광체만 넣는다. (docs/design/02-art-bible.md §5) */
 const MIRRORED = 1;
 
 export function mirrored<T extends Object3D>(object: T): T {
-  object.traverse((o) => o.layers.enable(MIRRORED));
+  object.traverse((o) => {
+    if (!o.layers.isEnabled(SHADOW_ONLY)) o.layers.enable(MIRRORED);
+  });
   return object;
 }
 

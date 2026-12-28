@@ -8,6 +8,8 @@ export interface ShotScene {
   hour: number;
   weather: 'clear' | 'rain' | 'fog' | 'dust';
   seed: number;
+  /** 앞벽이 사라진 정도, 0..1 */
+  inside?: number;
   /** 멈출 순간, 초 */
   t: number;
 }
@@ -31,6 +33,12 @@ export const SHOTS: readonly ShotScene[] = [
   { id: 'camper-day', scene: 'camper', hour: 13, weather: 'clear', seed: 1, t: 2 },
   { id: 'camper-back', scene: 'camper', focus: { x: -9.5 }, hour: 13, weather: 'clear', seed: 1, t: 2 },
   { id: 'camper-front', scene: 'camper', focus: { x: 9.5 }, hour: 13, weather: 'clear', seed: 1, t: 2 },
+  { id: 'home-night', scene: 'camper', inside: 1, hour: 22, weather: 'clear', seed: 1, t: 2 },
+  { id: 'home-rain', scene: 'camper', inside: 1, hour: 22, weather: 'rain', seed: 1, t: 2 },
+  { id: 'home-dusk', scene: 'camper', inside: 1, hour: 18.5, weather: 'clear', seed: 1, t: 2 },
+  { id: 'home-day', scene: 'camper', inside: 1, hour: 13, weather: 'clear', seed: 1, t: 2 },
+  { id: 'home-enter-1', scene: 'camper', inside: 0.22, hour: 22, weather: 'clear', seed: 1, t: 2 },
+  { id: 'home-enter-2', scene: 'camper', inside: 0.7, hour: 22, weather: 'clear', seed: 1, t: 2 },
   { id: 'materials-night', scene: 'materials', hour: 22, weather: 'clear', seed: 1, t: 2 },
   { id: 'materials-day', scene: 'materials', hour: 13, weather: 'clear', seed: 1, t: 2 },
   { id: 'people-night', scene: 'people', hour: 22, weather: 'clear', seed: 1, t: 2 },

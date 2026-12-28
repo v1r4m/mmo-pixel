@@ -5,7 +5,7 @@ import { LookBank } from '../looks/bank.ts';
 import type { Person } from '../looks/people.ts';
 import { People } from '../looks/people.ts';
 import { DEFAULT_LOOKS } from '../looks/wardrobe.ts';
-import { createCamper } from '../world/camper.ts';
+import { createCamper, HOME_SLOTS } from '../world/camper.ts';
 import { createSign } from '../world/neon.ts';
 import { createSkyline } from '../world/skyline.ts';
 import { StageSet } from './set.ts';
@@ -13,6 +13,9 @@ import type { Stage } from './stage.ts';
 
 const EIGHTH = Math.PI / 4;
 const CAST = [{ look: 2, x: -1.15, y: 0, z: 1.95, way: 2, clip: 'idle' }] as const;
+
+/** 난로 앞 */
+const INDOORS = { x: -0.55, y: 17 / 32, z: -1.5, heading: 3 * EIGHTH };
 
 /** 캠핑카 견본: 도시가 보이는 공터에 세운 집 */
 export async function createCamp(params: Params): Promise<Stage> {
@@ -64,7 +67,9 @@ export async function createCamp(params: Params): Promise<Stage> {
   camper.object.position.set(-0.7, 0, 0);
   set.scene.add(mirrored(camper.object));
   const [cx, cy, cz] = camper.chimney;
-  set.steam([cx - 0.7, cy, cz], 0.5, 0.8);
+  set.steam([cx - 0.7, cy, cz], 0.5, 0.8, camper.shown);
+  const { min: low, max: high } = camper.room.clone().translate(camper.object.position);
+  set.shelter({ low, high, opened: camper.gone });
   set.scene.add(mirrored(await createSkyline(set.air.now)));
 
   const bank = new LookBank(8);
@@ -83,5 +88,13 @@ export async function createCamp(params: Params): Promise<Stage> {
     });
     people.update(cast);
   });
-  return { ...stage, pitch: 10 };
+  if (stage.lamps) camper.wire([...set.air.ambient, ...stage.lamps.fixed(HOME_SLOTS)]);
+  const [home] = cast;
+  const street = home && { ...home };
+  const open = (amount: number): void => {
+    camper.open(amount);
+    // 걸어 들어가는 동작은 M1-11에서 잇는다. 지금은 벽이 반쯤 사라졌을 때 자리를 바꾼다
+    if (home && street) Object.assign(home, amount < 0.5 ? street : INDOORS);
+  };
+  return { ...stage, pitch: 10, room: { focus: { x: -1, y: 1.95, z: -1.5 }, pitch: 15, open } };
 }

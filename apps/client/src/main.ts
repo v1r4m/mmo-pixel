@@ -1,7 +1,7 @@
 import { TexelCamera } from './engine/camera.ts';
 import { clock } from './engine/clock.ts';
-import type { Lens } from './engine/lens.ts';
-import { onTexels } from './engine/lens.ts';
+import type { Lens, Point } from './engine/lens.ts';
+import { onTexels, PITCH_DEG } from './engine/lens.ts';
 import type { Measurement } from './engine/measure.ts';
 import { measure } from './engine/measure.ts';
 import { parseParams } from './engine/params.ts';
@@ -28,6 +28,16 @@ declare global {
 }
 
 const SPEED = 3;
+/** 실내로 들어가는 데 걸리는 시간, 초 */
+const ENTER = 0.4;
+const ease = (v: number): number => v * v * (3 - 2 * v);
+
+const between1 = (a: number, b: number, f: number): number => a + (b - a) * f;
+const between = (a: Point, b: Point, f: number): Point => ({
+  x: between1(a.x, b.x, f),
+  y: between1(a.y, b.y, f),
+  z: between1(a.z, b.z, f),
+});
 
 async function start(host: HTMLElement): Promise<void> {
   const params = parseParams(location.search);
@@ -45,10 +55,17 @@ async function start(host: HTMLElement): Promise<void> {
   const picker = params.quality === 'auto' ? new TierPicker() : undefined;
   let tier: Tier = params.quality === 'auto' ? 'high' : params.quality;
   let picture = paint(tier);
-  const focus = { ...stage.focus, ...params.focus };
+  const { room } = stage;
+  const outside = { ...stage.focus, ...params.focus };
+  const within = room && { ...room.focus, ...params.focus };
+  let inside = room ? params.inside : 0;
+  let entering = inside > 0;
 
   const held = new Set<string>();
-  addEventListener('keydown', (e) => held.add(e.code));
+  addEventListener('keydown', (e) => {
+    held.add(e.code);
+    if (e.code === 'KeyE' && room && !e.repeat) entering = !entering;
+  });
   addEventListener('keyup', (e) => held.delete(e.code));
   addEventListener('blur', () => held.clear());
   const axis = (minus: string, plus: string): number => Number(held.has(plus)) - Number(held.has(minus));
@@ -60,8 +77,14 @@ async function start(host: HTMLElement): Promise<void> {
     const now = performance.now();
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    focus.x += axis('KeyA', 'KeyD') * SPEED * dt;
-    focus.z += axis('KeyW', 'KeyS') * SPEED * dt;
+    if (params.frozenAt === null)
+      inside = Math.min(1, Math.max(0, inside + (dt / ENTER) * (entering ? 1 : -1)));
+    const near = ease(inside);
+    const walk = (within && entering ? within : outside) as { x: number; z: number };
+    walk.x += axis('KeyA', 'KeyD') * SPEED * dt;
+    walk.z += axis('KeyW', 'KeyS') * SPEED * dt;
+    const focus = between(outside, within ?? outside, near);
+    room?.open(inside);
     const t = params.frozenAt ?? (now - began) / 1000;
     clock.value = t;
     stage.update?.(t);
@@ -74,8 +97,9 @@ async function start(host: HTMLElement): Promise<void> {
       QUALITY[tier].tiny ? onTexels(focus) : focus,
       size.width,
       size.height,
-      0,
-      stage.pitch,
+      // 작은 그림을 늘리는 단계에서는 배율이 정수여야 한다
+      QUALITY[tier].tiny ? Math.round(near) : near,
+      between1(stage.pitch ?? PITCH_DEG, room?.pitch ?? 0, near),
     );
     picture.render(lens, size.width, size.height);
     return lens;

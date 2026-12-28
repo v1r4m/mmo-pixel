@@ -19,7 +19,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import type { Node } from 'three/webgpu';
+import type { Node, UniformNode, Vector3 } from 'three/webgpu';
 import {
   AdditiveBlending,
   InstancedBufferGeometry,
@@ -83,6 +83,14 @@ export interface Floor {
   readonly y: number;
 }
 
+/** 비가 들지 않는 상자. 지붕이 있는 실내 */
+export interface Shelter {
+  readonly low: Vector3;
+  readonly high: Vector3;
+  /** 앞벽이 걷힌 정도, 0..1. 걷히면 눈과 방 사이의 비도 그리지 않는다: 방에 내리는 비로 보인다 */
+  readonly opened: UniformNode<'float', number>;
+}
+
 const DROPS = 2600;
 const [DROP_W, DROP_H] = [2, 18];
 /** 비가 내리는 상자, m. 좌우로는 카메라를 따라 되풀이된다 */
@@ -91,7 +99,7 @@ const RAIN = { w: 34, back: -21, front: 9, top: 13, bottom: -5, speed: 15 };
 const SLANT = 0.11;
 
 /** 빗줄기. 등불 가까이에서 그 색으로 빛난다 */
-export function createRain(now: Weathering, lamps: LampPool): Mesh {
+export function createRain(now: Weathering, lamps: LampPool, shelters: readonly Shelter[] = []): Mesh {
   const id = float(instanceIndex);
   const pick = (n: number): Node<'float'> => hash(id.mul(7).add(n));
   const height = RAIN.top - RAIN.bottom;
@@ -124,7 +132,35 @@ export function createRain(now: Weathering, lamps: LampPool): Mesh {
   // 비스듬한 줄: 가운데에서 한 번만 옆으로 꺾인다. 꼬리로 갈수록 옅다
   const on = cell.x.equal(floor(cell.y.div(9)));
   const long = varying(floor(pick(4).mul(9).add(9)));
-  material.maskNode = on.and(cell.y.lessThan(long));
+  const lot = varying(pick(6));
+  /** 빗방울을 지나는 눈길이 z의 벽에서 이 네모에 닿는가 */
+  const covers = ({ low, high }: Shelter, z: number): Node<'bool'> => {
+    const reach = cameraPosition.z.sub(z).div(cameraPosition.z.sub(at.z).max(0.1));
+    const hit = varying(cameraPosition.add(at.sub(cameraPosition).mul(reach)));
+    return hit.x
+      .greaterThan(low.x)
+      .and(hit.x.lessThan(high.x))
+      .and(hit.y.greaterThan(low.y))
+      .and(hit.y.lessThan(high.y + DROP_H / TEXELS_PER_METER));
+  };
+  const seen = shelters.map((room) =>
+    at.z
+      .greaterThan(room.low.z)
+      .and(lot.lessThan(room.opened))
+      .and(covers(room, room.high.z).or(covers(room, room.low.z))),
+  );
+  const dry = shelters.map(({ low, high }) =>
+    at.x
+      .greaterThan(low.x)
+      .and(at.x.lessThan(high.x))
+      .and(at.y.lessThan(high.y))
+      .and(at.z.greaterThan(low.z))
+      .and(at.z.lessThan(high.z)),
+  );
+  material.maskNode = [...dry, ...seen].reduce(
+    (mask, inside) => mask.and(inside.not()),
+    on.and(cell.y.lessThan(long)),
+  );
   const tail = select(cell.y.greaterThan(long.mul(0.55)), float(0.5), float(1));
   const light = varying(lampsAt(place, lamps).mul(0.24).add(skyAt(now).mul(0.2)).min(0.8));
   // 난간 너머는 안개가 짙다
@@ -188,13 +224,15 @@ export interface Vent {
   readonly thick: number;
   /** 되풀이를 어긋나게 한다, 초 */
   readonly late: number;
+  /** 굴뚝처럼 사라질 수 있는 곳의 보이는 정도, 0..1 */
+  readonly shown?: UniformNode<'float', number>;
 }
 
 /** 배기구와 맨홀의 김. 농담 세 단계의 반투명 덩어리이고, 옆의 등불에 물든다 */
 export async function createSteam(now: Weathering, lamps: LampPool, vents: readonly Vent[]): Promise<Mesh[]> {
   const sheet = await loadBaked('fx/steam', 'a');
   sheet.generateMipmaps = false;
-  return vents.map(({ at: [x, y, z], thick, late }) => {
+  return vents.map(({ at: [x, y, z], thick, late, shown }) => {
     const { w, h, columns, rows, fps, foot: root } = STEAM;
     const frame = floor(clock.add(late).mul(fps)).mod(columns * rows);
     const corner = vec2(frame.mod(columns), float(rows - 1).sub(floor(frame.div(columns))));
@@ -211,7 +249,11 @@ export async function createSteam(now: Weathering, lamps: LampPool, vents: reado
     const tone = ink.r.mul(0.75).add(0.35);
     // 위로 갈수록 여섯 단계로 옅어져 사라진다
     const thin = floor(rise.mul(rise).mul(6)).div(6).mul(0.95).oneMinus();
-    const alpha = ink.a.mul(ink.r.mul(0.35).add(0.75)).mul(thin).mul(thick);
+    const alpha = ink.a
+      .mul(ink.r.mul(0.35).add(0.75))
+      .mul(thin)
+      .mul(thick)
+      .mul(shown ?? 1);
     material.colorNode = vec4(light.mul(tone).min(0.9), 1);
     material.opacityNode = alpha;
     // 뒤의 간판이 김에 가린 만큼 덜 번진다

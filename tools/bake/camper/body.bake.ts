@@ -18,7 +18,7 @@ interface Area {
   readonly h: number;
 }
 /** 모서리를 둥글린 네모의 가장자리까지 거리. 안쪽이 양수 */
-function within({ x, y, w, h }: Area, u: number, v: number, round: number): number {
+export function within({ x, y, w, h }: Area, u: number, v: number, round: number): number {
   const [dx, dy] = [Math.min(u - x, x + w - 1 - u), Math.min(v - y, y + h - 1 - v)];
   if (dx >= round || dy >= round) return Math.min(dx, dy);
   return round - Math.round(Math.hypot(round - dx, round - dy));
@@ -179,7 +179,7 @@ function weep(u: number, y: number): number {
   );
 }
 
-function side(u: number, v: number): Texel | null {
+export function side(u: number, v: number): Texel | null {
   const y = H - 1 - v;
   // 윤곽에 걸친 텍셀까지 칠한다. 안쪽만 칠하면 뒤의 껍질과 사이가 벌어진다
   const touches = [0, 1].some((du) => [0, 1].some((dy) => insideCamper(u + du, y + dy)));

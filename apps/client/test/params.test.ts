@@ -12,6 +12,7 @@ test('기본값', () => {
     forceWebGL: false,
     quality: 'auto',
     focus: {},
+    inside: 0,
   });
 });
 

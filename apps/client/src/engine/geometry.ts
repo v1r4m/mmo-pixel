@@ -1,5 +1,7 @@
-import type { BufferGeometry } from 'three/webgpu';
-import { BoxGeometry, PlaneGeometry } from 'three/webgpu';
+import { BoxGeometry, BufferGeometry, Float32BufferAttribute, PlaneGeometry, Vector3 } from 'three/webgpu';
+
+export type Vec = readonly [x: number, y: number, z: number];
+export type Uv = readonly [u: number, v: number];
 
 /** uv를 0..1에서 미터로 바꾼다. offset은 같은 재질이 나란히 설 때 무늬를 어긋나게 한다. */
 function metricUv(
@@ -37,4 +39,29 @@ export function box(w: number, h: number, d: number, offset = 0): BoxGeometry {
     offset,
   );
   return geometry;
+}
+
+/** 네모 조각들을 한 덩어리로. 꼭짓점은 왼쪽 아래부터 반시계 방향 */
+export class Quads {
+  readonly #position: number[] = [];
+  readonly #normal: number[] = [];
+  readonly #uv: number[] = [];
+
+  add(corners: readonly [Vec, Vec, Vec, Vec], uvs: readonly [Uv, Uv, Uv, Uv]): void {
+    const [a, b, , d] = corners.map((c) => new Vector3(...c)) as [Vector3, Vector3, Vector3, Vector3];
+    const normal = b.clone().sub(a).cross(d.clone().sub(a)).normalize();
+    for (const i of [0, 1, 2, 0, 2, 3] as const) {
+      this.#position.push(...corners[i]);
+      this.#normal.push(normal.x, normal.y, normal.z);
+      this.#uv.push(...uvs[i]);
+    }
+  }
+
+  build(): BufferGeometry {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new Float32BufferAttribute(this.#position, 3));
+    geometry.setAttribute('normal', new Float32BufferAttribute(this.#normal, 3));
+    geometry.setAttribute('uv', new Float32BufferAttribute(this.#uv, 2));
+    return geometry;
+  }
 }

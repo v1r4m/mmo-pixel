@@ -75,3 +75,22 @@ test('그림자를 드리우는 등은 하나뿐이고 언제나 켜져 있다',
   scene.add(new Lamp(0xffffff, 1, 1, true), new Lamp(0xffffff, 1, 1, true));
   expect(() => new LampPool(scene)).toThrow();
 });
+
+test('자리를 정한 등은 다른 등이 많아도 늘 그 자리에서 켜진다', () => {
+  const scene = new Scene();
+  for (let i = 0; i < 30; i++) scene.add(new Lamp(0xffffff, 50, 8));
+  const weak = new Lamp(0xffffff, 1, 8, false, 2);
+  weak.position.x = 3;
+  scene.add(weak);
+  const pool = new LampPool(scene);
+  pool.update(FOCUS);
+  const [light] = pool.fixed([2]);
+  expect(light?.position.x).toBe(3);
+  expect(light?.intensity).toBe(1);
+});
+
+test('두 등이 같은 자리를 정하면 알린다', () => {
+  const scene = new Scene();
+  scene.add(new Lamp(0xffffff, 1, 8, true), new Lamp(0xffffff, 1, 8, false, 0));
+  expect(() => new LampPool(scene)).toThrow();
+});
