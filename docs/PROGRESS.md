@@ -16,6 +16,16 @@
 
 ---
 
+## 2026-12-28 M0-3 완료
+- `tools/bake/kit`과 `pnpm bake`. 에셋은 `tools/bake/**/*.bake.ts`에서 `defineAsset`으로 정의하면 자동으로 구워진다. 결과는 `assets/baked/<id>_{a,n,e}.png`
+- 확인: 별도 프로세스에서 두 번 구워 바이트 동일. 철판 이음매 노멀이 생기고 방향이 맞음(테스트 + 확대 이미지로 확인)
+- 해시 캐시는 에셋 파일과 그 파일이 상대 경로로 import하는 소스까지 본다. 산출물이 손상되면 다시 굽는다
+- pixelcore 호출은 `kit/pixelcore.ts` 한 곳으로만 들어간다. 새 호출을 쓸 때 거기에 타입을 추가할 것
+- 이음매 세기는 `maps.relief`(기본 0.25). 실제 조명에서 본 값이 아니므로 M1-1에서 맞출 것
+- **M1-1 주의**: `maps.wrap`은 노멀만 이어 준다. pixelcore 무늬 자체가 반복 경계에서 이어지는지는 확인하지 않았다
+- `test/grid`(1텍셀 바둑판, 1m마다 분홍 선)는 M0-4의 텍셀 배율 확인용
+- TS를 Node로 직접 실행하므로 Node 22.18 이상 필요
+
 ## 2026-12-28 M0-2 완료
 - `vendor/pixelcore`에 기준 커밋을 복사(339개, 10MB, LICENSE 포함). 해시 목록은 `vendor/pixelcore.sha256`, 출처와 갱신법은 `vendor/README.md`
 - 확인: Node에서 엔진 import와 칠하기 성공. 파일 수정·추가·삭제 모두 테스트 실패로 잡힘
