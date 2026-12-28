@@ -3,6 +3,7 @@ import type { FogSource } from '../engine/fog.ts';
 import type { LampPool } from '../engine/lamps.ts';
 import type { Point } from '../engine/lens.ts';
 import type { Params } from '../engine/params.ts';
+import type { Mirror } from '../engine/wet.ts';
 import type { Air } from '../world/air.ts';
 
 export interface Stage {
@@ -12,6 +13,7 @@ export interface Stage {
   readonly air?: Air;
   readonly lamps?: LampPool;
   readonly fog?: FogSource;
+  readonly mirror?: Mirror;
   /** t는 초. 그림은 t와 Params만으로 정해져야 한다(누적 금지) */
   update?(t: number): void;
 }

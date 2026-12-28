@@ -16,9 +16,22 @@
 - three r188 `renderer.info.render`: 그리기 횟수는 `drawCalls`(`calls`는 누적). 매 화면 갱신 때 0이 되므로 그린 직후에 읽는다
 - three r188: `DataArrayTexture.addLayerUpdate(layer)`로 한 층만 올린다(두 백엔드). 한 면짜리 판은 `shadowSide = DoubleSide`라야 그림자가 진다. `material.mrtNode = mrt({ emissive })`로 재질마다 발광 출력을 바꾼다
 - three r188 그림자: `material.receivedShadowPositionNode`(받는 자리), `castShadowPositionNode`(드리우는 모양), `light.shadow.filterNode`(거르는 법)를 갈아 끼울 수 있다. 점광원의 빛 계산 자리는 `material.contextNode = context({ positionView })`로 바꾼다
+- three r188 `reflector()`: 시프트 렌즈와 맞는다. 비친 그림은 좌우가 뒤집혀 있다. 비치는 면 자신이 거울 카메라에 보이면 WebGPU 검증 오류가 난다. 레이어가 다른 카메라로 그리면 그림자 지도를 한 번 더 그리므로 `shadow.autoUpdate = false`로 두고 프레임마다 `needsUpdate`를 켠다. 그림자 카메라의 레이어도 직접 정해야 벽의 그림자가 남는다
 - Colyseus 0.18: `defineInput`, `setFixedTimestep`, `allowRewindState` 내장. 스키마는 `schema()`와 `t.*`
 
 ---
+
+## 2026-12-28 M1-6 완료
+- 만든 것: `engine/wet.ts`(`Mirror`: 절반 해상도 평면 반사, 웅덩이, 젖은 돌 번짐, 잔물결, 물방울 고리), 장면 `water-night/rain/dusk`
+- 쓰는 법: `StageSet.load(재질, params, { y, puddles, drops })`. 아스팔트와 보도블록이 저절로 젖는다. 웅덩이는 타원으로 손수 놓는다. 비치게 할 것은 `mirrored(object)`. 높이가 다른 바닥도 거울 하나로 된다
+- **독립 채점 1차 13/16, 2차 13/16, 0점 없음, 통과(둘 다 통과선에 딱 걸침).** 두 번 다 1점: 시선, 텍셀 고름, 상자·반복. 요구 조건 중 "웅덩이·젖은 돌·마른 돌 구분"과 "잔물결"은 두 번 다 부분 충족
+- 잡티의 원인: 아스팔트 거칠기에 넣은 2텍셀 흔들림(M1-1)이 물결 세기로 옮겨갔다. 물·젖음·마름 세 단계로 끊어 없앴다
+- **문서와 다른 점, 사용자 답 대기**: 02 §5는 "인물·캠핑카·발광체만" 비추라고 하지만 벽도 비춘다. 벽이 없으면 웅덩이가 하늘색 판이 된다. 비용 차이는 측정 흔들림(±1ms) 안. 되돌리려면 `scenes/set.ts`의 `put`에서 `mirrored`를 창에만 부른다
+- 확인: `pnpm check`(테스트 105개), water 장면 두 백엔드 콘솔 오류 없음, 두 번 찍어 동일, 텍셀 배율 20개 조합, 승인본 lights-night·lights-day·signs-night와 바이트까지 같음
+- GPU(1080p, WebGPU, 단독, 중앙값/p95): water-night 8.3/11.3ms, water-rain 7.6/12.4ms, lights-night 6.5/10.2ms. **p95가 예산 10ms를 넘었다.** 심도·블룸이 남아 있으니 M1-7에서 품질 단계(반사 ¼ 등)와 함께 줄인다
+- 확인하지 않음: 물결이 움직이는 모습과 걸을 때의 자글거림을 눈으로 본 적이 없다. 반사 코드만 따로 보는 테스트는 없다(캡처로만 확인)
+- 넘길 것(M1-11): 이웃한 줄이 함께 움직이게 물결을 완만하게, 웅덩이 가장자리의 보라색 토막 선, 마른 도로와 젖은 도로의 차이, 창 반사의 붉은 기, 골목 웅덩이가 스티커처럼 뜸, 비 고리 크기 줄이기, 주인공으로 시선 모으기, 도로를 가로지르는 띠 그림자의 원인
+- 다음은 M1-7
 
 ## 2026-12-28 M1-5 완료
 - 만든 것: `engine/lamps.ts`(`Lamp` 후보, `LampPool`이 12개를 골라 켬, `crispShadow`), `engine/fog.ts`(후처리 안개 + 등 둘레의 빛무리), `world/air.ts`(시각·날씨별 하늘빛, 해와 달, 안개색), `engine/textures.ts`의 `texelLit`(빛과 그림자를 텍셀마다 한 번만 잼), `pipeline.ts`의 `softClip`(넘치는 밝기 누르기), 장면 도구 `scenes/set.ts`, 장면 `lights-night/dusk/day/fog`

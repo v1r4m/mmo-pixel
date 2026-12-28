@@ -80,6 +80,8 @@ export function crispShadow(light: Light & { shadow?: LightShadow }, size: numbe
   if (!shadow) throw new Error('그림자가 없는 빛이다');
   light.castShadow = true;
   shadow.mapSize.set(size, size);
+  // 비워 두면 three가 보는 카메라의 레이어를 따라간다: 거울이 먼저 그리면 벽의 그림자가 사라진다
+  shadow.camera.layers.enable(1);
   const cube = light instanceof PointLight;
   shadow.filterNode = (cube ? plainCubeShadow : plainShadow) as unknown as LightShadow['filterNode'];
 }
@@ -107,6 +109,8 @@ export class LampPool {
     const [first] = this.#slots;
     if (casters.length && first) {
       crispShadow(first, 1024);
+      // 거울까지 두 번 그리지 않게 프레임마다 한 번만 신호를 준다
+      first.shadow.autoUpdate = false;
       first.shadow.bias = -0.004;
     }
     scene.add(...this.#slots);
@@ -121,6 +125,8 @@ export class LampPool {
       // 그림자 자리는 하나뿐이라 다투지 않는다
       lamp.casts ? Number.MAX_VALUE : importance(lamp, lamp.getWorldPosition(this.#at), focus),
     );
+    const [first] = this.#slots;
+    if (first) first.shadow.needsUpdate = true;
     const parts = shares(scores, LAMP_SLOTS);
     const lit = new Set(this.#lamps.filter((_, i) => (parts[i] ?? 0) > 0));
     this.#holders.forEach((lamp, i) => {

@@ -143,6 +143,7 @@ export class Air {
     this.#key.color.copy(this.now.key);
     this.#key.intensity = this.now.power;
     crispShadow(this.#key, 2048);
+    this.#key.shadow.autoUpdate = false;
     this.#key.shadow.bias = -0.0015;
     Object.assign(this.#key.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 1, far: 90 });
   }
@@ -152,5 +153,6 @@ export class Air {
     const snap = (v: number): number => Math.round(v / 2) * 2;
     this.#key.target.position.set(snap(focus.x), snap(focus.y), snap(focus.z) - 4);
     this.#key.position.copy(this.now.from).multiplyScalar(45).add(this.#key.target.position);
+    this.#key.shadow.needsUpdate = true;
   }
 }

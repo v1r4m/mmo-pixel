@@ -1,11 +1,13 @@
 import type { Material } from 'three/webgpu';
-import { Mesh, MeshStandardNodeMaterial, Scene } from 'three/webgpu';
+import { Light, Mesh, MeshStandardNodeMaterial, Scene } from 'three/webgpu';
 import { box, plane } from '../engine/geometry.ts';
 import type { Lamp } from '../engine/lamps.ts';
 import { LampPool } from '../engine/lamps.ts';
 import type { Point } from '../engine/lens.ts';
 import type { Params } from '../engine/params.ts';
 import { bakedMaterial, loadBakedMaps } from '../engine/textures.ts';
+import type { Wetness } from '../engine/wet.ts';
+import { Mirror, mirrored } from '../engine/wet.ts';
 import { Air } from '../world/air.ts';
 import type { Stage } from './stage.ts';
 
@@ -15,25 +17,41 @@ type Vec = readonly [x: number, y: number, z: number];
 export class StageSet<Id extends string> {
   readonly scene = new Scene();
   readonly air: Air;
+  readonly #mirror: Mirror | undefined;
   readonly #materials: Readonly<Record<Id, Material>>;
   readonly #steel = new MeshStandardNodeMaterial({ color: 0x3a3f50, roughness: 0.6 });
 
-  private constructor(materials: Readonly<Record<Id, Material>>, { hour, weather }: Params) {
+  private constructor(materials: Readonly<Record<Id, Material>>, { hour, weather }: Params, mirror?: Mirror) {
+    this.#mirror = mirror;
+    if (mirror) this.scene.add(mirror.target);
     this.#materials = materials;
     this.air = new Air(hour, weather);
     this.scene.background = this.air.now.fog;
+    mirror?.sky.value.copy(this.air.now.fog);
     this.scene.add(...this.air.lights);
   }
 
-  static async load<Id extends string>(ids: readonly Id[], params: Params): Promise<StageSet<Id>> {
+  /** wet을 주면 아스팔트와 보도블록이 젖는다 */
+  static async load<Id extends string>(
+    ids: readonly Id[],
+    params: Params,
+    wet?: Wetness,
+  ): Promise<StageSet<Id>> {
+    const mirror = wet && new Mirror(wet);
     const loaded = await Promise.all(
-      ids.map(async (id) => [id, bakedMaterial(await loadBakedMaps(`street/${id}`))] as const),
+      ids.map(async (id) => {
+        const material = bakedMaterial(await loadBakedMaps(`street/${id}`));
+        if (id === 'asphalt' || id === 'paver') mirror?.soak(material);
+        return [id, material] as const;
+      }),
     );
-    return new StageSet(Object.fromEntries(loaded) as unknown as Record<Id, Material>, params);
+    return new StageSet(Object.fromEntries(loaded) as unknown as Record<Id, Material>, params, mirror);
   }
 
   put(id: Id, w: number, h: number, d: number, x: number, y: number, z: number): void {
-    this.#add(new Mesh(box(w, h, d, x), this.#materials[id]), [x, y + h / 2, z - d / 2]);
+    const mesh = this.#add(new Mesh(box(w, h, d, x), this.#materials[id]), [x, y + h / 2, z - d / 2]);
+    // 젖은 바닥은 거울 자신이라 비출 수 없다
+    if (id !== 'asphalt' && id !== 'paver') mirrored(mesh);
   }
 
   /** 앞 가장자리가 z인 바닥 */
@@ -63,7 +81,7 @@ export class StageSet<Id extends string> {
       light.position.set(...offset);
       mesh.add(light);
     }
-    this.scene.add(mesh);
+    this.scene.add(mirrored(mesh));
   }
 
   light(light: Lamp, at: Vec): void {
@@ -74,12 +92,16 @@ export class StageSet<Id extends string> {
   /** 장면을 다 지은 뒤 부른다. 안개는 fogFrom보다 뒤에만 낀다 */
   finish(focus: Point, fogFrom: number, update: (t: number) => void): Stage {
     const lamps = new LampPool(this.scene);
+    this.scene.traverse((o) => {
+      if (o instanceof Light) mirrored(o);
+    });
     const { fog: color, density } = this.air.now;
     return {
       scene: this.scene,
       focus,
       air: this.air,
       lamps,
+      ...(this.#mirror && { mirror: this.#mirror }),
       fog: { color, density, lamps, from: fogFrom },
       update,
     };

@@ -28,6 +28,7 @@ async function start(host: HTMLElement): Promise<void> {
   renderer.shadowMap.enabled = true;
   const stage = await factory(params);
   const view = new TexelCamera();
+  stage.mirror?.watch(view.camera);
   const pipeline = createPipeline(renderer, stage.scene, view.camera, params.view, stage.fog);
   const focus = { ...stage.focus, ...params.focus };
 
