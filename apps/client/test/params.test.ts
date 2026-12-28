@@ -15,6 +15,7 @@ test('기본값', () => {
     hero: null,
     inside: 0,
     crowd: 0,
+    alone: false,
   });
 });
 

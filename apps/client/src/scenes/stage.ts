@@ -1,3 +1,4 @@
+import type { ZoneId } from '@caravan/content';
 import type { Scene } from 'three/webgpu';
 import type { FogSource } from '../engine/fog.ts';
 import type { Framing, Zone } from '../engine/framing.ts';
@@ -12,6 +13,8 @@ import type { Air } from '../world/air.ts';
 export interface Tour {
   readonly start: Hero;
   readonly place: Place;
+  /** 함께 걷는 지역. 비우면 혼자 걷는 견본이다 */
+  readonly zone?: ZoneId;
   readonly usual: Framing;
   /** 뒤의 구역이 앞의 구역을 덮는다 */
   readonly zones: readonly Zone[];

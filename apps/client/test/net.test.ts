@@ -5,6 +5,7 @@ import { MARKET } from '@caravan/content';
 import type { Mover, Steer } from '@caravan/shared';
 import { createRng, free, ROLL, SPEED } from '@caravan/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { joinZone, within } from '../src/net/join.ts';
 import type { ZoneLink } from '../src/net/zone.ts';
 import { enterZone } from '../src/net/zone.ts';
 import type { Wire } from './wire.ts';
@@ -232,4 +233,29 @@ test.concurrent('모르는 토큰으로는 들어가지 못한다', async () => 
   const url = await wire(5, 0);
   for (const token of ['', 'nobody'])
     await expect(enterZone({ url, token, zone: 'neon-shallows' })).rejects.toThrow('unknown');
+});
+
+test.concurrent('틱보다 짧게 누른 키도 한 걸음은 걷는다', async () => {
+  const link = await enter(await wire(5, 0));
+  const from = await play(link, 0.5, () => STILL);
+  let frames = 0;
+  // 한 프레임만 누른다
+  const to = await play(link, 0.6, () => (frames++ === 5 ? { x: 1, z: 0, slow: false } : STILL));
+  expect(to.x - from.x).toBeCloseTo(SPEED.run / 20, 3);
+});
+
+test.concurrent('서버가 모르는 계정이면 새로 받아 들어가고, 너무 늦으면 기다리지 않는다', async () => {
+  const url = await wire(5, 0);
+  const kept = new Map([['caravan.account', JSON.stringify({ token: 'old', recoveryCode: 'code' })]]);
+  const shelf = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+  };
+  const link = await joinZone(url, 'neon-shallows', shelf);
+  links.push(link);
+  expect(link.alive).toBe(true);
+  expect(kept.get('caravan.account')).not.toContain('old');
+  expect(kept.get('caravan.account.lost')).toContain('old');
+  await expect(within(20, joinZone(await wire(200, 0), 'neon-shallows', shelf))).rejects.toThrow('20ms');
 });

@@ -7,6 +7,7 @@ import type { Lens } from './engine/lens.ts';
 import { onTexels, PITCH_DEG } from './engine/lens.ts';
 import type { Measurement, Pace } from './engine/measure.ts';
 import { measure } from './engine/measure.ts';
+import type { Params } from './engine/params.ts';
 import { parseParams } from './engine/params.ts';
 import { createPicture } from './engine/pipeline.ts';
 import type { Tier } from './engine/quality.ts';
@@ -14,9 +15,11 @@ import { QUALITY, TierPicker } from './engine/quality.ts';
 import type { Backend } from './engine/renderer.ts';
 import { createSurface } from './engine/renderer.ts';
 import type { Hero } from './entities/hero.ts';
-import { walk } from './entities/hero.ts';
+import { follow, walk } from './entities/hero.ts';
 import { watchKeys } from './input/keys.ts';
+import type { ZoneLink } from './net/zone.ts';
 import { STAGES } from './scenes/index.ts';
+import type { Tour } from './scenes/stage.ts';
 
 declare global {
   interface Window {
@@ -28,6 +31,9 @@ declare global {
           frames: number;
           tier: Tier;
           hero: Hero | undefined;
+          /** 서버와 이어졌는지, 화면에 보일 남들 */
+          online: boolean;
+          others(): (readonly [id: string, x: number, z: number])[];
           measure(frames: number, pace?: Pace): Promise<Measurement>;
         }
       | { error: string };
@@ -37,6 +43,23 @@ declare global {
 /** 걷지 않는 견본 장면을 둘러보는 속도, m/s */
 const PAN = 3;
 const ease = (v: number): number => v * v * (3 - 2 * v);
+
+/** 서버를 기다리는 시간, ms. 넘으면 혼자 걷는다 */
+const PATIENCE = 4000;
+const SERVER: string =
+  import.meta.env.VITE_SERVER ?? (import.meta.env.DEV ? `http://${location.hostname}:2567` : location.origin);
+
+/** 함께 걷는 지역이면 서버에 잇는다. 자리를 정해 둔 견본과 캡처는 혼자다 */
+async function link({ zone }: Tour, params: Params): Promise<ZoneLink | undefined> {
+  if (!zone || params.alone || params.frozenAt !== null || params.hero || params.inside > 0) return undefined;
+  try {
+    const { joinZone, within } = await import('./net/join.ts');
+    return await within(PATIENCE, joinZone(SERVER, zone, localStorage));
+  } catch (error) {
+    console.info('서버에 잇지 못해 혼자 걷는다:', error instanceof Error ? error.message : error);
+    return undefined;
+  }
+}
 
 async function start(host: HTMLElement): Promise<void> {
   const params = parseParams(location.search);
@@ -57,16 +80,20 @@ async function start(host: HTMLElement): Promise<void> {
   const steer = watchKeys();
   const { walk: tour } = stage;
   let hero = tour?.start;
+  const online = tour && (await link(tour, params));
   const pan = { ...stage.focus, ...params.focus };
   /** 지금 볼 곳과 다가간 정도 */
-  const look = (dt: number, t: number): View & { near: number } => {
+  const look = (now: number, dt: number, t: number): View & { near: number } => {
     const keys = steer();
     if (!tour || !hero) {
       pan.x += keys.x * PAN * dt;
       pan.z += keys.z * PAN * dt;
       return { focus: pan, pitch: stage.pitch ?? PITCH_DEG, near: 0 };
     }
-    if (params.frozenAt === null) hero = walk(hero, keys, dt, tour.place);
+    if (online?.alive) {
+      const next = online.frame(now, keys);
+      if (next) hero = follow(hero, next, dt);
+    } else if (params.frozenAt === null) hero = walk(hero, keys, dt, tour.place);
     heroAt.value.set(hero.x, hero.y + 0.95, hero.z);
     tour.show(hero.clip === 'idle' ? { ...hero, phase: t / 3.6 } : hero);
     const near = ease(hero.within);
@@ -84,7 +111,7 @@ async function start(host: HTMLElement): Promise<void> {
     last = now;
     const t = params.frozenAt ?? (now - began) / 1000;
     clock.value = t;
-    const { focus, pitch, near } = look(dt, t);
+    const { focus, pitch, near } = look(now, dt, t);
     stage.update?.(t);
     // 첫 두 프레임은 둘 다 그려야 빈 그림자 지도가 보이지 않는다
     const all = drawn < 2 || !QUALITY[tier].shareShadows;
@@ -113,7 +140,16 @@ async function start(host: HTMLElement): Promise<void> {
       picture = paint(tier);
       console.info(`품질을 ${tier}로 낮춘다`);
     }
-    window.__caravan = { backend, lens, frames: ++frames, tier, hero, measure: measureAlone };
+    window.__caravan = {
+      backend,
+      lens,
+      frames: ++frames,
+      tier,
+      hero,
+      online: online?.alive ?? false,
+      others: () => (online ? [...online.others()].map(([id, { x, z }]) => [id, x, z] as const) : []),
+      measure: measureAlone,
+    };
   };
   const measureAlone = async (count: number, pace?: Pace): Promise<Measurement> => {
     await renderer.setAnimationLoop(null);

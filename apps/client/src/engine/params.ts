@@ -46,6 +46,8 @@ export interface Params {
   readonly inside: number;
   /** 함께 걷는 사람의 수. 성능 시험용 */
   readonly crowd: number;
+  /** 서버에 잇지 않고 혼자 걷는다 */
+  readonly alone: boolean;
 }
 
 export function parseParams(search: string): Params {
@@ -77,6 +79,7 @@ export function parseParams(search: string): Params {
     throw new Error(`crowd: 0 이상 60 이하의 정수여야 한다 (${crowd})`);
   return {
     crowd,
+    alone: query.has('alone'),
     scene: query.get('scene') ?? 'studio',
     seed: number('seed') ?? 1,
     hour,

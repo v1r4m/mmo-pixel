@@ -28,6 +28,8 @@ export interface ZoneLink {
   others(): Iterable<readonly [id: string, mover: Mover]>;
   /** 서버의 답으로 내 자리가 고쳐질 때마다 부른다. 맞았으면 0, m */
   onCorrect(listener: (metres: number) => void): void;
+  /** 끊기면 false. 다시 잇는 일은 아직 하지 않는다(ROADMAP M2-7) */
+  readonly alive: boolean;
   leave(): Promise<void>;
 }
 
@@ -41,6 +43,11 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
   const client = new Client(url);
   client.auth.token = token;
   const room = await client.joinOrCreate<ZoneState>(zone);
+  room.reconnection.enabled = false;
+  let alive = true;
+  room.onLeave(() => {
+    alive = false;
+  });
   const predict = Predict.get(room, { mode: 'lerp', delay: BEHIND });
   predict.attachAll('players', { mode: 'lerp', fields: ['x', 'y', 'z', 'within'], snap: FAR });
   const input = room.input({ type: MoveInput, mode: 'reliable' });
@@ -60,7 +67,7 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
         before.z = world.body.z;
         copyBody(world.body, player);
       },
-      pose: ({ body: { x, y, z } }) => ({ x, y, z }),
+      pose: ({ body: { x, y, z, within } }) => ({ x, y, z, within }),
       onReconcile: () => listener(Math.hypot(body.x - before.x, body.z - before.z)),
       smoothMs: SMOOTH,
       snap: TELEPORT,
@@ -68,6 +75,8 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
     return { body, sim };
   };
   let me: ReturnType<typeof follow> | undefined;
+  /** 지난 틱 뒤에 눌린 것. 틱보다 짧게 누른 키도 한 틱은 듣는다 */
+  let tapped: Steer | undefined;
 
   return {
     room,
@@ -78,12 +87,18 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
         if (!player) return null;
         me = follow(player);
       }
+      const moving = steer.x !== 0 || steer.z !== 0;
+      if (moving || steer.roll)
+        tapped =
+          moving || !tapped ? { ...steer, roll: steer.roll || tapped?.roll } : { ...tapped, roll: true };
       for (let i = 0; i < due; i++) {
-        Object.assign(input.data, commandOf(steer));
+        Object.assign(input.data, commandOf(tapped ?? steer));
         input.send();
+        tapped = undefined;
       }
       const { body, sim } = me;
-      return { ...moverOf(body), x: sim.value('x'), y: sim.value('y'), z: sim.value('z') };
+      const value = (field: 'x' | 'y' | 'z' | 'within'): number => sim.value(field);
+      return { ...moverOf(body), x: value('x'), y: value('y'), z: value('z'), within: value('within') };
     },
     *others() {
       for (const [id, player] of room.state?.players ?? []) {
@@ -91,6 +106,9 @@ export async function enterZone({ url, token, zone }: Entrance): Promise<ZoneLin
         const shown = predict.read(player, ['x', 'y', 'z', 'within']);
         yield [id, { ...moverOf(player), ...shown }];
       }
+    },
+    get alive() {
+      return alive;
     },
     onCorrect(next) {
       listener = next;

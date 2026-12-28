@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import type { Framing, Zone } from '../src/engine/framing.ts';
 import { viewAt } from '../src/engine/framing.ts';
 import type { Hero, Place, Steer } from '../src/entities/hero.ts';
-import { ENTER, free, standing, walk } from '../src/entities/hero.ts';
+import { ENTER, follow, free, standing, walk } from '../src/entities/hero.ts';
 
 const home = floorplan(FIRST_HOME, 0);
 const place: Place = {
@@ -138,4 +138,12 @@ test('구역을 드나들어도 구도가 튀지 않고, 초점의 깊이는 늘
     before = view;
   }
   expect(viewAt(usual, [zone], { x: 3, y: 0, z: 0 }).pitch).toBe(5);
+});
+
+test('그림이 판정보다 늦게 멈춰도 미끄러지는 동안은 다리를 젓고, 다 멈추면 선다', () => {
+  const running: Hero = { ...standing(0, 2, 0), gait: 'run', clip: 'run', phase: 0.3 };
+  const gliding = follow(running, { ...standing(0.05, 2, 0) }, DT);
+  expect(gliding.clip).toBe('run');
+  expect(gliding.phase).toBeGreaterThan(0.3);
+  expect(follow(gliding, { ...standing(0.05, 2, 0) }, DT)).toMatchObject({ clip: 'idle', phase: 0 });
 });

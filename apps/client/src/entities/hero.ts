@@ -19,6 +19,9 @@ export const standing = (...at: Parameters<typeof sim.standing>): Hero => ({
   phase: 0,
 });
 
+/** 이보다 느리면 벽에 막혀 비비는 것이다, m/s */
+const GLIDE = 0.5;
+
 /** 구르는 그림은 아직 없다. 그때까지 달리는 동작을 쓴다 */
 const clipOf = (gait: Mover['gait']): Clip => (gait === 'roll' ? 'run' : gait);
 
@@ -31,12 +34,17 @@ export function pass(within: number, door: Door): Pick<Hero, 'x' | 'y' | 'z' | '
   return { ...at, clip: clipOf(at.gait) };
 }
 
-/** 한 프레임 */
-export function walk(hero: Hero, steer: Steer, dt: number, place: Place): Hero {
-  const next = sim.step(hero, steer, dt, place);
+/** 한 프레임. 서버 없이 혼자 걸을 때 */
+export const walk = (hero: Hero, steer: Steer, dt: number, place: Place): Hero =>
+  follow(hero, sim.step(hero, steer, dt, place), dt);
+
+/** 이동의 결과에 동작을 입힌다 */
+export function follow(hero: Hero, next: Mover, dt: number): Hero {
   // 문을 다 지난 순간에도 마지막 걸음은 걷던 동작이다
-  const clip = clipOf(next.gait);
   const moved = Math.hypot(next.x - hero.x, next.z - hero.z);
+  // 서버와 걸을 때 그림은 판정보다 한 틱 늦다. 다 멈출 때까지는 걷던 다리를 멈추지 않는다
+  const gliding = next.gait === 'idle' && hero.clip !== 'idle' && moved > GLIDE * dt;
+  const clip = gliding ? hero.clip : clipOf(next.gait);
   const phase = clip === 'idle' ? 0 : stepped(hero.phase, clip, moved);
   return { ...next, clip, phase };
 }

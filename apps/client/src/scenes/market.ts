@@ -134,7 +134,7 @@ export async function createMarket(params: Params): Promise<Stage> {
   // 해가 낮게 비칠 때만 빛줄기를 긋는다. 흐린 낮과 달 없는 밤에는 까닭 없는 빛이 된다
   const low = (params.hour >= 5 && params.hour < 8) || (params.hour >= 17 && params.hour < 20);
   const fog = stage.fog && { ...stage.fog, rays: low ? (rain ? 0.4 : 1) : 0 };
-  return { ...stage, ...(fog && { fog }), pitch: 10, walk };
+  return { ...stage, ...(fog && { fog }), pitch: 10, walk: { ...walk, zone: 'neon-shallows' } };
 }
 
 type Skin =
