@@ -1,0 +1,188 @@
+# 03. 기술 구조
+
+## 1. 스택
+
+버전은 2026-12-28 npm 기준이며 lockfile로 고정한다. **Three.js와 Colyseus는 최근 API가 크게 바뀌었다. 기억으로 쓰지 말고 설치된 패키지의 타입 정의와 README를 먼저 확인한다.**
+
+| 영역 | 선택 | 비고 |
+|---|---|---|
+| 언어 | TypeScript 7.1, Node 22, pnpm 워크스페이스 | TS7에는 JS 컴파일러 API가 없다. 그 API에 기대는 도구(typescript-eslint, schema-codegen)는 쓰지 않는다 |
+| 렌더 | three 0.188 (`three/webgpu`, `three/tsl`) | `RenderPipeline` 사용(구 `PostProcessing`). GLSL 문자열 금지, TSL만 |
+| 클라이언트 | Vite 8, Preact 11 + signals | UI만 Preact. 게임 루프는 프레임워크 없이 |
+| 에셋 | pixelcore 0.4.0 (vendor) | [02](02-art-bible.md) §3 |
+| 서버 | Colyseus 0.18 (`@colyseus/core`, `ws-transport`, `schema` 5) | `schema()`/`t.*` 방식 사용, 데코레이터 금지 |
+| 클라이언트 SDK | `@colyseus/sdk` 0.18 | 구 `colyseus.js` 아님 |
+| DB | PostgreSQL 17, Drizzle ORM 0.45 | 로컬은 Docker Compose |
+| 검증 | zod 4 | 콘텐츠와 네트워크 메시지 |
+| 품질 | Biome, Vitest, 헤드리스 Chrome 캡처 | |
+| 소리 | Web Audio | pixelcore `audio/`로 합성·렌더한 파일 사용 |
+
+물리 엔진은 쓰지 않는다. 바닥 평면 위의 원 대 다각형 충돌이면 충분하고, 서버와 똑같이 재현하기 쉽다.
+
+## 2. 폴더 구조
+
+```text
+mmo-pixel/
+├─ CLAUDE.md                 작업 규칙
+├─ docs/                     설계, ROADMAP, PROGRESS, LOOP, art/approved
+├─ apps/
+│  ├─ client/src/
+│  │  ├─ main.ts
+│  │  ├─ engine/             renderer, camera, lights, sprites, post/, quality
+│  │  ├─ world/              zoneLoader, weather, dayNight, backdrop, water
+│  │  ├─ entities/           player, enemy, camper(단면 보기), drops
+│  │  ├─ looks/              외형 굽기 worker, IndexedDB 캐시, 팔레트 줄
+│  │  ├─ net/                접속, 예측, 보간, 방 옮기기
+│  │  ├─ input/  audio/
+│  │  └─ ui/                 Preact 화면
+│  └─ server/src/
+│     ├─ index.ts
+│     ├─ rooms/              ZoneRoom, RoadRoom
+│     ├─ systems/            movement, combat, ai, gather, fishing, camper, chat
+│     ├─ services/           auth, session, inventory, camper, travel
+│     ├─ db/                 schema, migrations, repositories
+│     └─ http/               게스트 발급, 상태 확인
+├─ packages/
+│  ├─ shared/src/            sim/(이동·충돌), protocol/, state/(schema), math/, constants
+│  └─ content/src/           items, furniture, recipes, fish, crops, enemies, weapons, zones/, validate
+├─ tools/
+│  ├─ bake/                  kit(PNG·노멀·해시), textures/, props/, enemies/, icons/, backdrops/
+│  ├─ shot/                  기준 장면 캡처, 버퍼 보기, 비교
+│  └─ bots/                  부하 봇
+├─ assets/baked/             생성물 (git 제외, `pnpm bake`로 재생성)
+└─ vendor/pixelcore/         원본 그대로
+```
+
+의존 방향: `apps/* → content → shared`. `shared`는 DOM, Node, three를 모른다. `client`와 `server`는 서로 가져오지 않는다. 경계는 CI 스크립트로 검사한다.
+
+명령: `pnpm dev` · `bake` · `check`(타입, Biome, 테스트, 콘텐츠, 경계) · `shot <장면|all>` · `bots <수> <분>` · `db:migrate`
+
+## 3. 맵과 콘텐츠
+
+지역은 `packages/content/src/zones/<id>.ts`의 레시피다. 크기 160 × 120m. 시각물과 충돌이 **같은 정의**에서 나와 어긋나지 않는다.
+
+```ts
+defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
+  ground: [...], buildings: [...], props: [...], water: [...], lights: [...],
+  campSpots: [...12개], gatherNodes: [...], fishing: [...], spawns: [...], cameraZones: [...], landmarks: [...3개] })
+```
+
+- 충돌: 볼록 다각형 + 높이 구역(계단, 경사). 1층 구조이며 다리 밑과 위를 동시에 걷는 지형은 만들지 않는다
+- 기하: 상자·압출·판·배관을 재질별로 병합해 구역(20 × 20m) 단위로 컬링. 반복 소품은 인스턴싱
+- 검사: 모든 캠프 자리와 채집 지점이 시작점에서 걸어서 닿는지, 금지 필드(`daily`, `weekly`, `expiresAt`, `stamina`, `durability` 등)가 없는지, 모든 재료에 생활과 전투 획득처가 있는지
+
+## 4. 클라이언트
+
+**프레임 순서**: 입력 → 예측 → 원격 보간 → 애니메이션 → 광원 선별 → 그림자 → 바닥 반사(½) → 장면(색, 발광, 깊이) → 심도 → 갓레이 → 블룸 → LUT → UI
+
+**성능 예산** (M1, 1080p, 40명): CPU 5ms, GPU 10ms, 그리기 호출 400 이하, 텍스처 512MB 이하, 첫 로딩 15MB 이하.
+품질 3단계를 자동으로 고른다. 높음: 전체 / 중간: 반사 ¼, 갓레이 끔 / 낮음: 저해상도 렌더(B안), 반사 끔.
+인물은 외형 아틀라스 배열을 쓰는 인스턴스 메시로 묶어 그린다.
+
+**네트워크 표현**: 내 이동은 즉시 예측하고 서버 결과로 보정(오차 0.05m 미만은 무시, 1m 초과는 순간이동, 사이는 100ms에 걸쳐 보정). 남은 100ms 과거를 보간. 공격은 즉시 동작을 재생하되 피해 숫자와 피격 효과는 서버 확인 후에 띄운다.
+
+## 5. 서버
+
+### 5.1 구성
+
+```text
+브라우저 ──HTTPS──> /auth/guest, /health ┐
+        ──WSS────> Colyseus              ├─ Node 프로세스 1개 ──> PostgreSQL
+                   ├─ ZoneRoom × 채널     │
+                   └─ RoadRoom × 여행 차량 ┘
+```
+
+1단계에는 Redis를 넣지 않는다. 방끼리 직접 참조하지 않고 `services/`만 거치므로 나중에 나눌 수 있다.
+
+### 5.2 방
+
+| | ZoneRoom | RoadRoom |
+|---|---|---|
+| 단위 | 지역 × 채널 | 출발한 캠핑카 1대 |
+| 정원 | 40 (일행 합류용 4석 예비 포함) | 8 |
+| 수명 | 비면 60초 후 종료, 지역당 1개는 상주 | 도착하면 종료 |
+| 내용 | 이동, 전투, 채집, 캠프 | 실내 이동, 가구, 요리, 채팅 |
+
+실내 인물은 **차 기준 상대 좌표**를 갖는다(`parentCamperId`, `lx`, `lz`). 그래서 ZoneRoom과 RoadRoom이 같은 실내 코드를 쓴다.
+
+### 5.3 시뮬레이션
+
+- `setFixedTimestep` 20Hz, 상태 전송 20Hz. 입력은 `defineInput`의 순번 버퍼로 받아 틱마다 소비
+- `shared/sim`의 순수 함수를 양쪽이 같이 쓴다. 틱 시간과 난수는 인자로 받는다
+- SDK에 내장된 예측 기능을 먼저 시험하고, 맞지 않으면 직접 구현한다(ROADMAP M2-3에서 결정하고 기록)
+- 판정은 서버가 한다. 근접은 부채꼴, 못은 선분, 폭죽은 원. 지연 보상은 `allowRewindState`로 최대 200ms
+- 관심 영역: 24m 격자에서 내 칸과 이웃 8칸만 `StateView`로 전송. 캠핑카 외관은 지역 전체에 전송
+- 낮밤과 날씨는 서버 시각과 지역 시드의 순수 함수. 패킷을 보내지 않는다
+
+### 5.4 상태와 메시지
+
+동기화 상태: `Player{id, name, look, x, z, facing, anim, hp, parentCamperId, lx, lz}` · `Enemy{id, kind, x, z, facing, anim, hp}` · `Camper{id, ownerId, spot, paint, exterior, access, lightsOn}` · `Furniture{id, kind, gx, gy, layer, rot, tint}`(안에 있거나 6m 안일 때만)
+
+개인에게만 가는 것: 인벤토리, 전리품, 채집 지점 상태. 상태에 넣지 않고 메시지로 보낸다.
+
+| 클라이언트 → 서버 | 서버 검사 |
+|---|---|
+| `input {seq, moveX, moveZ, aim, buttons}` | 크기 1 이하, 초당 30개 |
+| `interact {targetId}` | 거리 1.8m, 상태 |
+| `fish.cast / fish.tension / fish.end` | 장력 기록이 가능한 값인지, 최소 시간 |
+| `craft / cook {recipe}` | 재료, 작업대 거리 |
+| `furniture.place / move / remove` | 주인, 격자, 겹침, 문까지 통로 |
+| `box.put / box.take` | 거리, 잔량 |
+| `camper.access / camper.kick`, `travel.request / ready / skip` | 권한 |
+| `chat {channel, text}`, `emote`, `report`, `block` | 200자, 5초 5개, 금칙어 |
+
+모든 메시지는 zod로 검사하고 실패는 무시하고 센다. 아이템을 바꾸는 요청에는 `opId`(UUID)가 붙어 재전송해도 한 번만 처리된다.
+
+### 5.5 방 옮기기
+
+아이템 복제와 "사라진 나"를 막는 핵심 절차다.
+
+1. 주인이 `travel.request`. 서버가 탑승자를 확정하고 차를 잠근다
+2. 한 트랜잭션으로 차와 탑승자의 위치를 `traveling`으로 저장하고 `lease_epoch`를 올린다
+3. RoadRoom을 만들고 좌석을 예약한 뒤 각 클라이언트에 전달한다. 클라이언트는 화면을 유지한 채 연결만 바꾼다
+4. 도착: 목적지 채널의 자리를 예약하고 2~3을 반복한다
+5. 실패하면 원래 지역으로 복귀. 서버가 재시작되면 `traveling`인 차는 목적지로 복구한다
+
+**임대**: 캐릭터와 차마다 `lease_owner`(방)와 `lease_epoch`가 있다. 모든 쓰기는 `WHERE lease_epoch = 내 값`을 달고, 0행이면 그 방은 권한을 잃은 것이므로 해당 플레이어를 내보낸다. 같은 계정의 두 번째 접속은 첫 접속을 끊는다.
+
+### 5.6 저장
+
+- 아이템·가구·제작: **즉시 트랜잭션.** DB가 성공한 뒤 메모리와 클라이언트에 반영
+- 위치·체력: 30초마다, 나갈 때
+- 작물: `planted_at`, `watered_at`만 저장하고 자란 정도는 계산
+- 연결 끊김: `allowReconnection` 30초. 차는 5분 뒤 정리
+
+## 6. DB
+
+| 표 | 주요 열 |
+|---|---|
+| `accounts` | id, token_hash, recovery_hash, created_at, banned_at |
+| `characters` | id, account_id UNIQUE, name UNIQUE, look jsonb, zone_id, x, z, status, lease_owner, lease_epoch |
+| `campers` | id, character_id UNIQUE, zone_id, status, paint jsonb, exterior jsonb, access, lease_owner, lease_epoch |
+| `item_stacks` | id, owner_kind(`bag`/`storage`/`sharebox`), owner_id, item_id, qty CHECK > 0, UNIQUE(owner_kind, owner_id, item_id) |
+| `furniture_placed` | id, camper_id, kind, gx, gy, layer, rot, tint |
+| `planters` | furniture_id, crop, planted_at, watered_at |
+| `discoveries` | character_id, kind, ref_id, first_at |
+| `item_ledger` | op_id + line PK, character_id, item_id, delta, reason, at |
+| `reports`, `blocks` | 신고, 차단 |
+
+토큰과 복구 코드는 해시만 저장한다. 아이템 변화는 반드시 `item_ledger`와 한 트랜잭션이며, 봇 시험 끝에 **장부 합계 = 보유량 + 배치된 가구**를 대조한다.
+
+## 7. 규모 확장 (지금은 만들지 않음)
+
+1. 프로세스 여러 개 + `@colyseus/redis-presence`, `redis-driver`. 방 배치는 매치메이커가 처리
+2. 방 프로세스와 HTTP/인증 분리, 임대가 DB에 있으므로 이동 절차는 그대로
+3. 리전 분리
+
+지금 지킬 조건: 방 사이 전역 변수 공유 금지, 정원과 주소는 설정값, 일행 상태는 `services/session`을 통해서만 접근.
+
+## 8. 위험
+
+| 위험 | 대응 |
+|---|---|
+| 돌아가지만 예쁘지 않다 | M1을 아트 전용으로 두고 사용자 승인 전에는 M2로 가지 않는다 |
+| 맵이 상자처럼 보인다 | 실루엣 부품 키트를 먼저 만들고, 이름난 장소부터 손으로 맞춘다 |
+| 반사가 장면을 두 번 그린다 | 전용 레이어, 절반 해상도, 품질 단계 |
+| WebGPU 브라우저별 차이 | 기준 장면을 WebGPU와 WebGL2 양쪽에서 캡처 |
+| 라이브러리 API가 기억과 다르다 | 설치된 타입 정의 확인을 규칙으로 |
+| 접속 시 외형 40개 굽기 지연 | 가까운 순서로 굽기, 캐시, 공용 실루엣 |
