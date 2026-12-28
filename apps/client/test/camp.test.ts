@@ -14,6 +14,7 @@ import {
   LOT,
   layoutFrom,
   paintFrom,
+  perchesIn,
 } from '@caravan/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { ZoneLink } from '../src/net/zone.ts';
@@ -413,6 +414,88 @@ test(
     host.link = await host.enter();
     await play(200);
     expect(seen(visitor.link)).toEqual(chairs);
+    await Promise.all(links.map((link) => link.alive && link.leave()));
+    links = [];
+  },
+  PATIENCE,
+);
+
+test(
+  '한 소파에 나란히 앉고, 한 자리에는 한 사람만 앉으며, 걸으면 일어난다',
+  async () => {
+    const [host, visitor] = [await guest(), await guest()];
+    const both = [host.link, visitor.link] as const;
+    await until('둘 다 자리를 얻는다', () => {
+      const vans = campers(host.link);
+      return vans.size === 2 && [...vans.values()].every(({ spot }) => spot !== LOT);
+    });
+    expect(await visitor.link.rest('sit:0.00:0.00')).toEqual({ ok: false, reason: 'far' });
+    expect(await visitor.link.room.request('rest', { at: 3 })).toEqual({ ok: false, reason: 'bad' });
+    await host.link.allow('anyone');
+    before(visitor.link, mine(host.link));
+    before(host.link, mine(host.link));
+    await play(300);
+    await play(900, new Map(both.map((link) => [link, IN])));
+    for (const link of both) expect(where(link)).toMatchObject({ within: 1, home: host.link.own });
+
+    // 소파는 문의 오른쪽 안에 있다. 상을 돌아 그 앞까지 간다
+    const camp = CAMP_LAND.camps[mine(host.link)?.spot ?? 0] ?? 0;
+    const sofa = host.link.perches().filter(({ rest, x }) => rest === 'sit' && x > camp + 1);
+    expect(sofa).toHaveLength(2);
+    expect(sofa.map(({ id }) => id)).toEqual(
+      perchesIn(FIRST_HOME, camp)
+        .filter(({ rest, x }) => rest === 'sit' && x > camp + 1)
+        .map(({ id }) => id),
+    );
+    const [left, right] = sofa as [(typeof sofa)[0], (typeof sofa)[0]];
+    // 문간에서는 멀다
+    expect(await host.link.rest(left.id)).toEqual({ ok: false, reason: 'far' });
+    await play(1400, new Map(both.map((link) => [link, IN])));
+    await play(500, new Map(both.map((link) => [link, { x: 1, z: 0, slow: false }])));
+    await play(200);
+    const stood = both.map((link) => ({ x: at.get(link)?.x ?? 0, z: at.get(link)?.z ?? 0 }));
+
+    // 동시에 같은 자리를 부탁하면 한 사람만 앉는다
+    const replies = await Promise.all(both.map((link) => link.rest(left.id)));
+    expect(replies.filter(({ ok }) => ok)).toHaveLength(1);
+    expect(replies).toContainEqual({ ok: false, reason: 'taken' });
+    const first = replies[0]?.ok ? 0 : 1;
+    const [sitter, other] = first ? [visitor, host] : [host, visitor];
+    expect(await other.link.rest(right.id)).toEqual({ ok: true });
+    await play(500);
+    expect(at.get(sitter.link)).toMatchObject({ gait: 'sit', x: expect.closeTo(left.x, 3) });
+    for (const [link, perch] of [
+      [sitter.link, right],
+      [other.link, left],
+    ] as const) {
+      const [, seen] = [...link.others()][0] ?? [];
+      expect(seen).toMatchObject({
+        gait: 'sit',
+        heading: expect.closeTo(perch.heading, 5),
+        x: expect.closeTo(perch.x, 3),
+        z: expect.closeTo(perch.z, 3),
+      });
+    }
+
+    // 앉아 있는 동안과 일어서는 동안 예측이 어긋나지 않는다
+    sitter.corrections.length = 0;
+    await play(400);
+    await play(250, new Map([[sitter.link, OUT]]));
+    await play(300);
+    expect(sitter.corrections.length).toBeGreaterThan(5);
+    expect(Math.max(...sitter.corrections)).toBeLessThan(0.01);
+    expect(at.get(sitter.link)).toMatchObject({ gait: 'idle', x: expect.closeTo(stood[first]?.x ?? 0, 1) });
+
+    // 앉은 소파를 치우면 제자리에서 일어선다
+    if (other === visitor) expect(await host.link.rest(left.id)).toEqual({ ok: true });
+    const piece = layoutFrom(mine(host.link)?.layout ?? '').find(({ kind }) => kind === 'sofa');
+    const gone = { opId: crypto.randomUUID(), id: piece?.id ?? 0 };
+    expect(await host.link.remove(gone)).toMatchObject({ ok: true });
+    await play(400);
+    for (const link of both) expect(at.get(link)?.gait).toBe('idle');
+    // 갇히지 않고 문으로 나간다
+    await play(500, new Map(both.map((link) => [link, { x: -1, z: 0.4, slow: false }])));
+    for (const link of both) expect(at.get(link)?.within).toBe(1);
     await Promise.all(links.map((link) => link.alive && link.leave()));
     links = [];
   },

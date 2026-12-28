@@ -214,6 +214,7 @@ export async function createMarket(params: Params): Promise<Stage> {
     place: camp.placeFor({ home: '', own: ONLY_HOME, barred: '' }),
     siteOf: (key) => camp.xOf(spots.get(key)?.spot ?? 0),
     layoutOf,
+    perches: (key) => camp.perches(key),
     usual: { pitch: 10, lift: 3.15, toward: { x: 0, pull: 0.65 } },
     zones: [ALLEY, outside(-100, -20), outside(21.5, 100)],
     start: standing(CAST[0].x, CAST[0].z, CAST[0].way * EIGHTH),

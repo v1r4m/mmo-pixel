@@ -1,5 +1,5 @@
 import type { ZoneId } from '@caravan/content';
-import type { Look, Seat } from '@caravan/shared';
+import type { Look, Perch, Seat } from '@caravan/shared';
 import type { Scene } from 'three/webgpu';
 import type { FogSource } from '../engine/fog.ts';
 import type { Framing, Zone } from '../engine/framing.ts';
@@ -33,6 +33,8 @@ export interface Draft extends Hand {
 export interface Tour {
   readonly start: Hero;
   readonly place: Place;
+  /** 앉고 눕고 기댈 수 있는 자리. home이 비면 길이다. 혼자 걸을 때 쓴다 */
+  perches?(home: string): readonly Perch[];
   /** 함께 걷는 지역. 비우면 혼자 걷는 견본이다 */
   readonly zone?: ZoneId;
   readonly usual: Framing;

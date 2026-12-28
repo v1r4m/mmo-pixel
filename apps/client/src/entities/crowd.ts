@@ -16,7 +16,7 @@ interface Walker {
   readonly person: Person;
   readonly left: number;
   readonly length: number;
-  readonly clip: Clip;
+  readonly clip: Extract<Clip, 'idle' | 'walk' | 'run'>;
   readonly late: number;
 }
 

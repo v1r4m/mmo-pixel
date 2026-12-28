@@ -2,8 +2,9 @@ import type { Look } from '@caravan/shared';
 import { DEFAULT_LOOKS } from '@caravan/shared';
 import type { LookBank } from '../looks/bank.ts';
 import type { Person } from '../looks/people.ts';
+import { BREATH } from '../looks/sheet.ts';
 import type { Neighbor } from '../net/zone.ts';
-import { follow } from './hero.ts';
+import { follow, still } from './hero.ts';
 
 interface Guest {
   readonly person: Person;
@@ -33,7 +34,7 @@ export class Guests {
       gone.delete(id);
       const { person, late } = this.#greet(id, who);
       const { x, y, z, heading, clip, phase } = follow(person, who, dt);
-      Object.assign(person, { x, y, z, heading, clip, phase: clip === 'idle' ? t / 3.6 + late : phase });
+      Object.assign(person, { x, y, z, heading, clip, phase: still(clip) ? t / BREATH + late : phase });
     }
     for (const id of gone) {
       const guest = this.#here.get(id);

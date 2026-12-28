@@ -13,9 +13,11 @@ import type {
   Look,
   Mover,
   Paint,
+  Perch,
   PersonReply,
   Player,
   ReportReason,
+  RestReply,
   Said,
   Seen,
   Steer,
@@ -116,6 +118,10 @@ export interface ZoneLink {
   readonly barred: string;
   /** 길에서 보이는 문들. 주차장의 문은 내 차일 때만 센다 */
   doors(): Iterable<Doorway>;
+  /** 내가 있는 곳(차 안이나 길)에서 앉고 눕고 기댈 수 있는 자리. 남이 앉았는지는 가리지 않는다 */
+  perches(): readonly Perch[];
+  /** 자리를 잡는다. at은 자리의 id. 걸으면 일어선다 */
+  rest(at: string): Promise<RestReply>;
   /** 서 있는 차들 */
   readonly campers: Iterable<readonly [key: string, camper: Camper]>;
   /** 내 차에 들어올 수 있는 사람을 정한다 */
@@ -287,6 +293,13 @@ export async function enterZone({ url, token, zone, land = LANDS[zone] }: Entran
         yield { key, x: home.door.x, owner, mine: key === own, opens, access, parked };
       }
     },
+    perches() {
+      const home = room.state?.players?.get(room.sessionId)?.home;
+      if (home === undefined) return [];
+      camp.update(room.state.campers.entries());
+      return camp.perches(home);
+    },
+    rest: (at) => room.request('rest', { at }),
     get campers() {
       return room.state?.campers?.entries() ?? [];
     },

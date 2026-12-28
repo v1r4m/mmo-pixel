@@ -9,9 +9,11 @@ import type {
   Exterior,
   Holdings,
   ItemReply,
+  Mover,
   Paint,
   PersonReply,
   Piece,
+  RestReply,
   Said,
 } from '@caravan/shared';
 import {
@@ -20,11 +22,13 @@ import {
   bodyOf,
   CHANNEL_SIZE,
   CHAT,
+  canRest,
   commandOf,
   copyBody,
   EMOTES,
   FURNITURE,
   floorplan,
+  footing,
   free,
   HOLD,
   isExterior,
@@ -33,10 +37,14 @@ import {
   MOST,
   MoveInput,
   moved,
+  moverOf,
   OWNER,
   Player,
   REPORT_REASONS,
+  reaches,
   STORES,
+  settled,
+  sitsAt,
   standing,
   TAKEN,
   TICK_RATE,
@@ -73,6 +81,7 @@ const EmoteMessage = z.object({
 const AboutMessage = z.object({ id: z.string().max(64) });
 const BlockMessage = AboutMessage.extend({ on: z.boolean() });
 const KickMessage = AboutMessage;
+const RestMessage = z.object({ at: z.string().max(40) });
 const AccessMessage = z.object({ to: z.enum(ACCESS) });
 const PaintMessage = z.object({ to: z.custom<Paint>(isPaint) });
 const OutfitMessage = z.object({ to: z.custom<Exterior>(isExterior) });
@@ -99,6 +108,8 @@ const ASKS = [10, 10_000] as const;
 const REPORTS = [3, 60_000] as const;
 /** 가방을 열고 물건을 옮기는 빈도 */
 const STOWS = [30, 5000] as const;
+/** 앉고 눕는 빈도 */
+const SITS = [10, 5000] as const;
 
 /** 들어와 있는 한 사람에 딸린 것. 상태에 넣지 않는다 */
 interface Seat {
@@ -126,7 +137,13 @@ interface Seat {
   arranging: Promise<unknown>;
   /** 차례로 줄 선 겉모습의 저장 */
   painting: Promise<unknown>;
-  readonly paces: { readonly talk: Pace; readonly ask: Pace; readonly report: Pace; readonly stow: Pace };
+  readonly paces: {
+    readonly talk: Pace;
+    readonly ask: Pace;
+    readonly report: Pace;
+    readonly stow: Pace;
+    readonly rest: Pace;
+  };
   /** 최근에 한 말과 그것을 들은 사람들 */
   said: { readonly at: number; readonly text: string; readonly heard: ReadonlySet<string> }[];
 }
@@ -216,6 +233,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     paint: ({ sessionId }: Client, message: unknown) => this.#paint(sessionId, message),
     outfit: ({ sessionId }: Client, message: unknown) => this.#outfit(sessionId, message),
     kick: ({ sessionId }: Client, message: unknown) => this.#kick(sessionId, message),
+    rest: ({ sessionId }: Client, message: unknown) => this.#rest(sessionId, message),
   };
 
   override onCreate({ land }: { land: Land }): void {
@@ -301,6 +319,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
         ask: new Pace(...ASKS),
         report: new Pace(...REPORTS),
         stow: new Pace(...STOWS),
+        rest: new Pace(...SITS),
       },
       said: [],
     });
@@ -403,7 +422,19 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   /** 새로 선 차에 깔린 사람은 가장 가까운 빈 곳으로 비킨다 */
   #makeRoom(camp: Campground): void {
     for (const { player } of this.#seats.values())
-      if (player.home === '' && !free(camp.street, player.x, player.z)) this.#stand(camp, player, player);
+      if (player.home === '' && !this.#rooted(camp, player))
+        this.#stand(camp, player, footing(moverOf(player)));
+  }
+
+  /** 선 자리가 비어 있는지. 쉬는 사람은 앉은 것도 아직 있어야 한다 */
+  #rooted(camp: Campground, player: Player): boolean {
+    const mover = moverOf(player);
+    const { x, z } = footing(mover);
+    return free(camp.street, x, z) && this.#propped(camp, mover);
+  }
+
+  #propped(camp: Campground, mover: Mover): boolean {
+    return !mover.resting || camp.perches(mover.home).some((perch) => sitsAt(perch, mover));
   }
 
   #stand(camp: Campground, player: Player, from: { readonly x: number; readonly z: number }): void {
@@ -431,7 +462,9 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   }
 
   /** 집 안에 있으면 문 앞으로 적는다. 차 안의 자리는 저장하지 않는다 */
-  #placeOf({ x, z, within, home }: Player): Place {
+  #placeOf(player: Player): Place {
+    const { within, home } = player;
+    const { x, z } = footing(moverOf(player));
     const door = this.#camp?.home(home)?.door;
     // 저장소의 열은 32비트다. 줄여서 견주어야 서 있는 사람을 다시 쓰지 않는다
     const at = within > 0 && door ? { x: door.x, z: door.outside } : { x, z };
@@ -596,7 +629,10 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     );
     if (spot === undefined || !inside.length) return [];
     const walk = new Walk(floorplan(layout, camp.xOf(spot)));
-    return inside.filter(({ x, z }) => !walk.has(x, z));
+    return inside.filter((player) => {
+      const { x, z } = footing(moverOf(player));
+      return !walk.has(x, z);
+    });
   }
 
   /** 저장하는 사이에 그 자리로 걸어 들어간 사람은 문 안쪽으로 비킨다 */
@@ -605,6 +641,13 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     if (!door) return;
     for (const player of this.#caught(camp, key, camp.layoutOf(key)))
       copyBody(player, bodyOf(standing(door.x, door.inside, player.heading, door.floor, 1, key)));
+    // 앉아 있던 가구가 옮겨 간 사람은 제자리에서 일어선다
+    for (const { player } of this.#seats.values()) {
+      const mover = moverOf(player);
+      if (player.home !== key || this.#propped(camp, mover)) continue;
+      const { x, z } = footing(mover);
+      copyBody(player, bodyOf(standing(x, z, player.heading, door.floor, 1, key)));
+    }
   }
 
   /** 창고와 가구는 자기 차 안에서만 만진다 */
@@ -683,9 +726,28 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     this.#remind();
     // 나가던 사람은 마저 나간다. 막 들어오던 사람은 들어온 셈 치고 돌려세운다
     if (player.way < 0) return { ok: true };
-    const { x, z, heading, y, home } = player;
+    const { heading, home } = player;
+    const { x, z } = footing(moverOf(player));
+    const y = this.#camp.home(home)?.door.floor ?? player.y;
     const passing = { x, z, way: -1 } as const;
     copyBody(player, bodyOf({ ...standing(x, z, heading, y, 1, home), gait: 'walk', passing }));
+    return { ok: true };
+  }
+
+  /** 의자나 침대나 차의 옆면에 자리를 잡는다. 한 자리에는 먼저 부탁한 한 사람만 앉는다. 걸으면 일어선다 */
+  #rest(sessionId: string, message: unknown): RestReply {
+    const seat = this.#seats.get(sessionId);
+    const parsed = RestMessage.safeParse(message);
+    if (!seat || !parsed.success || !this.#camp) return BAD;
+    if (!seat.paces.rest.take(performance.now())) return FAST;
+    const { player } = seat;
+    const mover = moverOf(player);
+    const perch = this.#camp.perches(player.home).find(({ id }) => id === parsed.data.at);
+    if (!perch || !canRest(mover) || !reaches(perch, footing(mover))) return { ok: false, reason: 'far' };
+    for (const other of this.state.players.values())
+      if (other !== player && other.home === player.home && sitsAt(perch, other))
+        return { ok: false, reason: 'taken' };
+    copyBody(player, bodyOf(settled(mover, perch)));
     return { ok: true };
   }
 

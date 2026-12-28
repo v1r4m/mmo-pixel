@@ -30,7 +30,15 @@ const CAST: readonly (readonly [look: number, x: number, z: number, way: number,
   [0, 0.9, -11.5, 6, 'walk'],
   [1, -7.4, 0.3, 1, 'idle'],
 ];
-const PERIOD: Record<Clip, number> = { idle: 3.6, walk: 1, run: 0.68 };
+const PERIOD: Record<Clip, number> = {
+  idle: 3.6,
+  walk: 1,
+  run: 0.68,
+  sit: 3.6,
+  lie: 3.6,
+  lean: 3.6,
+  recline: 3.6,
+};
 
 /** 조명 견본: 골목으로 난 상가 모퉁이. 달빛, 창 하나, 간판, 깊어지는 안개를 함께 본다 */
 export async function createLights(params: Params): Promise<Stage> {

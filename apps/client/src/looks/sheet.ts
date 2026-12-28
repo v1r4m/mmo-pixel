@@ -29,10 +29,17 @@ export const CLIPS = {
   idle: { start: 0, frames: 4, cycle: 0 },
   walk: { start: 4, frames: 8, cycle: WALK_CYCLE },
   run: { start: 12, frames: 8, cycle: RUN_CYCLE },
+  // 숨만 쉰다. 누운 사람은 어느 줄에서나 옆모습이다
+  sit: { start: 20, frames: 2, cycle: 0 },
+  lie: { start: 22, frames: 2, cycle: 0 },
+  lean: { start: 24, frames: 2, cycle: 0 },
+  recline: { start: 26, frames: 2, cycle: 0 },
 } as const;
 export type Clip = keyof typeof CLIPS;
 
-const COLUMNS = 20;
+const COLUMNS = 28;
+/** 제자리에서 숨 쉬는 박자, 초 */
+export const BREATH = 3.6;
 export const SHEET = { w: CELL.w * COLUMNS, h: CELL.h * VIEWS.length } as const;
 export const PALETTE_SIZE = 256;
 
@@ -69,11 +76,54 @@ function run(body: Body, c: number): void {
   p.crouch = 0.02 * b;
 }
 
+/** 쉬는 자세: 무릎에 손을 얹고 앉기, 눕기, 발목을 꼬고 기대기, 머리 뒤로 손을 받치고 젖혀 앉기 */
+function rest(body: Body, column: number): void {
+  const p = body.pose;
+  const b = body.dims.hipV / 0.487;
+  const { lie, lean, recline } = CLIPS;
+  if (column < lie.start) {
+    body.set('sit');
+    // 손은 허벅지 안쪽에 둔다. 나란히 앉은 사람과 손이 닿지 않는다
+    body.set({ near: [-0.24, -0.02, 0.18], far: [-0.24, -0.02, 0.18], lap: true, legs: 'sit' }, 1);
+    p.seat = 0.225 * b;
+    p.nod = 0.06;
+    p.feetZ.set([0.1 * b, -0.1 * b]);
+  } else if (column < lean.start) {
+    body.set('stand');
+    body.set({ near: [0.1, -0.75, -0.2], far: [0.1, -0.75, -0.2] }, 1);
+    p.blink = 1;
+  } else if (column < recline.start) {
+    body.set('free');
+    body.set('pockets', 1);
+    p.bow = -0.32;
+    p.crouch = 0.03 * b;
+    p.shift = 2;
+    p.nod = 0.1;
+    // 한 발은 바닥에, 다른 발은 그 앞으로 꼬아 발끝으로 짚는다
+    p.feet.set([0.17 * b, 0, 0.25 * b, 1]);
+    p.feetZ.set([-0.03 * b, 0.07 * b]);
+  } else {
+    body.set('sit');
+    // 한 손은 머리 뒤에, 한 손은 배 위에. 좌우가 달라야 늘어진 몸이다
+    body.set({ near: [-0.2, -0.08, 0.3], far: [0.3, -0.36, -0.52] }, 1);
+    p.headYaw = 0.5;
+    p.seat = 0.19 * b;
+    p.bow = -0.3;
+    p.nod = 0.16;
+    p.blink = 1;
+    p.feet.set([0.42 * b, 0, 0.36 * b, 0]);
+    p.feetZ.set([0.11 * b, -0.09 * b]);
+  }
+  p.breath = column % 2;
+}
+
 function pose(body: Body, column: number, stance: Outfit['stance']): void {
   const p = body.pose;
-  p.bow = p.bob = p.crouch = p.breath = p.shift = p.nod = 0;
+  p.bow = p.bob = p.crouch = p.breath = p.shift = p.nod = p.blink = p.headYaw = 0;
   p.feet.fill(Number.NaN);
-  const { walk, run: running } = CLIPS;
+  p.feetZ.fill(Number.NaN);
+  p.seat = Number.NaN;
+  const { walk, run: running, sit } = CLIPS;
   if (column < walk.start) {
     body.set('stand');
     if (stance) body.set(stance, 1);
@@ -86,6 +136,9 @@ function pose(body: Body, column: number, stance: Outfit['stance']): void {
     body.set('walk', c);
     p.halfStride = (WALK_CYCLE * WALK_STANCE) / 2;
     body.drape?.steady(0.9, 0);
+  } else if (column >= sit.start) {
+    rest(body, column);
+    body.drape?.still();
   } else {
     const c = (column - running.start) / running.frames;
     run(body, c);
@@ -99,6 +152,8 @@ type Slot = 'skin' | 'hair' | 'top' | 'legs' | 'accent' | 'shoes';
 /** 빛나는 줄은 포인트 색의 밝은 단계다 */
 const TRIM = 4;
 
+/** 담요 */
+const WOOL = [0x1c2c40, 0x2c4c5c, 0x447078, 0x6c9890, 0xa0c0a8] as const;
 /** 눈은 피부와 머리 색에 묻히지 않게 늘 어둡다 */
 const EYE = 0x120e1a;
 
@@ -158,7 +213,12 @@ const DETAILS: Record<NonNullable<Outfit['detail']>, Detail> = {
   },
 };
 
-function dress(look: Look, ramp: (slot: Slot) => readonly number[]): Body {
+function dress(
+  look: Look,
+  ramp: (slot: Slot) => readonly number[],
+  from: readonly [number, number] = [0, -1],
+  seated?: 'sit' | 'recline' | 'lean',
+): Body {
   const outfit = OUTFITS[look.outfit];
   if (!outfit) throw new Error(`없는 옷: ${look.outfit}`);
   const colors: Record<string, readonly number[]> = {};
@@ -184,6 +244,18 @@ function dress(look: Look, ramp: (slot: Slot) => readonly number[]): Body {
     ...hair,
     ...outfit.row,
   };
+  // 앉으면 자락이 앉은 자리에서 멈춘다. length는 밑단의 높이다
+  const drape = outfit.row.drape as
+    | { length: number; width: number; open: number; sleeves?: number }
+    | undefined;
+  // 기대면 망토는 벽과 등 사이에 눌린다: 앞을 열어 몸의 기울기를 보인다
+  if (seated === 'lean' && drape)
+    row.drape = { ...drape, width: drape.width * 0.62, ...(drape.open > 0 && { open: 0.5 }) };
+  else if (seated && drape)
+    row.drape = { ...drape, length: Math.max(0.42, drape.length + 0.05), width: drape.width * 0.68 };
+  // 젖혀 앉으면 망토는 등 뒤로 넘어간다. 앞을 덮으면 팔과 의자가 한 덩어리로 묻힌다
+  if (seated === 'recline' && drape && row.drape && outfit.row.drape && drape.open > 0)
+    row.drape = { ...(row.drape as object), open: 0.5, width: drape.width * 0.6, length: 0.6 };
   if (outfit.hidesHair) row.hairLen = 0;
   if (outfit.glow) row.drape = { ...(row.drape as object), trim: ramp('accent')[TRIM] };
   return createBody({
@@ -196,10 +268,20 @@ function dress(look: Look, ramp: (slot: Slot) => readonly number[]): Body {
       ink: { ramp: [EYE], flat: true },
       seam: { ramp: [ramp('accent')[0] ?? 0], flat: true },
       strap: { ramp: [ramp('accent')[2] ?? 0], flat: true },
+      knee: { ramp: [ramp('legs')[3] ?? 0], flat: true },
+      // 양털 담요는 누구의 것이나 같은 색이다. 옷과 섞여 보이지 않는다
+      quilt: { ramp: WOOL, flat: true },
+      band: { ramp: ramp('accent'), flat: true },
       beard: { ramp: [ramp('hair')[1] ?? 0], flat: true },
       lens: { ramp: [ramp('accent')[4] ?? 0], flat: true },
     },
     add(fig, J, layer) {
+      // 앉은 사람의 무릎 윗면. 정면에서는 허벅지가 겹쳐 보이지 않으므로 이것이 앉은 것을 말한다
+      if (seated && seated !== 'lean' && layer === 'front' && fig.front > 0.3)
+        for (const side of [-1, 1]) {
+          const [v, z] = [J.hipV + 0.6, side * 0.075 * J.H];
+          fig.capsuleZ(0.18 * J.H, v, z, 0.24 * J.H, v, z, 0.7, 1.1, fig.part.knee);
+        }
       if (outfit.detail) DETAILS[outfit.detail](fig, J, layer);
       // 뒤통수에는 그리지 않는다
       if (beard && layer === 'head' && fig.front > -0.3) {
@@ -208,7 +290,7 @@ function dress(look: Look, ramp: (slot: Slot) => readonly number[]): Body {
       }
     },
     // 위에서만: 좌우를 뒤집어도 명암이 같고, 어느 쪽 네온과도 다투지 않는다
-    light: [0, -1],
+    light: from,
   });
 }
 
@@ -230,7 +312,7 @@ export const RIM_BIT = 16;
 export const GLOW_SHIFT = 5;
 
 /** 굽는 결과가 바뀌면 올린다. 브라우저에 남은 옛 시트를 버린다 */
-export const BAKE_VERSION = 2;
+export const BAKE_VERSION = 3;
 
 /** R = 색 번호(0은 빈 칸), G = 노멀 방향 + 윤곽 + 발광 */
 export function bakeSheet(look: Look): Uint8Array<ArrayBuffer> {
@@ -244,31 +326,59 @@ export function bakeSheet(look: Look): Uint8Array<ArrayBuffer> {
     made.set(slot, ramp);
     return ramp;
   };
-  const body = dress(look, mark);
-  const { colors } = body.fig;
-  const { part, step: tone, names } = partsOf(body);
+  const upright = dress(look, mark);
+  // 누운 그림은 선 옆모습을 눕힌 것이다. 눕히면 배 쪽이 위가 되므로 빛도 그쪽에서 온다
+  const flat = dress(look, mark, [1, 0]);
+  const seated = dress(look, mark, undefined, 'sit');
+  const reclined = dress(look, mark, undefined, 'recline');
+  const leaning = dress(look, mark, undefined, 'lean');
+  const { colors } = upright.fig;
+  const { part, step: tone, names } = partsOf(upright);
   const glow = OUTFITS[look.outfit]?.glow ?? 0;
   const face = Array.from(part, (i) => names[i] === 'head');
+  const first = (name: string): number => upright.fig.info.key0[upright.fig.part[name] ?? 0] ?? 0;
+  const lid = first('head');
+  const limb = Array.from(part, (i) => /^(leg|shin|thigh|shoe|foot)/.test(names[i] ?? ''));
   const slim = Array.from(part, (i) => /^(head|hand)/.test(names[i] ?? ''));
 
   VIEWS.forEach(({ yaw }, row) => {
     for (let column = 0; column < COLUMNS; column++) {
+      const lying = column >= CLIPS.lie.start && column < CLIPS.lean.start;
+      const sitting = column >= CLIPS.sit.start && column < CLIPS.lie.start;
+      const body = lying
+        ? flat
+        : column >= CLIPS.recline.start
+          ? reclined
+          : sitting
+            ? seated
+            : column >= CLIPS.lean.start
+              ? leaning
+              : upright;
       pose(body, column, OUTFITS[look.outfit]?.stance);
-      body.pose.yaw = yaw;
+      body.pose.yaw = lying ? 0 : yaw;
       body.build();
       const stamp = stampFigure(body, { round: 4 });
       const at = (x: number, y: number): number => ((row * CELL.h + y) * SHEET.w + column * CELL.w + x) * 2;
       for (let k = 0; k < stamp.n; k++) {
-        const key = stamp.key[k] ?? 0;
+        const drawn = stamp.key[k] ?? 0;
+        // 감은 눈은 옆으로 누우면 한 점만 남는다. 먹 대신 그늘진 살색이어야 뜬 눈으로 보이지 않는다
+        const key = lying && names[part[drawn] ?? 0] === 'ink' ? lid : drawn;
         if (key >= colors.length) throw new Error('몸에 없는 색이 얼굴에 쓰였다');
         const nrm = stamp.nrm[k] ?? 0;
         const step = (v: number): number => (v > 160 ? 2 : v < 96 ? 0 : 1);
+        const [across, down] = [step(nrm & 255), step(nrm >> 8)];
         const bits =
-          step(nrm >> 8) * 3 + step(nrm & 255) + (names[part[key] ?? 0] === 'trim' ? glow << GLOW_SHIFT : 0);
-        const x0 = (stamp.x[k] ?? 0) + CELL.w / 2;
-        const y0 = (stamp.y[k] ?? 0) + CELL.h - CELL.foot - 1;
-        for (let y = y0; y < y0 + (stamp.h[k] ?? 0); y++) {
-          for (let x = x0; x < x0 + (stamp.w[k] ?? 0); x++) {
+          (lying ? (2 - across) * 3 + down : down * 3 + across) +
+          (names[part[key] ?? 0] === 'trim' ? glow << GLOW_SHIFT : 0);
+        const [sx, sy, sw, sh] = [stamp.x[k] ?? 0, stamp.y[k] ?? 0, stamp.w[k] ?? 0, stamp.h[k] ?? 0];
+        // 누우면 머리가 왼쪽, 배가 위다
+        const [left, top, w, h] = lying ? [sy + HEIGHT / 2 + 2, -sx - sw - BACK, sh, sw] : [sx, sy, sw, sh];
+        const x0 = left + CELL.w / 2;
+        const y0 = top + CELL.h - CELL.foot - 1;
+        for (let y = y0; y < y0 + h; y++) {
+          for (let x = x0; x < x0 + w; x++) {
+            // 쉬는 사람 밑으로 처진 자락은 앉거나 누운 자리에 묻힌다
+            if (column >= CLIPS.sit.start && y >= CELL.h - CELL.foot) continue;
             // 가장자리 한 줄은 비워 둔다: 이웃 칸이 비치지 않고 윤곽을 잴 수 있다
             if (x < 1 || y < 1 || x >= CELL.w - 1 || y >= CELL.h - 1) throw new Error('인물이 칸을 벗어났다');
             sheet[at(x, y)] = key;
@@ -276,6 +386,13 @@ export function bakeSheet(look: Look): Uint8Array<ArrayBuffer> {
           }
         }
       }
+      const put = (x: number, y: number, key: number, bits: number): void => {
+        sheet[at(x, y)] = key;
+        sheet[at(x, y) + 1] = bits;
+      };
+      if (lying) cover(column % 2, first('quilt'), first('band'), put);
+      // 정면으로 젖혀 누우면 다리가 짧게 겹친다. 무릎 담요가 몸의 기울기를 대신 말한다
+      if (column >= CLIPS.recline.start && row === 0) rug(first('quilt'), first('band'), put);
       const empty = (x: number, y: number): number => Number(!sheet[at(x, y)]);
       const around = (x: number, y: number): number =>
         empty(x - 1, y) + empty(x + 1, y) + empty(x, y - 1) + empty(x, y + 1);
@@ -309,7 +426,12 @@ export function bakeSheet(look: Look): Uint8Array<ArrayBuffer> {
             const ny = empty(x, y + 1) - empty(x, y - 1);
             const way = nx || ny ? (ny + 1) * 3 + nx + 1 : bits & 15;
             // 다리 사이처럼 좁은 틈은 윤곽이 아니다: 빛이 들면 자글거리는 줄이 된다
-            const open = nx === 0 || [2, 3, 4, 5, 6].every((d) => empty(x + nx * d, y));
+            // 앉거나 기댄 종아리도 가늘고 사이가 떠 있다. 양쪽에 빛이 들면 뼈처럼 보인다
+            // 앉은 자리 아래의 자락과 무릎 담요도 마찬가지다
+            const seatedRow = column >= CLIPS.sit.start && column < CLIPS.lean.start && !lying;
+            const low = (seatedRow || column >= CLIPS.recline.start) && y > CELL.h - CELL.foot - 20;
+            const bare = low || ((seatedRow || column >= CLIPS.recline.start) && limb[key]);
+            const open = !bare && (nx === 0 || [2, 3, 4, 5, 6].every((d) => empty(x + nx * d, y)));
             sheet[at(x, y) + 1] = (bits & ~15) | way | (open ? RIM_BIT : 0);
           }
         }
@@ -357,6 +479,82 @@ function partsOf({ fig }: Body): { part: Uint8Array; step: Uint8Array; names: st
     }
   });
   return { part, step, names };
+}
+
+/** 누운 사람의 등에서 몸 가운데까지, 텍셀. 짐과 자락은 자리에 파묻힌다 */
+const BACK = 5;
+
+/** 담요의 등성이: 가슴, 배, 무릎, 발끝. 칸의 x와 매트리스에서의 높이 */
+const RIDGE = [
+  [18, 8],
+  [23, 12],
+  [30, 12],
+  [42, 9],
+  [53, 7],
+  [57, 9],
+  [60, 8],
+  [62, 4],
+] as const;
+/** 누운 사람의 가슴부터 발끝까지 덮는 담요. 옷자락과 다리가 침대 위로 뜨지 않는다. first는 가장 어두운 색의 번호 */
+function cover(
+  breath: number,
+  first: number,
+  stripe: number,
+  put: (x: number, y: number, key: number, bits: number) => void,
+): void {
+  const ground = CELL.h - CELL.foot;
+  const [start, end]: [number, number] = [RIDGE[0][0], RIDGE[RIDGE.length - 1]?.[0] ?? 0];
+  for (let x = start; x <= end; x++) {
+    const i = RIDGE.findIndex(([to]) => to >= x);
+    const [a, b] = [RIDGE[Math.max(0, i - 1)] ?? RIDGE[0], RIDGE[i] ?? RIDGE[0]];
+    const f = b[0] === a[0] ? 0 : (x - a[0]) / (b[0] - a[0]);
+    const high = Math.round(a[1] + (b[1] - a[1]) * f) + (x < 40 ? breath : 0);
+    for (let y = 1; y < CELL.h - 1; y++) {
+      const down = y - (ground - high);
+      if (down < 0) {
+        put(x, y, 0, 0);
+        continue;
+      }
+      // 접어 넘긴 깃, 발치의 색 띠, 몸 옆으로 돌아가는 그늘, 매트리스에 닿는 줄, 큰 주름 둘
+      const hem = x < start + 4;
+      const band = (x >= 25 && x <= 27) || x === 29;
+      const deep = down / high;
+      const base = y >= ground - 1 ? 0 : down < 2 ? 3 : deep < 0.6 ? 2 : 1;
+      const fold = down > 1 && (Math.abs(x - 41 - down * 0.8) < 0.6 || Math.abs(x - 31 + down * 0.5) < 0.6);
+      const step = Math.max(0, base - Number(fold));
+      put(x, y, hem ? stripe + Math.min(4, step + 1) : (band ? stripe : first) + step, down < 2 ? 1 : 4);
+    }
+  }
+}
+
+/** 젖혀 누운 사람의 배부터 정강이까지 덮는 담요, 정면. 무릎이 솟고 발치로 갈수록 넓게 흘러내린다 */
+function rug(
+  first: number,
+  stripe: number,
+  put: (x: number, y: number, key: number, bits: number) => void,
+): void {
+  const [middle, ground] = [CELL.w / 2, CELL.h - CELL.foot];
+  const [top, end] = [ground - 17, ground - 3];
+  for (let y = top; y <= end; y++) {
+    // 배에서 좁고 무릎에서 벌어졌다가 정강이를 따라 다시 모인다
+    const f = (y - top) / (end - top);
+    const half = Math.round(6 + 3.4 * Math.sin(Math.PI * Math.min(1, f * 0.85 + 0.08)));
+    for (let x = middle - half; x <= middle + half; x++) {
+      // 두 무릎을 잇는 한 장이고, 밑단은 비스듬히 흘러내린다
+      const across = (x - middle + half) / (2 * half);
+      const hang = end - 3 + Math.round(across * 3);
+      if (y > hang) continue;
+      const side = Math.abs(x - middle);
+      const crown = ground - 12 + Math.round((side - 4) ** 2 / 8);
+      // 허벅지 윗면은 한 면으로 밝고, 무릎에서 꺾여 정강이가 그늘진다
+      const knee = side < half && y > top && y <= crown;
+      const fold = Math.abs(x - middle + 2 - (y - crown) * 0.6) < 0.6 && y > crown;
+      const step = knee ? 3 : fold || y > crown + 6 || side === half ? 1 : 2;
+      const hem = y === top;
+      const band = y === hang - 1 || y === hang - 3;
+      put(x, y, (hem || band ? stripe : first) + (hem ? 3 : step), knee ? 1 : 4);
+    }
+  }
 }
 
 /** 매끈할수록 작다. 없는 부위는 마른 천 */

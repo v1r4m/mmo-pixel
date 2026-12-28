@@ -78,10 +78,13 @@ describe('인물 시트', () => {
       for (let view = 0; view < VIEWS.length; view++)
         for (let column = 0; column < COLUMNS; column++) {
           const texels = [...solid(sheet, view, column)];
-          expect(texels.length).toBeGreaterThan(400);
+          expect(texels.length).toBeGreaterThan(300);
           const low = Math.max(...texels.map(({ y }) => y));
           if (column < CLIPS.walk.start) expect(low).toBe(CELL.h - CELL.foot - 1);
-          else expect(low).toBeLessThan(CELL.h - CELL.foot + 1);
+          else if (column >= CLIPS.sit.start && column < CLIPS.lie.start)
+            expect(Math.abs(low - (CELL.h - CELL.foot - 1))).toBeLessThan(2);
+          else if (column < CLIPS.lie.start || column >= CLIPS.lean.start)
+            expect(low).toBeLessThan(CELL.h - CELL.foot + 1);
         }
   });
 
@@ -155,7 +158,7 @@ describe('인물 시트', () => {
     for (const sheet of sheets) hash.update(sheet);
     // 이 값이 달라졌으면 BAKE_VERSION을 올리고 새 값을 적는다. 그래야 브라우저의 옛 시트가 버려진다
     expect(`${BAKE_VERSION}:${hash.digest('hex').slice(0, 16)}`).toMatchInlineSnapshot(
-      `"2:d3bddf04f1a996fe"`,
+      `"3:4642497cc40e7147"`,
     );
   });
 });

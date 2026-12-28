@@ -23,10 +23,18 @@ declare module '*/pixelcore/assets/engine/body.js' {
     breath: number;
     /** 엉덩이가 옆으로 옮겨 간 텍셀 */
     shift: number;
+    /** 고개를 돌린 각, 라디안 */
+    headYaw: number;
+    /** 1이면 눈을 감는다 */
+    blink: number;
     /** 가까운 발 앞·위, 먼 발 앞·위. NaN이면 legs가 정한다 */
     feet: Float64Array;
     hands: Float64Array;
     handsZ: Float64Array;
+    /** 발이 옆으로 벌어진 만큼. NaN이면 legs가 정한다 */
+    feetZ: Float64Array;
+    /** 앉은 엉덩이의 높이. NaN이면 키의 0.26 */
+    seat: number;
   }
   export interface Figure {
     readonly part: Readonly<Record<string, number>>;
@@ -49,6 +57,7 @@ declare module '*/pixelcore/assets/engine/body.js' {
   }
   export interface Joints {
     readonly H: number;
+    readonly hipV: number;
     readonly chestU: number;
     readonly headU: number;
     readonly headV: number;
@@ -58,7 +67,10 @@ declare module '*/pixelcore/assets/engine/body.js' {
     readonly fig: Figure;
     readonly dims: { readonly hipV: number };
     readonly drape?: { steady(pace: number, wind: number): void; still(): void };
-    set(pose: string, k?: number): Body;
+    set(
+      pose: string | { near: readonly number[]; far: readonly number[]; lap?: boolean; legs?: string },
+      k?: number,
+    ): Body;
     build(): void;
   }
   export function createBody(options: {

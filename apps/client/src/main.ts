@@ -1,5 +1,5 @@
-import type { Camper } from '@caravan/shared';
-import { exteriorCode, floorplan, paintCode } from '@caravan/shared';
+import type { Camper, Perch } from '@caravan/shared';
+import { canRest, exteriorCode, floorplan, footing, isRest, paintCode, settled } from '@caravan/shared';
 import { TexelCamera } from './engine/camera.ts';
 import { clock } from './engine/clock.ts';
 import { heroAt } from './engine/dither.ts';
@@ -17,8 +17,9 @@ import { QUALITY, TierPicker } from './engine/quality.ts';
 import type { Backend } from './engine/renderer.ts';
 import { createSurface } from './engine/renderer.ts';
 import type { Hero } from './entities/hero.ts';
-import { follow, walk } from './entities/hero.ts';
+import { follow, still, walk } from './entities/hero.ts';
 import { watchKeys } from './input/keys.ts';
+import { BREATH } from './looks/sheet.ts';
 import type { Session, Standing } from './net/session.ts';
 import type { Neighbor, ZoneLink } from './net/zone.ts';
 import { STAGES } from './scenes/index.ts';
@@ -35,6 +36,7 @@ import type { Outside } from './ui/outside.tsx';
 import { OutsidePanel } from './ui/outside.tsx';
 import { Overheads } from './ui/overheads.ts';
 import { PersonMenu } from './ui/personMenu.ts';
+import { RestPrompt } from './ui/rest.ts';
 import { Speech } from './ui/speech.ts';
 
 declare global {
@@ -175,6 +177,22 @@ async function start(host: HTMLElement): Promise<void> {
       paint: (to) => session.link.paint(to),
       exterior: (to) => session.link.outfit(to),
     });
+  /** 고른 자리에 앉는다. 이어져 있으면 서버가 정하고, 혼자면 바로 앉는다 */
+  const take = (perch: Perch): void => {
+    if (!session?.link.alive) {
+      if (hero && session?.standing !== 'lost') hero = { ...hero, ...settled(hero, perch), clip: perch.rest };
+      return;
+    }
+    session.link.rest(perch.id).then(
+      (reply) => {
+        if (reply.ok) chat?.tell('걸으면 일어나요');
+        else if (reply.reason === 'taken') chat?.tell('다른 사람이 있는 자리예요');
+        else if (reply.reason === 'fast') chat?.tell('조금 천천히 해 주세요');
+      },
+      () => {},
+    );
+  };
+  const rester = tour?.perches && params.frozenAt === null ? new RestPrompt(host, take) : undefined;
   let painting = false;
   let editing = false;
   let barred: string | undefined;
@@ -195,7 +213,7 @@ async function start(host: HTMLElement): Promise<void> {
       if (next) hero = follow(hero, next, dt);
     } else if (standing === 'alone') {
       if (params.frozenAt === null) hero = walk(hero, keys, dt, tour.place);
-    } else hero = follow(hero, { ...hero, gait: 'idle' }, dt); // 여기서 걸어도 서버의 자리로 되돌아간다
+    } else hero = follow(hero, { ...hero, gait: isRest(hero.gait) ? hero.gait : 'idle' }, dt); // 여기서 걸어도 서버의 자리로 되돌아간다
     if (session && painter) {
       painter.update(hero, vanOf(session.link), size.height);
       // 가방과 겉모습도 하나만 연다
@@ -206,8 +224,11 @@ async function start(host: HTMLElement): Promise<void> {
     if (session?.link.alive) tour.park?.(repainted(session.link, painter?.draft.value));
     if (session && edit) {
       const van = homeOf(session.link, hero);
-      const near = others.flatMap(([, who]) => (who.home === hero?.home && who.within === 1 ? [who] : []));
-      const people = van ? [hero, ...near].map(({ x, z }) => ({ x: x - van.x, z })) : [];
+      const near = others.flatMap(([, who]) =>
+        // 앉은 사람은 가구 위에 있어 길을 재지 못한다. 서버가 일어설 자리를 보고 정한다
+        who.home === hero?.home && who.within === 1 && !isRest(who.gait) ? [who] : [],
+      );
+      const people = van ? [footing(hero), ...near].map(({ x, z }) => ({ x: x - van.x, z })) : [];
       edit.update(van?.layout ?? '', people);
       // 가방과 꾸미기는 하나만 연다. 나중에 연 것이 남는다
       if (edit.on.value && bag?.open.value) (editing ? edit : bag).toggle(false);
@@ -219,13 +240,14 @@ async function start(host: HTMLElement): Promise<void> {
     if (session) {
       // 다시 잇는 동안에는 남들이 본 자리에 서 있는다. 포기하면 떠난 것으로 본다: 허깨비를 남기지 않는다
       if (session.link.alive) others = [...session.link.others()];
-      else if (standing === 'lost') others = others.map(([id, who]) => [id, { ...who, gait: 'idle' }]);
+      else if (standing === 'lost')
+        others = others.map(([id, who]) => [id, { ...who, gait: isRest(who.gait) ? who.gait : 'idle' }]);
       else others = [];
       tour.meet?.(others, dt, t);
       chat?.keep(NEWS[standing]);
     }
     heroAt.value.set(hero.x, hero.y + 0.95, hero.z);
-    tour.show(hero.clip === 'idle' ? { ...hero, phase: t / 3.6 } : hero);
+    tour.show(still(hero.clip) ? { ...hero, phase: t / BREATH } : hero);
     const near = ease(hero.within);
     const outside = viewAt(tour.usual, tour.zones, hero);
     const view = tour.indoors ? blend(outside, framed(tour.indoors(hero), hero), near) : outside;
@@ -257,11 +279,20 @@ async function start(host: HTMLElement): Promise<void> {
       pitch,
     );
     picture.render(lens, size.width, size.height);
+    if (hero && rester) {
+      const alive = session?.link.alive;
+      const busy = bag?.open.value || editing || painting || !canRest(hero) || session?.standing === 'lost';
+      const perches = busy ? [] : ((alive ? session?.link.perches() : tour?.perches?.(hero.home)) ?? []);
+      const near = others.flatMap(([, who]) => (who.home === hero?.home ? [who] : []));
+      rester.update(hero, near, perches, lens, size.height, now);
+    }
     if (hero && session) {
       const me = { ...hero, id: session.link.room.sessionId, name: '', look };
       const doors = session.link.alive ? [...session.link.doors()] : [];
       plates?.update(me, doors, lens, size);
-      door?.update(me, editing ? undefined : doors.find(({ mine }) => mine), lens, size.height);
+      // 앉아 쉬는 동안에는 문의 판을 거둔다
+      const minding = !editing && !isRest(hero.gait);
+      door?.update(me, minding ? doors.find(({ mine }) => mine) : undefined, lens, size.height);
       const before = barred?.split(' ');
       barred = session.link.barred;
       if (barred && before && barred.split(' ').some((key) => !before.includes(key)))

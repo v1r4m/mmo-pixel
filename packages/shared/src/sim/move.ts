@@ -32,7 +32,11 @@ export interface Place {
   readonly homes?: readonly Home[];
 }
 
-export type Gait = 'idle' | 'walk' | 'run' | 'roll';
+/** 자리를 잡고 쉬는 자세 */
+export const RESTS = ['sit', 'lie', 'lean', 'recline'] as const;
+export type Rest = (typeof RESTS)[number];
+export type Gait = 'idle' | 'walk' | 'run' | 'roll' | Rest;
+export const isRest = (gait: Gait): gait is Rest => (RESTS as readonly Gait[]).includes(gait);
 
 export interface Mover {
   readonly x: number;
@@ -49,6 +53,8 @@ export interface Mover {
   readonly passing?: { readonly x: number; readonly z: number; readonly way: 1 | -1 };
   /** 구르는 중이면 방향과 남은 시간, 초 */
   readonly roll?: { readonly x: number; readonly z: number; readonly left: number };
+  /** 쉬는 중이면 일어설 자리 */
+  readonly resting?: { readonly x: number; readonly z: number };
   /** 다시 구를 수 있을 때까지, 초 */
   readonly rest: number;
   /** 지난번에 구르기를 누르고 있었는지. 누르고 있어도 한 번만 구른다 */
@@ -113,15 +119,20 @@ function aim(x: number, z: number): readonly [x: number, z: number] | null {
 export function step(before: Mover, steer: Steer, dt: number, place: Place): Mover {
   const { homes = [], street } = place;
   const pressed = steer.roll === true;
-  const { passing, roll: rolling, ...still } = before;
+  const { passing, roll: rolling, resting, ...still } = before;
   const here = homes.find(({ id }) => id === before.home);
   // 있던 집이 떠났으면 그 자리의 길 위에 선 것이다
   const lost = !here && before.home !== '' && { home: '', within: 0, y: 0 };
-  const mover = { ...still, ...lost, rest: Math.max(0, before.rest - dt), held: pressed };
+  const to = aim(steer.x, steer.z);
+  // 쉬는 사람은 걷거나 구르려 할 때 선 자리로 일어선다. 있던 집이 떠났을 때도 마찬가지다
+  const stays = resting && !lost && !to && !(pressed && !before.held);
+  const up = resting && !stays && { ...resting, y: here?.door.floor ?? 0 };
+  const mover = { ...still, ...up, ...lost, rest: Math.max(0, before.rest - dt), held: pressed };
+  if (stays) return { ...mover, resting };
   if (passing && here) {
-    const to = before.within + (dt / ENTER) * passing.way;
+    const gone = before.within + (dt / ENTER) * passing.way;
     // 끝은 정확히 0과 1이다. 셈의 오차가 남으면 밖에 서고도 조금 들어간 사람이 된다
-    const within = to < TINY ? 0 : to > 1 - TINY ? 1 : to;
+    const within = gone < TINY ? 0 : gone > 1 - TINY ? 1 : gone;
     const next = pass(within, here.door, passing, passing.way);
     return {
       ...mover,
@@ -132,7 +143,6 @@ export function step(before: Mover, steer: Steer, dt: number, place: Place): Mov
   }
 
   const inside = here !== undefined && before.within > 0.5;
-  const to = aim(steer.x, steer.z);
   let { x, z, rest, heading } = mover;
   let left = dt;
 

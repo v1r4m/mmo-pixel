@@ -29,7 +29,15 @@ const CAST: readonly (readonly [look: number, x: number, z: number, way: number,
   [5, 8.3, 0.2, 5, 'walk'],
 ];
 /** 한 바퀴 도는 시간, 초 */
-const PERIOD: Record<Clip, number> = { idle: 3.6, walk: 1, run: 0.68 };
+const PERIOD: Record<Clip, number> = {
+  idle: 3.6,
+  walk: 1,
+  run: 0.68,
+  sit: 3.6,
+  lie: 3.6,
+  lean: 3.6,
+  recline: 3.6,
+};
 
 /** 인물 견본: 역광, 순광, 네온 옆. 제자리에서 움직인다 */
 export async function createPeople(params: Params): Promise<Stage> {

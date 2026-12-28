@@ -1,5 +1,5 @@
 import type { Gait, Mover, Place, Steer } from './move.ts';
-import { step } from './move.ts';
+import { isRest, RESTS, step } from './move.ts';
 
 /**
  * 서버와 주고받는 몸의 상태. `Mover`를 숫자 한 줄로 편 것이라 스키마에 그대로 실린다.
@@ -16,6 +16,7 @@ export interface Body {
   home: string;
   /** 문을 지나는 방향. 0이면 지나는 중이 아니다 */
   way: number;
+  /** 문을 지나면 떠난 자리, 쉬는 중이면 일어설 자리 */
   fromX: number;
   fromZ: number;
   rollX: number;
@@ -37,33 +38,35 @@ export interface Command {
 /** 남에게 보이는 만큼 */
 export type Seen = Pick<Mover, 'x' | 'y' | 'z' | 'heading' | 'gait' | 'within' | 'home'>;
 
-export const GAITS: readonly Gait[] = ['idle', 'walk', 'run', 'roll'];
+export const GAITS: readonly Gait[] = ['idle', 'walk', 'run', 'roll', ...RESTS];
 export const BUTTON = { slow: 1, roll: 2 } as const;
 
 export function moverOf(body: Body): Mover {
   const { x, y, z, heading, within, home, rest, held, way, fromX, fromZ, rollX, rollZ, rollLeft } = body;
+  const gait = GAITS[body.gait] ?? 'idle';
   return {
     x,
     y,
     z,
     heading,
-    gait: GAITS[body.gait] ?? 'idle',
+    gait,
     within,
     home,
     rest,
     held,
     ...(way !== 0 && { passing: { x: fromX, z: fromZ, way: way > 0 ? 1 : -1 } }),
+    ...(isRest(gait) && { resting: { x: fromX, z: fromZ } }),
     ...(rollLeft > 0 && { roll: { x: rollX, z: rollZ, left: rollLeft } }),
   };
 }
 
-export function bodyOf({ passing, roll, gait, ...rest }: Mover): Body {
+export function bodyOf({ passing, roll, resting, gait, ...rest }: Mover): Body {
   return {
     ...rest,
     gait: GAITS.indexOf(gait),
     way: passing?.way ?? 0,
-    fromX: passing?.x ?? 0,
-    fromZ: passing?.z ?? 0,
+    fromX: passing?.x ?? resting?.x ?? 0,
+    fromZ: passing?.z ?? resting?.z ?? 0,
     rollX: roll?.x ?? 0,
     rollZ: roll?.z ?? 0,
     rollLeft: roll?.left ?? 0,

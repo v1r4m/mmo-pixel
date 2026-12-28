@@ -1,4 +1,4 @@
-import { DEFAULT_LOOKS, floorplan, homeBlocks, ONLY_HOME, post } from '@caravan/shared';
+import { DEFAULT_LOOKS, floorplan, homeBlocks, ONLY_HOME, perchesBy, perchesIn, post } from '@caravan/shared';
 import type { Zone } from '../engine/framing.ts';
 import { Lamp } from '../engine/lamps.ts';
 import type { Params } from '../engine/params.ts';
@@ -128,6 +128,8 @@ export async function createCamp(params: Params): Promise<Stage> {
     place: { street: street(params), homes: [{ id: ONLY_HOME, ...floorplan(params.layout, HOME_X) }] },
     siteOf: () => HOME_X,
     layoutOf: () => params.layout,
+    perches: (key) =>
+      key ? perchesIn(params.layout, HOME_X) : perchesBy(params.exterior, HOME_X, street(params)),
     usual: { pitch: 10, lift: 3.1, toward: { x: 0, pull: 0.6 } },
     zones: [EDGE],
     start: standing(-1.15, 1.95, 2 * EIGHTH),

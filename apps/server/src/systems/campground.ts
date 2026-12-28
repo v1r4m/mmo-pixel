@@ -152,6 +152,10 @@ export class Campground {
     this.#changed();
   }
 
+  perches(key: string): ReturnType<Camp['perches']> {
+    return this.#camp.perches(key);
+  }
+
   bar(key: string, id: string): void {
     this.#pitches.get(key)?.barred.add(id);
   }

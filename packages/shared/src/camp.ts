@@ -2,6 +2,8 @@ import { BARE, exteriorFrom } from './exterior.ts';
 import { FIRST_HOME } from './furniture.ts';
 import { floorplan, homeBlocks } from './home.ts';
 import { layoutFrom } from './layout.ts';
+import type { Perch } from './rest.ts';
+import { perchesBy, perchesIn } from './rest.ts';
 import type { Block, Ground } from './sim/ground.ts';
 import type { Home, Place } from './sim/move.ts';
 
@@ -55,6 +57,8 @@ export class Camp {
   #drawn = '';
   #street: Ground;
   readonly #homes = new Map<string, Home>();
+  /** 쉬는 자리. 처음 물을 때 셈한다. 열쇠가 비면 길에 있는 자리다 */
+  readonly #perches = new Map<string, readonly Perch[]>();
 
   constructor(site: Campsite) {
     this.#site = site;
@@ -84,6 +88,7 @@ export class Camp {
     if (drawn === this.#drawn) return;
     this.#drawn = drawn;
     this.#homes.clear();
+    this.#perches.clear();
     const blocks: Block[] = [...this.#site.street.blocks];
     for (const [key, { spot, layout, exterior }] of this.#parked) {
       const x = this.xOf(spot);
@@ -94,6 +99,21 @@ export class Camp {
       if (spot !== LOT) blocks.push(...homeBlocks(x, exteriorFrom(exterior ?? '') ?? BARE));
     }
     this.#street = { ...this.#site.street, blocks };
+  }
+
+  /** 이 차 안의 쉬는 자리. 빈 글이면 길에 선 차들의 마당과 옆면이다 */
+  perches(key: string): readonly Perch[] {
+    const known = this.#perches.get(key);
+    if (known) return known;
+    const made: Perch[] = [];
+    for (const [id, { spot, layout, exterior }] of this.#parked) {
+      const x = this.xOf(spot);
+      if (id === key) made.push(...perchesIn(layout === undefined ? FIRST_HOME : layoutFrom(layout), x));
+      else if (key === '' && spot !== LOT)
+        made.push(...perchesBy(exteriorFrom(exterior ?? '') ?? BARE, x, this.#street));
+    }
+    this.#perches.set(key, made);
+    return made;
   }
 
   /** 이 사람이 걸을 수 있는 곳. 들어갈 수 없는 차는 벽일 뿐이다. 들어가 있는 차에서는 언제든 나올 수 있다 */

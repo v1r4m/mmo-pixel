@@ -181,6 +181,30 @@ export const SHOTS: readonly ShotScene[] = [
     seed: 1,
     t: 2,
   })),
+  // 앉고 눕고 기댄 사람. 자리는 적은 곳에서 가장 가까운 것이다
+  ...(
+    [
+      ['sofa', 1, '1.6,-2.4,2,sit', undefined],
+      ['bed', 1, '-2.9,-2.6,2,lie', undefined],
+      ['lean', 1, '-0.6,-1.9,2,lean', undefined],
+      ['turned', 1, '1.8,-1.8,2,sit', LAYOUTS.turned],
+      ['back', 1, '1.8,-1,2,sit', LAYOUTS.back],
+      ['yard', 0, '-1.9,0.9,2,sit', undefined],
+      ['deck', 0, '-3.9,0.9,2,recline', undefined],
+      ['side', 0, '-0.6,0.2,2,lean', undefined],
+    ] as const
+  ).map(([name, inside, hero, layout]) => ({
+    id: `rest-${name}`,
+    scene: 'camper',
+    ...(inside ? {} : { exterior: '8.9.1.10.11.1.4.1.1', focus: { x: 0, z: 0 } }),
+    ...(layout && { layout }),
+    hero,
+    inside,
+    hour: 22,
+    weather: 'clear' as const,
+    seed: 1,
+    t: 2,
+  })),
   // 책장 뒤에 선 사람
   {
     id: 'home-behind',

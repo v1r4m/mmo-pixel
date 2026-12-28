@@ -10,7 +10,7 @@ export const QUALITIES = ['auto', ...TIERS] as const;
 export const WEATHERS = ['clear', 'rain', 'fog', 'dust'] as const;
 export type Weather = (typeof WEATHERS)[number];
 
-export const HERO_CLIPS = ['idle', 'walk', 'run'] as const;
+export const HERO_CLIPS = ['idle', 'walk', 'run', 'sit', 'lie', 'lean', 'recline'] as const;
 export interface HeroSpot {
   readonly x: number;
   readonly z: number;
@@ -62,7 +62,7 @@ export interface Params {
   readonly quality: (typeof QUALITIES)[number];
   /** 지정한 축만 장면의 기본 초점을 대신한다 */
   readonly focus: { x?: number; y?: number; z?: number };
-  /** 주인공을 세울 자리와 방향(0 오른쪽, 2 앞, 6 뒤), 동작. 비우면 장면이 정한다 */
+  /** 주인공을 세울 자리와 방향(0 오른쪽, 2 앞, 6 뒤), 동작. 앉기, 눕기, 기대기는 가장 가까운 그런 자리로 간다. 비우면 장면이 정한다 */
   readonly hero: HeroSpot | null;
   /** 캠핑카의 앞벽이 사라진 정도, 0..1. 1이면 실내에서 시작한다 */
   readonly inside: number;

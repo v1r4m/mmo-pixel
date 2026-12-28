@@ -25,6 +25,9 @@ export const standing = (...at: Parameters<typeof sim.standing>): Hero => ({
 /** 이보다 느리면 벽에 막혀 비비는 것이다, m/s */
 const GLIDE = 0.5;
 
+/** 제자리에서 숨만 쉬는 동작인지 */
+export const still = (clip: Clip): boolean => CLIPS[clip].cycle === 0;
+
 /** 구르는 그림은 아직 없다. 그때까지 달리는 동작을 쓴다 */
 const clipOf = (gait: Mover['gait']): Clip => (gait === 'roll' ? 'run' : gait);
 
@@ -50,8 +53,8 @@ export function follow<To extends Seen>(
   // 문을 다 지난 순간에도 마지막 걸음은 걷던 동작이다
   const moved = Math.hypot(next.x - hero.x, next.z - hero.z);
   // 서버와 걸을 때 그림은 판정보다 한 틱 늦다. 다 멈출 때까지는 걷던 다리를 멈추지 않는다
-  const gliding = next.gait === 'idle' && hero.clip !== 'idle' && moved > GLIDE * dt;
+  const gliding = next.gait === 'idle' && CLIPS[hero.clip].cycle > 0 && moved > GLIDE * dt;
   const clip = gliding ? hero.clip : clipOf(next.gait);
-  const phase = clip === 'idle' ? 0 : stepped(hero.phase, clip, moved);
+  const phase = CLIPS[clip].cycle === 0 ? 0 : stepped(hero.phase, clip, moved);
   return { ...next, clip, phase };
 }

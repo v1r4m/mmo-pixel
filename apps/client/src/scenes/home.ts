@@ -1,5 +1,5 @@
-import type { Place, Seat } from '@caravan/shared';
-import { FIRST_HOME, floorplan, ONLY_HOME } from '@caravan/shared';
+import type { Perch, Place, Seat } from '@caravan/shared';
+import { FIRST_HOME, floorplan, isRest, ONLY_HOME, settled } from '@caravan/shared';
 import { uniform } from 'three/tsl';
 import { Vector3 } from 'three/webgpu';
 import type { Framing, Zone } from '../engine/framing.ts';
@@ -49,6 +49,7 @@ interface Walkabout {
   siteOf(key: string): number;
   /** 이 열쇠의 차에 놓인 가구. 바뀌지 않는 동안은 같은 배열이다 */
   layoutOf(key: string): readonly Seat[];
+  perches(home: string): readonly Perch[];
   /** 주인공의 자세를 그림에 옮긴다 */
   show(hero: Hero): void;
 }
@@ -58,19 +59,19 @@ export function tourFrom(fleet: Fleet, params: Params, about: Walkabout): Tour {
   const { hero: spot, inside } = params;
   const { door } = floorplan(FIRST_HOME, about.home);
   const from = (): Hero => {
-    if (spot)
-      return {
-        ...standing(
-          spot.x,
-          spot.z,
-          spot.way * EIGHTH,
-          inside * door.floor,
-          inside,
-          inside > 0 ? ONLY_HOME : '',
-        ),
-        clip: spot.clip,
-        phase: ((params.frozenAt ?? 0) * 1.25) % 1,
-      };
+    if (spot) {
+      const home = inside > 0 ? ONLY_HOME : '';
+      const { x, z, way, clip } = spot;
+      const up = standing(x, z, way * EIGHTH, inside * door.floor, inside, home);
+      const far = (perch: Perch): number => Math.hypot(perch.x - x, perch.z - z);
+      const [perch] = about
+        .perches(home)
+        .filter(({ rest }) => rest === clip)
+        .sort((a, b) => far(a) - far(b));
+      if (isRest(clip) && !perch) throw new Error(`hero: 그럴 자리가 없다 (${clip})`);
+      const phase = ((params.frozenAt ?? 0) * 1.25) % 1;
+      return { ...(perch ? settled(up, perch) : up), clip, phase };
+    }
     // 난로 앞
     if (inside === 1) return standing(about.home + 0.15, -1.5, 3 * EIGHTH, 17 / 32, 1, ONLY_HOME);
     if (inside === 0) return about.start;
@@ -88,6 +89,7 @@ export function tourFrom(fleet: Fleet, params: Params, about: Walkabout): Tour {
     place: about.place,
     usual: about.usual,
     zones: about.zones,
+    perches: about.perches,
     indoors: ({ home }) => ({
       pitch: 15,
       lift: 1.42,

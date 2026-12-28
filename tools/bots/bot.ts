@@ -47,7 +47,7 @@ const LINES = [
 ];
 const BUSY = 'fast';
 /** 아무 데나 놓으려는 봇이 들을 만한 답 */
-const NO_ROOM = new Set(['room', 'path', 'short']);
+const NO_ROOM = new Set(['room', 'path', 'short', 'person']);
 
 /** 제멋대로 걷고 달리고 구르고 말하고, 이따금 끊겼다 돌아오는 사람 하나 */
 export class Bot {

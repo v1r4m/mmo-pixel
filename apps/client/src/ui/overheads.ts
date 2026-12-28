@@ -1,5 +1,5 @@
 /** 머리 위에 뜨는 것: 이름표와 말풍선 */
-import type { Look } from '@caravan/shared';
+import type { Gait, Look } from '@caravan/shared';
 import { TEXELS_PER_METER } from '@caravan/shared';
 import type { Lens } from '../engine/lens.ts';
 import { onScreen, texelScale } from '../engine/lens.ts';
@@ -27,6 +27,7 @@ export interface Head {
   readonly y: number;
   readonly z: number;
   readonly within: number;
+  readonly gait: Gait;
   /** 들어가 있는 차 */
   readonly home: string;
 }
@@ -39,8 +40,11 @@ interface Label {
   h: number;
 }
 
-/** 키, 텍셀 */
-export const tall = ({ look }: Head): number => BUILDS[look?.build ?? 1]?.size ?? 56;
+/** 발에서 정수리까지, 텍셀. 앉으면 낮고 누우면 더 낮다 */
+export const tall = ({ look, gait }: Pick<Head, 'look' | 'gait'>): number =>
+  gait === 'lie'
+    ? 16
+    : (BUILDS[look?.build ?? 1]?.size ?? 56) - (gait === 'sit' ? 12 : gait === 'recline' ? 18 : 0);
 
 export class Overheads {
   readonly #layer = document.createElement('div');
