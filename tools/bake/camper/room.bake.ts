@@ -53,18 +53,8 @@ function halo(u: number, y: number): { glow?: number } {
   return ring > 2 ? {} : { glow: [0.3, 0.17, 0.08][ring] ?? 0 };
 }
 
-/** 벽에 붙인 것: 엽서, 선반과 그릇 */
-function pinned(u: number, y: number): Texel | null {
-  const cards = [
-    { x: 158, y: 84, ramp: R.signNavy },
-    { x: 168, y: 82, ramp: R.tarpRed },
-    { x: 176, y: 86, ramp: R.leaf },
-  ];
-  for (const { x, y: low, ramp } of cards) {
-    const edge = within({ x, y: low, w: 9, h: 7 }, u, y, 0);
-    if (edge === 0) return { ramp: R.tarpCream, step: 7, height: 1, rough: 0.8 };
-    if (edge > 0) return { ramp, step: y - low > 3 ? 6 : 3, height: 1, rough: 0.6 };
-  }
+/** 벽에 붙박인 선반과 그릇 */
+function pantry(u: number, y: number): Texel | null {
   // 부엌 창 위의 선반
   if (u >= 106 && u <= 154) {
     if (y >= 81 && y <= 82) return { ramp: R.wood, step: y === 82 ? 7 : 3, height: 5, rough: 0.7 };
@@ -136,7 +126,7 @@ function wall(u: number, v: number): Texel | null {
       return { ramp: R.signPlum, step: BODY + (u % 14 === 0 ? -2 : y % 12 === 0 ? -1 : 0), rough: 0.95 };
     return { ramp: R.frame, step: BODY + (y % 16 === 0 ? -2 : 0), height: y % 16 === 0 ? -2 : 0, rough: 0.8 };
   }
-  const lit = fairy(u, y) ?? pinned(u, y);
+  const lit = fairy(u, y) ?? pantry(u, y);
   if (lit) return lit;
   // 조리대 뒤의 타일
   if (u >= 104 && u < 164 && y >= 44 && y < 60) {

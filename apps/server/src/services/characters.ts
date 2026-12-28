@@ -7,7 +7,7 @@ import type { Db } from '../db/client.ts';
 import { characters } from '../db/schema.ts';
 import type { Entry } from './auth.ts';
 import { authenticate } from './auth.ts';
-import { camperOf } from './items.ts';
+import { camperOf } from './home.ts';
 import { blockedBy } from './social.ts';
 
 export interface Character {

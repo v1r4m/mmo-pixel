@@ -11,6 +11,7 @@ test('봇이 잠깐 살아도 걷고 말하고 끊겼다 돌아온다', async ()
   expect(outcome.ticks.work.length).toBeGreaterThan(60);
   expect(outcome.tally.rejoined).toBeGreaterThan(0);
   expect(outcome.tally.stowed).toBeGreaterThan(0);
+  expect(outcome.tally.arranged).toBeGreaterThan(0);
   expect(outcome.tally.sent).toBeGreaterThan(CHANNEL_SIZE * 20 * 2);
 }, 30_000);
 
@@ -31,6 +32,7 @@ test('느리거나 탈이 나면 통과시키지 않는다', () => {
       heard: 0,
       hushed: 0,
       stowed: 0,
+      arranged: 0,
       rejoined: 0,
       gaps: [],
       pings: [],

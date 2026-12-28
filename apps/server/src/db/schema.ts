@@ -1,6 +1,6 @@
 import type { ItemId } from '@caravan/content';
-import type { Look } from '@caravan/shared';
-import { REPORT_REASONS, STORES } from '@caravan/shared';
+import type { FurnitureKind, Look, Turn } from '@caravan/shared';
+import { PLACES, REPORT_REASONS, STORES } from '@caravan/shared';
 import { sql } from 'drizzle-orm';
 import {
   check,
@@ -141,7 +141,23 @@ export const itemStacks = pgTable(
   ],
 );
 
-/** 장부. 더하기만 하고 고치지 않는다. 가진 것은 언제나 이것의 합과 같다 */
+/** 차에 놓은 가구. 줄 하나가 물건 하나다. 바꾸는 일은 `services/home.ts`만 한다 */
+export const furniture = pgTable(
+  'furniture',
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    camperId: uuid('camper_id')
+      .notNull()
+      .references(() => campers.id),
+    kind: text().$type<FurnitureKind>().notNull(),
+    column: integer('at_column').notNull(),
+    row: integer('at_row').notNull(),
+    turn: integer().$type<Turn>().notNull().default(0),
+  },
+  (t) => [index('furniture_camper').on(t.camperId), check('furniture_turn', sql`${t.turn} between 0 and 3`)],
+);
+
+/** 장부. 더하기만 하고 고치지 않는다. 가진 것과 놓은 가구는 언제나 이것의 합과 같다 */
 export const itemLedger = pgTable(
   'item_ledger',
   {
@@ -152,7 +168,7 @@ export const itemLedger = pgTable(
     characterId: uuid('character_id')
       .notNull()
       .references(() => characters.id),
-    ownerKind: text('owner_kind', { enum: STORES }).notNull(),
+    ownerKind: text('owner_kind', { enum: PLACES }).notNull(),
     ownerId: uuid('owner_id').notNull(),
     itemId: text('item_id').$type<ItemId>().notNull(),
     delta: integer().notNull(),

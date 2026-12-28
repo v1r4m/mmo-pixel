@@ -97,7 +97,7 @@ test('집 안의 문에서 모든 가구 앞까지 걸어갈 수 있다', () => 
     const [i = 0, j = 0] = k.split(',').map(Number);
     return at(i, j);
   });
-  FIRST_HOME.forEach(({ kind, column, row }, n) => {
+  FIRST_HOME.filter(({ kind }) => FURNITURE[kind].on === 'floor').forEach(({ kind, column, row }, n) => {
     const block = home.ground.blocks[n];
     if (!block) throw new Error(kind);
     const [w, d] = FURNITURE[kind].cells;

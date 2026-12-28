@@ -1,7 +1,8 @@
 import { CAMPER } from './camper.ts';
 import { TEXELS_PER_METER } from './constants.ts';
 import type { Seat } from './furniture.ts';
-import { FURNITURE, ROOM } from './furniture.ts';
+import { furnitureOf, ROOM } from './furniture.ts';
+import { footprint } from './layout.ts';
 import type { Block, Ground } from './sim/ground.ts';
 import type { Door } from './sim/move.ts';
 
@@ -32,8 +33,11 @@ export const ONLY_HOME = 'home';
 export function floorplan(layout: readonly Seat[], at: number): { ground: Ground; door: Door } {
   const { x, back, cell, columns, floor } = ROOM;
   const X = (texel: number): number => at + (texel - CAMPER.size[0] / 2) * M;
-  const blocks = layout.map(({ kind, column, row }) => {
-    const [w, d] = FURNITURE[kind].cells;
+  // 벽에 걸거나 가구 위에 올린 것은 걸음을 막지 않는다
+  const floored = layout.filter(({ kind }) => furnitureOf(kind).on === 'floor');
+  const blocks = floored.map((seat) => {
+    const { column, row } = seat;
+    const [w, d] = footprint(seat);
     const left = x + column * cell;
     return {
       left: X(left),

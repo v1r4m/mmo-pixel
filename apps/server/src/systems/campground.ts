@@ -1,5 +1,5 @@
-import type { Access, Campsite, Place, Visitor } from '@caravan/shared';
-import { ACCESS, Camp, Camper, LOT } from '@caravan/shared';
+import type { Access, Campsite, Piece, Place, Visitor } from '@caravan/shared';
+import { ACCESS, Camp, Camper, LOT, layoutCode, layoutFrom } from '@caravan/shared';
 
 /** 주인이 떠난 차를 치우기까지, ms (docs/design/01-game-design.md §4) */
 export const TIDY = 5 * 60_000;
@@ -9,6 +9,7 @@ export interface Owner {
   readonly id: string;
   readonly name: string;
   readonly access: Access;
+  readonly layout: readonly Piece[];
 }
 
 interface Pitch {
@@ -46,21 +47,27 @@ export class Campground {
     return this.#camp.placeFor(who);
   }
 
+  xOf(spot: number): number {
+    return this.#camp.xOf(spot);
+  }
+
   home(key: string): ReturnType<Camp['home']> {
     return this.#camp.home(key);
   }
 
   /** 주인이 왔다. 서 있던 차가 있으면 그 차이고, 없으면 빈 자리나 주차장에 세운다 */
-  arrive({ id, name, access }: Owner): string {
+  arrive({ id, name, access, layout }: Owner): string {
     const known = this.#of(id);
     if (known) {
       known[1].left = undefined;
+      this.furnish(known[0], layout);
       return known[0];
     }
     const camper = new Camper();
     camper.owner = name;
     camper.access = ACCESS.indexOf(access);
     camper.spot = this.#free();
+    camper.layout = layoutCode(layout);
     const key = `c${++this.#made}`;
     this.#pitches.set(key, { ownerId: id, camper, barred: new Set(), left: undefined });
     this.#state.set(key, camper);
@@ -111,6 +118,18 @@ export class Campground {
     if (!pitch) return;
     pitch.camper.access = ACCESS.indexOf(access);
     pitch.barred.clear();
+  }
+
+  layoutOf(key: string): Piece[] {
+    return layoutFrom(this.#pitches.get(key)?.camper.layout ?? '');
+  }
+
+  furnish(key: string, layout: readonly Piece[]): void {
+    const camper = this.#pitches.get(key)?.camper;
+    const code = layoutCode(layout);
+    if (!camper || camper.layout === code) return;
+    camper.layout = code;
+    this.#changed();
   }
 
   bar(key: string, id: string): void {

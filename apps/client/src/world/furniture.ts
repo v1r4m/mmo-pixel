@@ -1,5 +1,5 @@
 import type { Furniture, Placed, Seat } from '@caravan/shared';
-import { FIXTURES, FURNITURE, FURNITURE_PARTS, ROOM, TEXELS_PER_METER } from '@caravan/shared';
+import { FIXTURES, FURNITURE_PARTS, furnitureOf, ROOM, spaceOf, TEXELS_PER_METER } from '@caravan/shared';
 import type { BufferGeometry } from 'three/webgpu';
 import { Quads } from '../engine/geometry.ts';
 
@@ -74,8 +74,10 @@ export function furnish(layout: readonly Seat[]): BufferGeometry {
     }
   };
   const { x, floor, back, cell, columns } = ROOM;
-  for (const { kind, column, row } of layout)
-    put(kind, FURNITURE[kind], x + column * cell, floor, row * cell - back);
+  for (const seat of layout) {
+    const space = spaceOf(seat, layout);
+    if (space) put(seat.kind, furnitureOf(seat.kind), space.left, space.low, space.back - back);
+  }
   const right = x + columns * cell;
   put('cab', FIXTURES.cab, right + 2, floor, -back);
   put('loft', FIXTURES.loft, right, 70, -back);

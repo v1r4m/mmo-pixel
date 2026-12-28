@@ -15,6 +15,10 @@ export const ITEMS = {
   sofa: { name: '소파', sort: 'furniture' },
   table: { name: '낮은 탁자', sort: 'furniture' },
   chest: { name: '궤짝', sort: 'furniture' },
+  globe: { name: '지구본', sort: 'furniture' },
+  radio: { name: '라디오', sort: 'furniture' },
+  tea: { name: '머그잔과 그릇', sort: 'furniture' },
+  cards: { name: '벽에 붙인 엽서', sort: 'furniture' },
 } as const satisfies Record<FurnitureKind, Item>;
 export type ItemId = keyof typeof ITEMS;
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];

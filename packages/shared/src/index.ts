@@ -6,6 +6,7 @@ export * from './fittings.ts';
 export * from './furniture.ts';
 export * from './home.ts';
 export * from './items.ts';
+export * from './layout.ts';
 export * from './look.ts';
 export * from './math/rng.ts';
 export * from './sim/body.ts';

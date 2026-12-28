@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { CAMP_LAND } from '@caravan/content';
 import type { Camper, Mover, Steer } from '@caravan/shared';
-import { ACCESS, FIRST_HOME, floorplan, LOT } from '@caravan/shared';
+import { ACCESS, FIRST_HOME, floorplan, LOT, layoutFrom } from '@caravan/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { ZoneLink } from '../src/net/zone.ts';
 import { enterZone } from '../src/net/zone.ts';
@@ -232,6 +232,93 @@ test(
     await play(200);
     expect(ACCESS[mine(host.link)?.access ?? 0]).toBe('anyone');
     expect(await host.link.room.request('access', { to: 'everyone' })).toEqual({ ok: false, reason: 'bad' });
+    await Promise.all(links.map((link) => link.alive && link.leave()));
+    links = [];
+  },
+  PATIENCE,
+);
+
+test(
+  '가구를 놓고 옮기면 안의 사람들이 새 배치로 걷고, 주인만 할 수 있다',
+  async () => {
+    const [host, visitor] = [await guest(), await guest()];
+    await until('둘 다 자리를 얻는다', () => {
+      const vans = campers(host.link);
+      return vans.size === 2 && [...vans.values()].every(({ spot }) => spot !== LOT);
+    });
+    const layoutIn = (link: ZoneLink) => layoutFrom(campers(link).get(host.link.own)?.layout ?? '');
+    const idOf = (kind: string) => layoutIn(host.link).find((piece) => piece.kind === kind)?.id ?? 0;
+    const ask = (who: Guest, type: string, message: object) => who.link.room.request(type, message);
+    const { door } = { door: doorOf(mine(host.link) as Camper) };
+    expect(layoutIn(visitor.link).map(({ kind }) => kind)).toEqual(FIRST_HOME.map(({ kind }) => kind));
+
+    // 밖에서는 만질 수 없다
+    const middle = { column: 13, row: 6, turn: 0 };
+    expect(await ask(host, 'move', { id: idOf('chest'), ...middle })).toEqual({ ok: false, reason: 'far' });
+    before(visitor.link, mine(host.link));
+    host.link.room.send('indoors');
+    await host.link.allow('anyone');
+    await play(300);
+    await play(900, new Map([[visitor.link, IN]]));
+    expect(where(visitor.link)).toMatchObject({ within: 1, home: host.link.own });
+    // 손님은 남의 가구를 만질 수 없다. 자기 차에 있지 않으므로 멀다고만 듣는다
+    expect(await ask(visitor, 'move', { id: idOf('chest'), ...middle })).toEqual({
+      ok: false,
+      reason: 'far',
+    });
+    // 문 안쪽에 선 두 사람 위에는 놓을 수 없다
+    expect(await ask(host, 'move', { id: idOf('chest'), column: 18, row: 7, turn: 0 })).toEqual({
+      ok: false,
+      reason: 'person',
+    });
+    for (const [type, message] of [
+      ['move', { id: idOf('chest'), column: 1.5, row: 0, turn: 0 }],
+      ['move', { id: idOf('chest'), column: 1, row: 0, turn: 4 }],
+      ['place', { opId: crypto.randomUUID(), item: 'jukebox', from: 'bag', ...middle }],
+      ['remove', { id: idOf('chest') }],
+    ] as const)
+      expect(await ask(host, type, message)).toEqual({ ok: false, reason: 'bad' });
+
+    // 손님의 왼쪽에 궤짝을 놓으면 손님이 그 앞에서 멈춘다. 예측도 같은 배치를 본다
+    expect(await ask(host, 'move', { id: idOf('chest'), ...middle })).toMatchObject({ ok: true });
+    await play(300);
+    expect(layoutIn(visitor.link)).toEqual(layoutIn(host.link));
+    visitor.corrections.length = 0;
+    await play(1500, new Map([[visitor.link, { x: -1, z: 0, slow: false }]]));
+    const stopped = at.get(visitor.link)?.x ?? Number.NaN;
+    // 궤짝의 오른쪽 끝은 (10 + 16칸)텍셀이고 발의 반폭은 0.2m다
+    const edge = door.x + (10 + 16 * 8 - 166) / 32 + 0.2;
+    expect(stopped).toBeGreaterThan(edge - 0.001);
+    expect(stopped).toBeLessThan(edge + 0.15);
+    expect(visitor.corrections.length).toBeGreaterThan(20);
+    expect(Math.max(...visitor.corrections)).toBeLessThan(0.01);
+
+    // 같은 부탁이 겹쳐 가도 한 번만 치운다. 위의 지구본도 함께 창고로 간다
+    const take = { opId: crypto.randomUUID(), id: idOf('shelf') };
+    const taken = await Promise.all([1, 2, 3].map(() => ask(host, 'remove', take)));
+    for (const reply of taken)
+      expect(reply).toEqual({
+        ok: true,
+        bag: [],
+        storage: [
+          { item: 'globe', qty: 1 },
+          { item: 'shelf', qty: 1 },
+        ],
+      });
+    const put = { opId: crypto.randomUUID(), item: 'globe', from: 'storage' };
+    expect(await ask(host, 'place', { ...put, column: 0, row: 0, turn: 0 })).toEqual({
+      ok: false,
+      reason: 'room',
+    });
+    expect(await ask(host, 'place', { ...put, column: 13, row: 7, turn: 0 })).toMatchObject({ ok: true });
+    await play(200);
+    const layout = layoutIn(visitor.link);
+    expect(layout).toHaveLength(FIRST_HOME.length - 1);
+
+    // 새로 들어와도 그대로다
+    host.link = await host.enter();
+    await play(300);
+    expect(layoutIn(host.link)).toEqual(layout);
     await Promise.all(links.map((link) => link.alive && link.leave()));
     links = [];
   },

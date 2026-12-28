@@ -1,5 +1,6 @@
 import { FIRST_HOME } from './furniture.ts';
 import { floorplan, homeBlocks } from './home.ts';
+import { layoutFrom } from './layout.ts';
 import type { Block, Ground } from './sim/ground.ts';
 import type { Home, Place } from './sim/move.ts';
 
@@ -27,6 +28,8 @@ export interface Parked {
   readonly spot: number;
   /** `ACCESS`의 번호 */
   readonly access: number;
+  /** `layoutCode`로 적은 가구. 없으면 처음 받는 배치다 */
+  readonly layout?: string;
 }
 
 /** 문 앞에 선 사람. 값은 모두 차의 열쇠이고, 비면 없는 것이다 */
@@ -45,7 +48,7 @@ const NOWHERE: Visitor = { home: '', own: '', barred: '' };
 export class Camp {
   readonly #site: Campsite;
   #parked: ReadonlyMap<string, Parked> = new Map();
-  /** 자리가 바뀌었는지 견주는 글 */
+  /** 자리나 가구가 바뀌었는지 견주는 글 */
   #drawn = '';
   #street: Ground;
   readonly #homes = new Map<string, Home>();
@@ -68,17 +71,20 @@ export class Camp {
     return this.#homes.get(key);
   }
 
-  /** 차들이 바뀌었을 때, 또는 틱마다 부른다. 자리가 그대로면 아무 일도 하지 않는다 */
+  /** 차들이 바뀌었을 때, 또는 틱마다 부른다. 자리와 가구가 그대로면 아무 일도 하지 않는다 */
   update(parked: Iterable<readonly [key: string, camper: Parked]>): void {
     this.#parked = new Map(parked);
-    const drawn = Array.from(this.#parked, ([key, { spot }]) => `${key}:${spot}`).join(' ');
+    const drawn = Array.from(this.#parked, ([key, { spot, layout }]) => `${key}:${spot}:${layout}`).join('|');
     if (drawn === this.#drawn) return;
     this.#drawn = drawn;
     this.#homes.clear();
     const blocks: Block[] = [...this.#site.street.blocks];
-    for (const [key, { spot }] of this.#parked) {
+    for (const [key, { spot, layout }] of this.#parked) {
       const x = this.xOf(spot);
-      this.#homes.set(key, { id: key, ...floorplan(FIRST_HOME, x) });
+      this.#homes.set(key, {
+        id: key,
+        ...floorplan(layout === undefined ? FIRST_HOME : layoutFrom(layout), x),
+      });
       if (spot !== LOT) blocks.push(...homeBlocks(x));
     }
     this.#street = { ...this.#site.street, blocks };

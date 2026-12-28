@@ -47,6 +47,8 @@ export const Camper = schema(
     spot: t.int8(),
     /** `ACCESS`의 번호 */
     access: t.uint8(),
+    /** `layoutCode`로 적은 가구 */
+    layout: t.string(),
   },
   'Camper',
 );

@@ -129,7 +129,7 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 | `interact {targetId}` | 거리 1.8m, 상태 |
 | `fish.cast / fish.tension / fish.end` | 장력 기록이 가능한 값인지, 최소 시간 |
 | `craft / cook {recipe}` | 재료, 작업대 거리 |
-| `furniture.place / move / remove` | 주인, 격자, 겹침, 문까지 통로 |
+| `place {opId, item, from, column, row, turn}`, `move {id, column, row, turn}`, `remove {opId, id}` | 자기 차 안인지, 격자, 겹침, 문과 모든 바닥 가구까지의 통로, 그 자리의 사람. `stow`와 몫을 나눠 5초 30번. 규칙은 `shared/layout.ts`의 `trouble` 하나다 |
 | `items` | 없음. 가방과 창고에 든 것을 답한다 |
 | `stow {opId, item, qty, to}` | 차 안인지, 잔량, 5초 30번. 가방과 창고 사이로 옮기고, DB가 받아들인 뒤의 가방과 창고를 답한다 |
 | `box.put / box.take` | 거리, 잔량 |
@@ -167,7 +167,7 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 | `characters` | id, account_id UNIQUE, name UNIQUE, look jsonb, zone_id, x, z, status, lease_owner, lease_epoch |
 | `campers` | id, character_id UNIQUE, zone_id, status, paint jsonb, exterior jsonb, access, lease_owner, lease_epoch |
 | `item_stacks` | id, owner_kind(`bag`/`storage`/`sharebox`), owner_id, item_id, qty CHECK > 0, UNIQUE(owner_kind, owner_id, item_id) |
-| `furniture_placed` | id, camper_id, kind, gx, gy, layer, rot, tint |
+| `furniture` | id, camper_id, kind, at_column, at_row, turn. 층은 가구의 종류가 정한다. 색(tint)은 도색을 만들 때 더한다 |
 | `planters` | furniture_id, crop, planted_at, watered_at |
 | `discoveries` | character_id, kind, ref_id, first_at |
 | `item_ledger` | op_id + line PK, character_id(부탁한 사람), owner_kind, owner_id, item_id, delta, reason, at. 주인까지 적어 가방과 창고를 따로 대조한다 |

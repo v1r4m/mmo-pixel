@@ -9,6 +9,7 @@ import type {
   Holdings,
   ItemReply,
   PersonReply,
+  Piece,
   Said,
 } from '@caravan/shared';
 import {
@@ -20,11 +21,14 @@ import {
   commandOf,
   copyBody,
   EMOTES,
+  FURNITURE,
+  floorplan,
   free,
   HOLD,
   lookCode,
   MOST,
   MoveInput,
+  moved,
   OWNER,
   Player,
   REPORT_REASONS,
@@ -32,6 +36,7 @@ import {
   standing,
   TAKEN,
   TICK_RATE,
+  Walk,
   ZoneState,
 } from '@caravan/shared';
 import type { Client } from '@colyseus/core';
@@ -39,6 +44,7 @@ import { ErrorCode, matchMaker, Room, ServerError } from '@colyseus/core';
 import { StateView } from '@colyseus/schema';
 import { z } from 'zod';
 import type { Arrival, Passport } from '../services/characters.ts';
+import type { Arranged, Arranging } from '../services/home.ts';
 import type { Actor, Applied, Stowing } from '../services/items.ts';
 import type { Lease, Place } from '../services/leases.ts';
 import type { Report } from '../services/social.ts';
@@ -72,6 +78,12 @@ const StowMessage = z.object({
   to: z.enum(STORES),
 });
 
+const SPOT = { column: z.int(), row: z.int(), turn: z.literal([0, 1, 2, 3]) };
+const KINDS = ITEM_IDS.filter((id) => Object.hasOwn(FURNITURE, id));
+const PlaceMessage = z.object({ opId: z.uuid(), item: z.enum(KINDS), from: z.enum(STORES), ...SPOT });
+const MoveMessage = z.object({ id: z.int32().min(1), ...SPOT });
+const RemoveMessage = z.object({ opId: z.uuid(), id: z.int32().min(1) });
+
 /** 신고에 붙일 수 있게 들고 있는 말의 수와 시간, ms */
 const RECALL = { lines: 10, ms: 10 * 60_000 };
 /** 나간 사람도 이만큼은 신고할 수 있다, ms */
@@ -104,6 +116,8 @@ interface Seat {
   /** 마지막으로 저장한 자리와, 차례로 줄 선 저장 */
   kept: Place;
   saving: Promise<void>;
+  /** 차례로 줄 선 가구의 일. 앞의 것이 늦게 닿아 새 배치를 덮지 않게 한다 */
+  arranging: Promise<unknown>;
   readonly paces: { readonly talk: Pace; readonly ask: Pace; readonly report: Pace; readonly stow: Pace };
   /** 최근에 한 말과 그것을 들은 사람들 */
   said: { readonly at: number; readonly text: string; readonly heard: ReadonlySet<string> }[];
@@ -116,6 +130,8 @@ export interface Desk {
   fileReport(report: Report): Promise<void>;
   holdingsOf(who: Actor): Promise<Holdings>;
   stow(who: Actor, what: Stowing): Promise<Applied>;
+  layoutOf(camperId: string): Promise<Piece[]>;
+  arrange(who: Actor, what: Arranging): Promise<Arranged>;
   /** 권한을 잃었으면 false */
   setAccess(who: Actor, access: Access): Promise<boolean>;
   claimLease(characterId: string, owner: string): Promise<Lease>;
@@ -181,6 +197,9 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     report: ({ sessionId }: Client, message: unknown) => this.#report(sessionId, message),
     items: ({ sessionId }: Client) => this.#items(sessionId),
     stow: ({ sessionId }: Client, message: unknown) => this.#stow(sessionId, message),
+    place: ({ sessionId }: Client, message: unknown) => this.#arrange(sessionId, 'place', message),
+    move: ({ sessionId }: Client, message: unknown) => this.#arrange(sessionId, 'move', message),
+    remove: ({ sessionId }: Client, message: unknown) => this.#arrange(sessionId, 'remove', message),
     access: ({ sessionId }: Client, message: unknown) => this.#access(sessionId, message),
     kick: ({ sessionId }: Client, message: unknown) => this.#kick(sessionId, message),
   };
@@ -228,6 +247,8 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     if (!this.#land || !this.#camp || !this.desk) throw new Error('지역이나 저장소가 정해지지 않은 방이다');
     const { id, name, look } = character;
     const lease = await this.desk.claimLease(id, this.roomId);
+    // 권한을 가져온 뒤에 읽는다. 옛 방이 하던 일은 그 전에 모두 끝나 있다
+    const layout = await this.desk.layoutOf(camper.id);
     // 기다리는 사이에 더 늦은 접속이 권한을 가져갔다
     if ((this.#news.get(id) ?? 0) > lease.epoch) throw new ServerError(TAKEN, 'taken');
     const player = new Player();
@@ -238,7 +259,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
       this.#evict(...before);
     } else copyBody(player, bodyOf(this.#arrival(this.#land, lease)));
     void this.presence.publish(LEASES, { id, epoch: lease.epoch, room: this.roomId });
-    player.own = this.#camp.arrive({ id, name, access: camper.access });
+    player.own = this.#camp.arrive({ id, name, access: camper.access, layout });
     player.barred = this.#camp.barredFrom(id);
     player.name = name;
     player.look = lookCode(look);
@@ -256,6 +277,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
       yielded: false,
       kept: lease,
       saving: Promise.resolve(),
+      arranging: Promise.resolve(),
       paces: {
         talk: new Pace(CHAT.burst, CHAT.window),
         ask: new Pace(...ASKS),
@@ -503,7 +525,71 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     return BAD;
   }
 
-  /** 창고는 자기 차 안에서만 연다 */
+  /** 가구를 놓고 옮기고 치운다. 배치의 규칙은 저장소가 최신 배치로 따지고, 방은 사람만 살핀다 */
+  async #arrange(sessionId: string, act: Arranging['act'], message: unknown): Promise<ItemReply> {
+    const seat = this.#seats.get(sessionId);
+    const what = arrangingOf(act, message);
+    if (!seat || !what) return BAD;
+    if (!seat.paces.stow.take(performance.now())) return FAST;
+    const done = seat.arranging.then(() => this.#rearrange(sessionId, seat, what));
+    seat.arranging = done.catch(() => {});
+    return done;
+  }
+
+  async #rearrange(sessionId: string, seat: Seat, what: Arranging): Promise<ItemReply> {
+    const [camp, { desk }] = [this.#camp, this];
+    // 줄을 선 사이에 나갔거나 문밖으로 나섰을 수 있다
+    if (!camp || !desk || this.#seats.get(sessionId) !== seat) return BAD;
+    if (!this.reachesStorage(seat.player)) return { ok: false, reason: 'far' };
+    const { own } = seat.player;
+    if (this.#crowded(camp, own, what)) return { ok: false, reason: 'person' };
+    const done = await desk.arrange(actorOf(seat), what);
+    const still = this.#seats.get(sessionId) === seat;
+    if (!done.ok) {
+      if (done.reason !== 'lost') return { ok: false, reason: done.reason };
+      if (still) this.#evict(sessionId, seat);
+      return BAD;
+    }
+    // 그사이 새 접속이 왔으면 그쪽이 읽은 배치가 맞다
+    if (still) {
+      camp.furnish(own, done.layout);
+      this.#untangle(camp, own);
+    }
+    return { ok: true, ...(await desk.holdingsOf(actorOf(seat))) };
+  }
+
+  /** 새로 놓일 자리에 사람이 서 있거나, 놓으면 갇히는지 */
+  #crowded(camp: Campground, key: string, what: Arranging): boolean {
+    if (what.act === 'remove') return false;
+    const { column, row, turn } = what;
+    const now = camp.layoutOf(key);
+    const next =
+      what.act === 'place'
+        ? [...now, { id: 0, kind: what.item, column, row, turn }]
+        : (moved(now, what.id, what) ?? now);
+    return this.#caught(camp, key, next).length > 0;
+  }
+
+  /** 이 배치에서 가구에 끼이거나 문으로 나갈 수 없는 사람들. 문을 지나는 사람은 스스로 걷는다 */
+  #caught(camp: Campground, key: string, layout: readonly Piece[]): Player[] {
+    const spot = this.state.campers.get(key)?.spot;
+    const inside = Array.from(this.#seats.values(), ({ player }) => player).filter(
+      (player) => player.home === key && player.within === 1 && player.way === 0,
+    );
+    if (spot === undefined || !inside.length) return [];
+    const walk = new Walk(floorplan(layout, camp.xOf(spot)));
+    return inside.filter(({ x, z }) => !walk.has(x, z));
+  }
+
+  /** 저장하는 사이에 그 자리로 걸어 들어간 사람은 문 안쪽으로 비킨다 */
+  #untangle(camp: Campground, key: string): void {
+    const door = camp.home(key)?.door;
+    if (!door) return;
+    for (const player of this.#caught(camp, key, camp.layoutOf(key)))
+      copyBody(player, bodyOf(standing(door.x, door.inside, player.heading, door.floor, 1, key)));
+  }
+
+  /** 창고와 가구는 자기 차 안에서만 만진다 */
   protected reachesStorage(player: Player): boolean {
     return indoors(player) && player.home === player.own;
   }
@@ -587,6 +673,15 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
       if (inputs.size > CATCH_UP) inputs.take(inputs.size - CATCH_UP);
     }
   }
+}
+
+function arrangingOf(act: Arranging['act'], message: unknown): Arranging | undefined {
+  const what = {
+    place: () => PlaceMessage.transform((m) => ({ act: 'place', ...m }) as const).safeParse(message),
+    move: () => MoveMessage.transform((m) => ({ act: 'move', ...m }) as const).safeParse(message),
+    remove: () => RemoveMessage.transform((m) => ({ act: 'remove', ...m }) as const).safeParse(message),
+  }[act]();
+  return what.data;
 }
 
 const actorOf = ({ id, camperId, epoch }: Seat): Actor => ({ characterId: id, camperId, epoch });

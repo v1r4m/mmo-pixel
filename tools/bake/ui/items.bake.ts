@@ -155,14 +155,6 @@ const ICONS: Readonly<Record<ItemId, (fill: Fill) => void>> = {
     fill(20, 17, 2, 5, R.wood, 5);
     fill(6, 17, 1, 3, R.wood, 2);
     fill(17, 17, 1, 3, R.wood, 2);
-    // 머그잔과 국수 그릇
-    fill(5, 8, 3, 4, R.tarpRed, 5);
-    fill(5, 8, 3, 1, R.tarpRed, 8);
-    fill(8, 9, 1, 2, R.tarpRed, 4);
-    fill(12, 8, 7, 1, R.leaf, 7);
-    fill(14, 7, 3, 1, R.sun, 7);
-    fill(12, 9, 7, 2, R.tile, 7);
-    fill(13, 11, 5, 1, R.tile, 5);
   },
   chest(fill) {
     fill(2, 6, 20, 6, R.signOlive, 6);
@@ -182,6 +174,68 @@ const ICONS: Readonly<Record<ItemId, (fill: Fill) => void>> = {
     fill(10, 11, 4, 5, R.sun, 6);
     fill(10, 11, 4, 1, R.sun, 8);
     fill(11, 13, 2, 2, R.sun, 1);
+  },
+  globe(fill) {
+    // 놋쇠 테에 끼운 공과 나무 받침
+    fill(15, 3, 3, 2, R.sun, 6);
+    fill(18, 5, 2, 9, R.sun, 6);
+    fill(15, 14, 3, 2, R.sun, 4);
+    fill(7, 3, 8, 13, R.paint, 5);
+    fill(5, 5, 12, 9, R.paint, 5);
+    fill(4, 7, 14, 5, R.paint, 5);
+    fill(7, 4, 4, 2, R.paint, 7);
+    fill(6, 6, 5, 3, R.leaf, 6);
+    fill(8, 9, 3, 3, R.leaf, 5);
+    fill(13, 8, 4, 4, R.leaf, 5);
+    fill(13, 7, 2, 1, R.leaf, 6);
+    fill(7, 14, 7, 2, R.paint, 3);
+    fill(10, 16, 2, 3, R.wood, 5);
+    fill(6, 19, 10, 2, R.wood, 6);
+    fill(6, 21, 10, 1, R.wood, 3);
+  },
+  radio(fill) {
+    fill(18, 1, 1, 7, R.zinc, 7);
+    fill(2, 8, 20, 12, R.wood, 5);
+    fill(2, 8, 20, 1, R.wood, 7);
+    fill(2, 19, 20, 1, R.wood, 3);
+    // 스피커의 그물과 불 켜진 눈금판
+    fill(4, 10, 8, 8, R.wood, 1);
+    for (let j = 0; j < 4; j++)
+      for (let i = 0; i < 4; i++) fill(4 + i * 2 + (j % 2), 10 + j * 2, 1, 1, R.wood, 4);
+    fill(14, 10, 6, 3, R.lit, 7);
+    fill(16, 10, 1, 3, R.tarpRed, 5);
+    fill(14, 15, 2, 2, R.tarpCream, 7);
+    fill(18, 15, 2, 2, R.tarpCream, 7);
+    fill(4, 20, 2, 1, R.frame, 3);
+    fill(18, 20, 2, 1, R.frame, 3);
+  },
+  tea(fill) {
+    // 머그잔과 풀잎을 올린 국수 그릇
+    fill(2, 9, 6, 10, R.tarpRed, 5);
+    fill(2, 9, 6, 1, R.tarpRed, 8);
+    fill(2, 10, 1, 8, R.tarpRed, 7);
+    fill(8, 11, 1, 1, R.tarpRed, 5);
+    fill(9, 11, 1, 5, R.tarpRed, 4);
+    fill(8, 15, 1, 1, R.tarpRed, 4);
+    fill(12, 8, 9, 2, R.leaf, 6);
+    fill(14, 7, 4, 1, R.sun, 7);
+    fill(11, 10, 12, 3, R.tile, 7);
+    fill(12, 13, 10, 3, R.tile, 6);
+    fill(14, 16, 6, 3, R.tile, 4);
+    fill(4, 5, 1, 2, R.tile, 5);
+    fill(5, 3, 1, 2, R.tile, 4);
+  },
+  cards(fill) {
+    // 엽서 석 장
+    const card = (x: number, y: number, ramp: Ramp): void => {
+      fill(x, y, 11, 9, R.tarpCream, 7);
+      fill(x + 1, y + 1, 9, 4, ramp, 6);
+      fill(x + 1, y + 5, 9, 3, ramp, 3);
+    };
+    card(1, 3, R.signNavy);
+    card(12, 6, R.leaf);
+    card(5, 13, R.tarpRed);
+    fill(14, 7, 2, 2, R.sun, 7);
   },
 };
 

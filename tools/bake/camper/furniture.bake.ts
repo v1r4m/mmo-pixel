@@ -1,4 +1,4 @@
-/** 가구 8종과 붙박이. 부분마다 앞면, 윗면, 옆면을 한 장에 모은다. 자리는 shared/furniture.ts가 정한다 */
+/** 가구와 붙박이. 부분마다 앞면, 윗면, 옆면을 한 장에 모은다. 자리는 shared/furniture.ts가 정한다 */
 import { FURNITURE_PARTS, FURNITURE_SHEET_HEIGHT, FURNITURE_SHEET_WIDTH } from '@caravan/shared';
 import { defineAsset } from '../kit/asset.ts';
 import type { Ramp } from '../kit/pixelcore.ts';
@@ -170,7 +170,7 @@ const FACES: Readonly<Record<string, Faces>> = {
   },
   'bed.cat': { front: cat },
   'shelf.case': { front: books, top: (x, z) => wood(x, z, 2), side: plainSide(R.wood, 0) },
-  'shelf.globe': {
+  'globe.ball': {
     front(x, y) {
       const r = Math.hypot(x - 7.5, y - 8);
       if (r < 5.2) {
@@ -246,7 +246,7 @@ const FACES: Readonly<Record<string, Faces>> = {
     top: (x, z, [w, , d]) => ({ ramp: R.tile, step: box(x, z, w, d) === 0 ? 7 : 5, rough: 0.5 }),
     side: plainSide(R.tile, 0, 0.4),
   },
-  'fridge.radio': {
+  'radio.box': {
     front(x, y) {
       if (x === 13 && y >= 9) return { ramp: R.zinc, step: 7, height: 1, rough: 0.3 };
       const edge = box(x, y, 15, 9, 0, 0);
@@ -385,7 +385,7 @@ const FACES: Readonly<Record<string, Faces>> = {
     top: (x, z, [w, , d]) => wood(x, z, box(x, z, w, d) === 0 ? 3 : z % 6 === 5 ? 0 : 2, 21),
     side: (_z, y) => ({ ramp: R.wood, step: y ? 7 : 4, rough: 0.5 }),
   },
-  'table.meal': {
+  'tea.set': {
     // 김 나는 머그와 그릇, 펼친 책
     front(x, y) {
       if (y < 5 && x >= 1 && x <= 5)
@@ -396,6 +396,22 @@ const FACES: Readonly<Record<string, Faces>> = {
       return y >= 4 && y < 6 && Math.abs(x - 13.5) < 4 - (y - 4) * 2
         ? { ramp: R.leaf, step: x % 2 ? 7 : 5, height: 2, rough: 0.8 }
         : null;
+    },
+  },
+  'cards.three': {
+    // 집게로 붙인 엽서 석 장: 바다, 노을, 숲
+    front(x, y) {
+      const cards = [
+        [0, 2, R.signNavy],
+        [10, 0, R.tarpRed],
+        [18, 4, R.leaf],
+      ] as const;
+      for (const [left, low, ramp] of cards) {
+        const edge = box(x, y, 9, 7, left, low);
+        if (edge === 0) return { ramp: R.tarpCream, step: 7, height: 1, rough: 0.8 };
+        if (edge > 0) return { ramp, step: y - low > 3 ? 6 : 3, height: 1, rough: 0.6 };
+      }
+      return null;
     },
   },
   'chest.box': {

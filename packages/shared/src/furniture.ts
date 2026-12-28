@@ -18,13 +18,18 @@ export interface Part {
 }
 
 export interface Furniture {
-  /** 바닥에서 차지하는 칸 */
+  /** 놓는 곳: 바닥, 뒷벽, 다른 가구의 위 */
+  readonly on: 'floor' | 'wall' | 'top';
+  /** 바닥에서 차지하는 칸. 벽에 거는 것은 폭과 높이다 */
   readonly cells: readonly [w: number, d: number];
+  /** 위에 물건을 올릴 수 있으면 그 높이 */
+  readonly top?: number;
   readonly parts: Readonly<Record<string, Part>>;
 }
 
 export const FURNITURE = {
   bed: {
+    on: 'floor',
     cells: [9, 5],
     parts: {
       head: { at: [0, 0, 0], size: [4, 30, 40] },
@@ -34,13 +39,15 @@ export const FURNITURE = {
     },
   },
   shelf: {
+    on: 'floor',
     cells: [3, 2],
+    top: 58,
     parts: {
       case: { at: [0, 0, 0], size: [24, 58, 14] },
-      globe: { at: [4, 58, 8], size: [16, 14, 0] },
     },
   },
   stove: {
+    on: 'floor',
     cells: [7, 3],
     parts: {
       base: { at: [0, 0, 0], size: [56, 26, 22] },
@@ -50,13 +57,15 @@ export const FURNITURE = {
     },
   },
   fridge: {
+    on: 'floor',
     cells: [3, 3],
+    top: 50,
     parts: {
       body: { at: [1, 0, 0], size: [22, 50, 22] },
-      radio: { at: [4, 50, 12], size: [16, 14, 0] },
     },
   },
   lamp: {
+    on: 'floor',
     cells: [1, 1],
     parts: {
       pole: { at: [3, 0, 3], size: [2, 38, 2] },
@@ -64,6 +73,7 @@ export const FURNITURE = {
     },
   },
   sofa: {
+    on: 'floor',
     cells: [5, 3],
     parts: {
       rest: { at: [0, 0, 0], size: [40, 29, 8] },
@@ -74,26 +84,60 @@ export const FURNITURE = {
     },
   },
   table: {
+    on: 'floor',
     cells: [4, 2],
+    top: 15,
     parts: {
       behind: { at: [2, 0, 2], size: [28, 13, 0] },
       legs: { at: [2, 0, 14], size: [28, 13, 0] },
       board: { at: [0, 13, 0], size: [32, 2, 16] },
-      meal: { at: [7, 15, 8], size: [20, 11, 0] },
     },
   },
   chest: {
+    on: 'floor',
     cells: [3, 2],
+    top: 13,
     parts: {
       box: { at: [0, 0, 1], size: [24, 13, 14] },
     },
   },
+  globe: {
+    on: 'top',
+    cells: [2, 1],
+    parts: {
+      ball: { at: [0, 0, 0], size: [16, 14, 0] },
+    },
+  },
+  radio: {
+    on: 'top',
+    cells: [2, 1],
+    parts: {
+      box: { at: [0, 0, 4], size: [16, 14, 0] },
+    },
+  },
+  tea: {
+    on: 'top',
+    cells: [3, 1],
+    parts: {
+      set: { at: [0, 0, 0], size: [20, 11, 0] },
+    },
+  },
+  cards: {
+    on: 'wall',
+    cells: [4, 2],
+    parts: {
+      three: { at: [4, 1, 1], size: [27, 11, 0] },
+    },
+  },
 } as const satisfies Record<string, Furniture>;
 export type FurnitureKind = keyof typeof FURNITURE;
+/** 좁은 형 대신 `Furniture`로 읽는다 */
+export const furnitureOf = (kind: FurnitureKind): Furniture => FURNITURE[kind];
 
 /** 차에 붙어 있어 옮길 수 없는 것 */
 export const FIXTURES = {
   cab: {
+    on: 'floor',
     cells: [6, 12],
     parts: {
       dash: { at: [22, 0, 0], size: [14, 27, 92] },
@@ -104,6 +148,7 @@ export const FIXTURES = {
     },
   },
   loft: {
+    on: 'floor',
     cells: [3, 12],
     parts: {
       board: { at: [0, 0, 0], size: [27, 3, 54] },
@@ -116,10 +161,13 @@ const ALL: Readonly<Record<string, Furniture>> = { ...FURNITURE, ...FIXTURES };
 
 export interface Seat {
   readonly kind: FurnitureKind;
-  /** 왼쪽 뒤 칸 */
+  /** 왼쪽 뒤 칸. 벽에 거는 것의 row는 바닥에서 위로 센다 */
   readonly column: number;
   readonly row: number;
+  /** 위에서 보아 시계 방향으로 돌린 횟수. 없으면 0이고 앞을 본다 */
+  readonly turn?: Turn;
 }
+export type Turn = 0 | 1 | 2 | 3;
 
 /** 처음 받는 차의 배치 */
 export const FIRST_HOME: readonly Seat[] = [
@@ -131,6 +179,10 @@ export const FIRST_HOME: readonly Seat[] = [
   { kind: 'sofa', column: 22, row: 0 },
   { kind: 'table', column: 22, row: 5 },
   { kind: 'chest', column: 9, row: 4 },
+  { kind: 'globe', column: 9, row: 1 },
+  { kind: 'radio', column: 20, row: 1 },
+  { kind: 'tea', column: 23, row: 6 },
+  { kind: 'cards', column: 18, row: 8 },
 ];
 
 export interface Placed extends Part {
