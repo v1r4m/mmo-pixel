@@ -10,6 +10,8 @@ export interface Stage {
   readonly scene: Scene;
   /** 처음 보는 곳 */
   readonly focus: Point;
+  /** 내려보는 각, 도. 구역마다 다르다. 비우면 20 */
+  readonly pitch?: number;
   readonly air?: Air;
   readonly lamps?: LampPool;
   readonly fog?: FogSource;

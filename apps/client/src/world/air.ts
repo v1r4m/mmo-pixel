@@ -114,6 +114,8 @@ export interface Weathering {
   readonly fog: Color;
   readonly density: number;
   readonly grade: Grade;
+  /** 구름이 덮은 정도, 0..1. 별과 빛줄기가 사라진다 */
+  readonly cover: number;
 }
 
 export function weatherAt(hour: number, weather: Weather): Weathering {
@@ -135,6 +137,7 @@ export function weatherAt(hour: number, weather: Weather): Weathering {
     fog: blend(a.fog, b.fog),
     density: mix(a.density, b.density) * THICKER[weather],
     grade: blendGrade(a.grade, b.grade, f),
+    cover: 1 - VEIL[weather],
   };
 }
 

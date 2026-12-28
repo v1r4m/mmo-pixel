@@ -9,7 +9,6 @@ export const FOV_DEG = 28;
 export const PITCH_DEG = 20;
 
 const HALF_FOV = Math.tan(((FOV_DEG / 2) * Math.PI) / 180);
-const PITCH = Math.tan((PITCH_DEG * Math.PI) / 180);
 
 export interface Point {
   readonly x: number;
@@ -43,8 +42,12 @@ export function onTexels({ x, y, z }: Point): Point {
   };
 }
 
-/** @param zoom 배율에 더하는 정수. 실내는 1 */
-export function computeLens(width: number, height: number, focus: Point, zoom = 0): Lens {
+/**
+ * @param zoom 배율에 더하는 정수. 실내는 1
+ * @param pitch 내려보는 각, 도. 하늘과 먼 도시가 보이는 구역은 낮춘다
+ */
+export function computeLens(width: number, height: number, focus: Point, zoom = 0, pitch = PITCH_DEG): Lens {
+  const drop = Math.tan((pitch * Math.PI) / 180);
   const scale = texelScale(height) + zoom;
   const pixelsPerMeter = TEXELS_PER_METER * scale;
   const distance = height / 2 / HALF_FOV / pixelsPerMeter;
@@ -56,7 +59,7 @@ export function computeLens(width: number, height: number, focus: Point, zoom = 
     scale,
     center,
     focus: at,
-    position: { x: at.x, y: at.y + distance * PITCH, z: at.z + distance },
-    offset: [width / 2 - center[0], height / 2 - center[1] + distance * PITCH * pixelsPerMeter],
+    position: { x: at.x, y: at.y + distance * drop, z: at.z + distance },
+    offset: [width / 2 - center[0], height / 2 - center[1] + distance * drop * pixelsPerMeter],
   };
 }

@@ -75,8 +75,8 @@ export async function createWater(params: Params): Promise<Stage> {
   // 앞의 실루엣
   set.steel(0.14, 12, 0.14, [-8.3, 5.5, 6.6]);
   set.steel(1.8, 0.1, 0.1, [-8.3, 8.6, 6.6]);
-  set.wire(26, [0, 8.7, 6.6]);
-  set.wire(26, [0, 8.45, 6.6]);
+  set.wire(26, [0, 8.85, 6.6], 0.12);
+  set.wire(26, [0, 8.6, 6.6], 0.12);
 
   set.lamp(
     0xffb35c,

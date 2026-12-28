@@ -33,6 +33,7 @@ import type { Grade } from '../world/grade.ts';
 import { bakeLut, LUT_SIZE } from '../world/grade.ts';
 import { clock } from './clock.ts';
 import type { FogSource, Sightline } from './fog.ts';
+import { backdrop } from './fog.ts';
 
 /** 화면의 크기, 물리 픽셀. 프레임마다 맞춘다 */
 export const screenPixels = uniform(new Vector2(1, 1));
@@ -73,7 +74,7 @@ const NEAR = [2.6, 4.2] as const;
  */
 export function focusOn({ there }: Sightline, focusZ: Node<'float'>) {
   const away = focusZ.sub(there.z);
-  const behind = smoothstep(FAR[0], FAR[1], away);
+  const behind = smoothstep(FAR[0], FAR[1], away).mul(backdrop(there.z, 0));
   // 발밑에서 이어지는 바닥은 또렷하게 둔다. 흐려지는 것은 앞에 선 기둥과 전선이다
   const before = smoothstep(NEAR[0], NEAR[1], away.negate()).mul(smoothstep(0.3, 1.2, there.y));
   return { behind, before };
@@ -144,7 +145,17 @@ export class Rays {
       .div(STEPS)
       .mul(length)
       .mul(density * RAYS);
-    return vec4(vec3(amount.negate().exp().oneMinus()), 1);
+    // 원경판 앞의 공기는 끝이 없어 빛이 끝없이 쌓인다. 도시가 지워지지 않게 줄인다
+    return vec4(
+      vec3(
+        amount
+          .negate()
+          .exp()
+          .oneMinus()
+          .mul(backdrop(eye.z.add(way.z.mul(far)), 0.2)),
+      ),
+      1,
+    );
   }
 }
 

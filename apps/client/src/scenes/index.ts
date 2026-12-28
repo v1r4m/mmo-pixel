@@ -1,5 +1,6 @@
 import { createLights } from './lights.ts';
 import { createMaterials } from './materials.ts';
+import { createOverlook } from './overlook.ts';
 import { createPeople } from './people.ts';
 import { createSigns } from './signs.ts';
 import type { StageFactory } from './stage.ts';
@@ -10,6 +11,7 @@ import { createWater } from './water.ts';
 export const STAGES: Readonly<Record<string, StageFactory>> = {
   lights: createLights,
   materials: createMaterials,
+  overlook: createOverlook,
   people: createPeople,
   signs: createSigns,
   studio: createStudio,

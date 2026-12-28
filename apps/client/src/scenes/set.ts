@@ -9,6 +9,9 @@ import { bakedMaterial, loadBakedMaps } from '../engine/textures.ts';
 import type { Wetness } from '../engine/wet.ts';
 import { Mirror, mirrored } from '../engine/wet.ts';
 import { Air } from '../world/air.ts';
+import type { Floor, Vent } from '../world/weather.ts';
+import { createRain, createSplashes, createSteam } from '../world/weather.ts';
+import { createWire } from '../world/wires.ts';
 import type { Stage } from './stage.ts';
 
 type Vec = readonly [x: number, y: number, z: number];
@@ -18,11 +21,16 @@ export class StageSet<Id extends string> {
   readonly scene = new Scene();
   readonly air: Air;
   readonly #mirror: Mirror | undefined;
+  readonly #raining: boolean;
+  readonly #floors: Floor[] = [];
+  readonly #vents: Vent[] = [];
+  #wires = 0;
   readonly #materials: Readonly<Record<Id, Material>>;
   readonly #steel = new MeshStandardNodeMaterial({ color: 0x3a3f50, roughness: 0.6 });
 
   private constructor(materials: Readonly<Record<Id, Material>>, { hour, weather }: Params, mirror?: Mirror) {
     this.#mirror = mirror;
+    this.#raining = weather === 'rain';
     if (mirror) this.scene.add(mirror.target);
     this.#materials = materials;
     this.air = new Air(hour, weather);
@@ -52,6 +60,7 @@ export class StageSet<Id extends string> {
     const mesh = this.#add(new Mesh(box(w, h, d, x), this.#materials[id]), [x, y + h / 2, z - d / 2]);
     // 젖은 바닥은 거울 자신이라 비출 수 없다
     if (id !== 'asphalt' && id !== 'paver') mirrored(mesh);
+    else this.#rainedOn(w, d, x, y + h, z);
   }
 
   /** 앞 가장자리가 z인 바닥 */
@@ -60,6 +69,7 @@ export class StageSet<Id extends string> {
     mesh.rotation.x = -Math.PI / 2;
     this.#add(mesh, [x, y, z - d / 2]);
     mesh.castShadow = false;
+    this.#rainedOn(w, d, x, y, z);
   }
 
   /** 어두운 철물. 자리는 상자의 가운데 */
@@ -67,9 +77,16 @@ export class StageSet<Id extends string> {
     this.#add(new Mesh(box(w, h, d), this.#steel), at);
   }
 
-  /** 앞을 가로지르는 전선. 1텍셀보다 조금 굵어 그림자가 부서지므로 드리우지 않는다 */
-  wire(w: number, at: Vec): void {
-    this.#add(new Mesh(box(w, 0.04, 0.04), this.#steel), at).castShadow = false;
+  /** 바람에 흔들리는 전선. at은 묶인 두 끝의 가운데 */
+  wire(w: number, at: Vec, sag = 0.45): void {
+    const wire = createWire(w, sag, this.#wires++);
+    wire.position.set(...at);
+    this.scene.add(wire);
+  }
+
+  /** 김이 나오는 곳. late는 되풀이를 어긋나게 하는 초 */
+  steam(at: Vec, thick: number, late: number): void {
+    this.#vents.push({ at, thick, late });
   }
 
   /** 빛나는 등갓과 거기서 나오는 빛. offset은 등갓에서 빛까지. 빛이 없으면 이웃한 등의 빛에 얹힌다 */
@@ -90,8 +107,11 @@ export class StageSet<Id extends string> {
   }
 
   /** 장면을 다 지은 뒤 부른다. 안개는 fogFrom보다 뒤에만 낀다 */
-  finish(focus: Point, fogFrom: number, update: (t: number) => void): Stage {
+  async finish(focus: Point, fogFrom: number, update: (t: number) => void): Promise<Stage> {
     const lamps = new LampPool(this.scene);
+    const { now } = this.air;
+    if (this.#vents.length) this.scene.add(...(await createSteam(now, lamps, this.#vents)));
+    if (this.#raining) this.scene.add(createRain(now, lamps), ...createSplashes(now, lamps, this.#floors));
     this.scene.traverse((o) => {
       if (o instanceof Light) mirrored(o);
     });
@@ -105,6 +125,17 @@ export class StageSet<Id extends string> {
       fog: { color, density, lamps, from: fogFrom },
       update,
     };
+  }
+
+  /** 카메라가 보는 만큼만 물방울이 튄다 */
+  #rainedOn(w: number, d: number, x: number, y: number, z: number): void {
+    this.#floors.push({
+      left: x - w / 2,
+      right: x + w / 2,
+      back: Math.max(z - d, -8),
+      front: Math.min(z, 7),
+      y,
+    });
   }
 
   #add(mesh: Mesh, at: Vec): Mesh {

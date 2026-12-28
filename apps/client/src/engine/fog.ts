@@ -8,6 +8,7 @@ import {
   max,
   min,
   screenUV,
+  select,
   sqrt,
   uniform,
   uniformArray,
@@ -26,6 +27,12 @@ export interface FogSource {
   /** 안개가 시작되는 z. 이보다 앞은 맑다: 주인공이 흐려지지 않는다 */
   readonly from: number;
 }
+
+/** 이 뒤에는 원경판만 있다. 판은 스스로 안개에 잠겨 있고 도트가 보여야 하므로 안개와 심도를 약하게 건다 */
+export const BACKDROP_Z = -22.6;
+/** 원경판에 거는 안개와 심도의 비율 */
+export const backdrop = (z: Node<'float'>, share: number): Node<'float'> =>
+  select(z.lessThan(BACKDROP_Z), float(share), float(1));
 
 /** 등 둘레의 공기가 빛나는 정도 */
 const HAZE = 0.32;
@@ -49,7 +56,7 @@ export type Sightline = ReturnType<typeof sightline>;
 export function veilAt({ there }: Sightline, { density, from }: FogSource): Node<'float'> {
   const inFog = max(float(from).sub(there.z), 0);
   const low = min(there.y.max(0).mul(-0.09).exp(), 1).mul(0.6).add(0.4);
-  return inFog.mul(density).mul(low).negate().exp().oneMinus();
+  return inFog.mul(density).mul(low).negate().exp().oneMinus().mul(backdrop(there.z, 0.12));
 }
 
 /** 등 둘레에서 빛나는 공기. 부드러운 빛이라 절반 해상도로 그려도 된다 */

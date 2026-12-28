@@ -34,7 +34,29 @@ export interface Material {
   emis?: number;
 }
 
-export interface Pixelcore {
+/** 살아 있는 것을 그리는 붓. 김 같은 덩어리를 네모 조각으로 넘겨받는다 */
+export interface Batch {
+  style(style: unknown): Batch;
+  resetStyle(): Batch;
+  rectAt(x: number, y: number, w: number, h: number, color: number, cx: number, cy: number): void;
+}
+
+export interface Life {
+  add(kit: unknown): unknown;
+  update(dt: number, camera: { x: number; y: number }): void;
+  draw(batch: Batch, pass: number, camera: { x: number; y: number }): void;
+}
+
+interface Lobes {
+  createLobes(options: Record<string, unknown>): unknown;
+}
+
+interface Rise {
+  rise(options: Record<string, unknown>): unknown;
+}
+
+interface Core {
+  createLife(options: { loop: number }): Life;
   setFrame(w: number, h: number): unknown;
   resetMaterials(): void;
   PixelBuf: new (w: number, h: number) => PixelBuf;
@@ -55,4 +77,10 @@ export interface Pixelcore {
 // 경로를 변수로 두어 타입 검사가 원본 JS를 따라가지 않게 한다
 const load = async <T>(file: string): Promise<T> => (await import(join(ENGINE_DIR, file))) as T;
 
-export const px = await load<Pixelcore>('pixelcore.js');
+export type Pixelcore = Core & Lobes & Rise;
+
+export const px: Pixelcore = {
+  ...(await load<Core>('pixelcore.js')),
+  ...(await load<Lobes>('lobes.js')),
+  ...(await load<Rise>('lobes/rise.js')),
+};

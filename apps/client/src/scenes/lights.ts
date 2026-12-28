@@ -81,8 +81,8 @@ export async function createLights(params: Params): Promise<Stage> {
   set.steel(0.8, 0.06, 0.45, [8.1, 4.93, 4.95]);
   set.steel(0.06, 3.2, 0.06, [7.8, 6.4, 4.85]);
   set.steel(2.2, 0.12, 0.12, [8.1, 8.4, 4.7]);
-  set.wire(24, [0, 8.9, 4.6]);
-  set.wire(24, [0, 8.55, 4.6]);
+  set.wire(24, [0, 9.05, 4.6], 0.12);
+  set.wire(24, [0, 8.7, 4.6], 0.12);
 
   // 국숫집 안의 등. 이 장면에서 가장 따뜻하고, 사람의 그림자를 길로 늘인다
   for (const x of [5.2, 7]) {

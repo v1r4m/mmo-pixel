@@ -70,7 +70,13 @@ async function start(host: HTMLElement): Promise<void> {
     stage.air?.update(focus, all || drawn % 2 === 0);
     stage.lamps?.update(focus, all || drawn % 2 === 1);
     drawn++;
-    const lens = view.aim(QUALITY[tier].tiny ? onTexels(focus) : focus, size.width, size.height);
+    const lens = view.aim(
+      QUALITY[tier].tiny ? onTexels(focus) : focus,
+      size.width,
+      size.height,
+      0,
+      stage.pitch,
+    );
     picture.render(lens, size.width, size.height);
     return lens;
   };

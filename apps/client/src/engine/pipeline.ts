@@ -18,7 +18,14 @@ import {
   vec4,
 } from 'three/tsl';
 import type { Node, PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
-import { NearestFilter, NoToneMapping, RenderPipeline, SRGBColorSpace } from 'three/webgpu';
+import {
+  BlendMode,
+  MaterialBlending,
+  NearestFilter,
+  NoToneMapping,
+  RenderPipeline,
+  SRGBColorSpace,
+} from 'three/webgpu';
 import type { Air } from '../world/air.ts';
 import type { FogSource } from './fog.ts';
 import { inFn, lampHaze, sightline, veilAt } from './fog.ts';
@@ -92,7 +99,10 @@ export function createPicture(
   texture.minFilter = texture.magFilter = NearestFilter;
 
   if (view === 'final') {
-    scenePass.setMRT(mrt({ output, emissive }));
+    const targets = mrt({ output, emissive });
+    // 비와 김이 뒤에 있는 간판의 빛을 지우지 않게 발광 버퍼도 재질대로 섞는다
+    targets.setBlendMode('emissive', new BlendMode(MaterialBlending));
+    scenePass.setMRT(targets);
     const seen = scenePass.getTextureNode('output');
     if (!around) {
       // 공기가 없는 장면(텍셀 배율 검사)은 텍스처의 값을 그대로 내보낸다
@@ -135,7 +145,9 @@ export function createPicture(
         0.25,
         4,
       ) as unknown as Node<'vec4'>;
-      beams = drawn.rgb.mul(uniform(air.now.key)).mul(uniform(Math.min(1, air.now.power) * 0.75));
+      beams = drawn.rgb
+        .mul(uniform(air.now.key))
+        .mul(uniform(Math.min(1, air.now.power) * 0.75 * (1 - air.now.cover * 0.8)));
     }
 
     pipeline.outputColorTransform = false;
