@@ -1,3 +1,4 @@
+import type { PartyReply, SeatTicket } from '@caravan/shared';
 import { createRng, HOLD, TAKEN } from '@caravan/shared';
 import { within } from './join.ts';
 import type { ZoneLink } from './zone.ts';
@@ -18,14 +19,16 @@ const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(do
 export class Session {
   #link: ZoneLink;
   #standing: Standing = 'on';
-  readonly #rejoin: () => Promise<ZoneLink>;
+  readonly #rejoin: (seat?: SeatTicket) => Promise<ZoneLink>;
+  /** 다른 채널로 옮기는 중. 옛 접속이 끊기는 것은 당연하다 */
+  #moving = false;
   readonly #greet: (link: ZoneLink) => void;
   readonly #patience: number;
 
   /** greet는 새 접속마다 부른다. 말을 듣는 일 따위를 여기서 건다. patience는 다시 이으려 애쓰는 시간, ms */
   constructor(
     first: ZoneLink,
-    rejoin: () => Promise<ZoneLink>,
+    rejoin: (seat?: SeatTicket) => Promise<ZoneLink>,
     greet: (link: ZoneLink) => void,
     patience = HOLD * 1000,
   ) {
@@ -60,9 +63,33 @@ export class Session {
     }, ASK);
     void link.gone.then((code) => {
       clearInterval(timer);
-      if (code === TAKEN) this.#standing = 'taken';
+      if (link !== this.#link) return;
+      if (this.#moving) this.#standing = 'lost';
+      else if (code === TAKEN) this.#standing = 'taken';
       else void this.#again();
     });
+  }
+
+  /** 다른 채널에 있는 일행에게 간다. 옮기지 못하면 있던 곳에 남는다 */
+  async follow(name: string): Promise<PartyReply> {
+    const old = this.#link;
+    if (this.#moving || !old.alive) return { ok: false, reason: 'bad' };
+    this.#moving = true;
+    try {
+      const reply = await old.follow(name);
+      if (!reply.ok) return reply;
+      const next = await within(TRY, this.#rejoin(reply.seat));
+      this.#moving = false;
+      this.#watch(next);
+      return { ok: true };
+    } catch {
+      return { ok: false, reason: 'bad' };
+    } finally {
+      // 옛 접속까지 잃었으면 처음부터 다시 잇는다
+      const stranded = this.#moving && !old.alive;
+      this.#moving = false;
+      if (stranded) void this.#again();
+    }
   }
 
   async #again(): Promise<void> {

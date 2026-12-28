@@ -7,9 +7,11 @@ import type {
   Command,
   Emoted,
   Exterior,
+  FollowReply,
   Holding,
   Holdings,
   ItemReply,
+  Look,
   Mover,
   Paint,
   PartyReply,
@@ -47,6 +49,7 @@ import {
   partyCode,
   REPORT_REASONS,
   reaches,
+  SPARE_SEATS,
   STORES,
   settled,
   sitsAt,
@@ -57,7 +60,7 @@ import {
   ZoneState,
 } from '@caravan/shared';
 import type { Client } from '@colyseus/core';
-import { ErrorCode, matchMaker, Room, ServerError } from '@colyseus/core';
+import { ErrorCode, generateId, matchMaker, Room, ServerError } from '@colyseus/core';
 import { StateView } from '@colyseus/schema';
 import { z } from 'zod';
 import type { Arrival, Passport } from '../services/characters.ts';
@@ -89,6 +92,8 @@ const EmoteMessage = z.object({
 });
 const AboutMessage = z.object({ id: z.string().max(64) });
 const BlockMessage = AboutMessage.extend({ on: z.boolean() });
+/** 다른 채널에 있는 사람은 접속 번호를 모른다. 이름은 겹치지 않는다 */
+const FollowMessage = z.object({ name: z.string().max(40) });
 const AnswerMessage = AboutMessage.extend({ yes: z.boolean() });
 const KickMessage = AboutMessage;
 const RestMessage = z.object({ at: z.string().max(40) });
@@ -126,6 +131,7 @@ const SITS = [10, 5000] as const;
 interface Seat {
   readonly id: string;
   readonly camperId: string;
+  readonly look: Look;
   readonly player: Player;
   readonly client: Client;
   /** 이 방이 가진 권한의 번호 */
@@ -209,6 +215,10 @@ const finite = (value: number): number => (Number.isFinite(value) ? value : 0);
 /** 지역 하나의 한 채널. 이동은 모두 여기서 판정한다 */
 export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   override maxClients = CHANNEL_SIZE;
+  /** 정원 가운데 일행을 따라오는 사람의 몫 */
+  protected readonly spare: number = SPARE_SEATS;
+  /** 지금 예약하는 사람은 그 몫을 쓸 수 있다 */
+  #welcome = false;
   /** 정상은 초당 20개. 끊겼다 이어지면 몰려오므로 넉넉히 둔다. 빠르기는 `credit`이 막는다 */
   override maxMessagesPerSecond = 200;
   override state = new ZoneState();
@@ -252,6 +262,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     outfit: ({ sessionId }: Client, message: unknown) => this.#outfit(sessionId, message),
     invite: ({ sessionId }: Client, message: unknown) => this.#invite(sessionId, message),
     answer: ({ sessionId }: Client, message: unknown) => this.#answer(sessionId, message),
+    follow: ({ sessionId }: Client, message: unknown) => this.#follow(sessionId, message),
     part: ({ sessionId }: Client) => this.#part(sessionId),
     kick: ({ sessionId }: Client, message: unknown) => this.#kick(sessionId, message),
     rest: ({ sessionId }: Client, message: unknown) => this.#rest(sessionId, message),
@@ -275,6 +286,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
       if (this.#seats.size || this.clients.length) empty = performance.now();
       else if (performance.now() - empty > EMPTY) void this.disconnect();
       this.#tidy(camp);
+      this.#gate();
     }, 1000);
     void this.presence.subscribe(LEASES, this.#hearLease);
     this.clock.setInterval(() => {
@@ -295,7 +307,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
   override async onJoin(
     client: Client,
     _options: unknown,
-    { character, camper, blocked }: Passport,
+    { character, camper, blocked, beside }: Passport,
   ): Promise<void> {
     if (!this.#land || !this.#camp || !this.desk) throw new Error('지역이나 저장소가 정해지지 않은 방이다');
     const { id, name, look } = character;
@@ -313,7 +325,10 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
       // 새로 고침이나 다시 이은 것이다. 집 안이든 구르는 중이든 그대로 잇는다
       copyBody(player, before[1].player);
       this.#evict(...before);
-    } else copyBody(player, bodyOf(this.#arrival(this.#land, lease)));
+    } else {
+      const mate = beside === undefined ? undefined : this.#seatOf(beside);
+      copyBody(player, bodyOf(this.#arrival(this.#land, mate ? this.#placeOf(mate.player) : lease)));
+    }
     void this.presence.publish(LEASES, { id, epoch: lease.epoch, room: this.roomId });
     player.own = this.#camp.arrive({
       id,
@@ -331,6 +346,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     this.#seats.set(client.sessionId, {
       id,
       camperId: camper.id,
+      look,
       player,
       client,
       epoch: lease.epoch,
@@ -356,6 +372,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     client.view.add(player, OWNER);
     this.desk.parties.arrive(id, name, this.#post);
     this.#makeRoom(this.#camp);
+    this.#gate();
   }
 
   /** 저장해 둔 자리의 가장 가까운 빈 곳 */
@@ -377,6 +394,8 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
 
   override async onLeave({ sessionId, view }: Client): Promise<void> {
     view?.dispose();
+    // 다른 채널로 옮겨 가 이미 자리가 없는 사람도 정원에서는 지금 빠진다
+    this.#gate();
     const seat = this.#seats.get(sessionId);
     if (!seat || seat.yielded) return;
     this.#unseat(sessionId, seat);
@@ -392,6 +411,7 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     const found = [...this.#seats].find(([, seat]) => seat.id === id);
     if (!found || found[1].yielded) return;
     const [sessionId, seat] = found;
+    const before = this.#occupied;
     seat.yielded = true;
     this.clock.setTimeout(() => {
       if (this.#seats.get(sessionId) !== seat) return;
@@ -401,7 +421,70 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
     if (seat.hold) seat.hold.reject(new Error('taken'));
     else this.kickClient(sessionId, TAKEN);
     // 정원은 끊는 일이 끝난 뒤에 풀린다
-    for (let i = 0; i < 50 && this.locked; i++) await new Promise((done) => setImmediate(done));
+    for (let i = 0; i < 50 && this.#occupied >= before; i++) await new Promise((done) => setImmediate(done));
+    this.#gate();
+  }
+
+  /** 들어와 있거나, 끊겨서 맡아 두었거나, 예약한 자리의 수 */
+  get #occupied(): number {
+    // biome-ignore lint/complexity/useLiteralKeys: SDK가 감춘 값이다. 예약까지 세는 공개된 길이 없다
+    return this.clients.length + Object.keys(this['_reservedSeats']).length;
+  }
+
+  /**
+   * 모르는 사람에게는 일행의 몫을 뺀 만큼만 연다. 새로 고친 사람이 돌아오는 중이면 끝까지 열어 둔다:
+   * 일행의 몫에 앉았던 사람도 제자리로 와야 한다. 그 짧은 틈에는 남이 그 몫에 앉을 수 있다
+   */
+  override hasReachedMaxClients(): boolean {
+    if (super.hasReachedMaxClients()) return true;
+    const returning = [...this.#seats.values()].some(({ yielded }) => yielded);
+    return !this.#welcome && !returning && this.#occupied >= this.maxClients - this.spare;
+  }
+
+  /** 매치메이커가 이 방을 고를지 정한다. 스스로 잠기기는 하지만, 한 사람만 나가도 다시 열려 버린다 */
+  #gate(): void {
+    if (this.hasReachedMaxClients()) void this.lock();
+    else void this.unlock();
+  }
+
+  /** 일행을 따라오는 사람의 자리를 잡는다. 다른 방이 부른다. 꽉 찼으면 없다 */
+  async admit(passport: Passport): Promise<string | undefined> {
+    const sessionId = generateId();
+    // 자리가 있는지는 부르자마자 따진다. 기다리는 사이에 남이 그 몫을 쓰지 못한다
+    this.#welcome = true;
+    // biome-ignore lint/complexity/useLiteralKeys: 위와 같다
+    const kept: Promise<boolean> = this['_reserveSeat'](sessionId, {}, passport);
+    this.#welcome = false;
+    if (!(await kept)) return undefined;
+    this.#gate();
+    return sessionId;
+  }
+
+  /** 다른 채널에 있는 일행 곁의 자리를 잡아 준다. 옮기는 것은 새 접속이 권한을 가져가며 끝난다 */
+  async #follow(sessionId: string, message: unknown): Promise<FollowReply> {
+    const seat = this.#seats.get(sessionId);
+    const parsed = FollowMessage.safeParse(message);
+    if (!seat || !parsed.success || !this.desk) return BAD;
+    if (!seat.paces.ask.take(performance.now())) return FAST;
+    const mate = this.desk.parties.matesOf(seat.id).find(({ name }) => name === parsed.data.name);
+    if (!mate?.post || mate.post === this.#post) return BAD;
+    const room = await matchMaker.driver.findOne({ roomId: mate.post.room() });
+    // 다른 지역은 걸어서가 아니라 차로 간다
+    if (room?.name !== this.roomName) return BAD;
+    const passport: Passport = {
+      character: { id: seat.id, name: seat.player.name, look: seat.look, room: this.roomId },
+      camper: {
+        id: seat.camperId,
+        access: ACCESS[this.state.campers.get(seat.player.own)?.access ?? 0] ?? 'solo',
+      },
+      blocked: [...seat.blocked],
+      beside: mate.id,
+    };
+    const kept: string | undefined = await matchMaker
+      .remoteRoomCall<ZoneRoom>(room.roomId, 'admit', [passport])
+      .catch(() => undefined);
+    if (!kept) return { ok: false, reason: 'full' };
+    return { ok: true, seat: matchMaker.buildSeatReservation(room, kept) };
   }
 
   #unseat(sessionId: string, seat: Seat): void {
@@ -522,6 +605,8 @@ export class ZoneRoom extends Room<{ state: ZoneState; input: MoveInput }> {
 
   /** 다른 방의 일행에게서 오는 소식도 이리로 온다 */
   readonly #post: Post = {
+    // 번호는 방이 만들어진 뒤에 붙는다
+    room: () => this.roomId,
     hear: (id, speaker, said) => {
       const seat = this.#seatOf(id);
       if (!seat || seat.blocked.has(speaker)) return false;

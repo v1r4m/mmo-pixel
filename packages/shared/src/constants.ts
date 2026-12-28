@@ -6,6 +6,8 @@ export const TICK_RATE = 20;
 
 /** 지역 한 채널에 함께 있는 사람의 수 */
 export const CHANNEL_SIZE = 40;
+/** 그 가운데 일행을 따라오는 사람에게만 주는 자리 */
+export const SPARE_SEATS = 4;
 
 /** 끊긴 사람의 자리를 비워 두는 시간, 초. 화면도 이만큼 다시 이으려 한다 */
 export const HOLD = 30;

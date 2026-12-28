@@ -5,7 +5,16 @@
 
 import type { ItemId } from '@caravan/content';
 import { CAMP_LAND } from '@caravan/content';
-import { bodyOf, copyBody, FIRST_HOME, floorplan, LOT, standing } from '@caravan/shared';
+import {
+  bodyOf,
+  CHANNEL_SIZE,
+  copyBody,
+  FIRST_HOME,
+  floorplan,
+  LOT,
+  SPARE_SEATS,
+  standing,
+} from '@caravan/shared';
 import { reports } from '../src/db/schema.ts';
 import { ZoneRoom } from '../src/rooms/zone.ts';
 import { startServer } from '../src/server.ts';
@@ -13,9 +22,12 @@ import { freshDatabase, openDatabase } from './database.ts';
 import { grant } from './grant.ts';
 
 class ShovingRoom extends ZoneRoom {
+  /** 몇 명만으로 꽉 차는 채널을 만들 수 있다: 정원, 그 가운데 일행의 몫 */
+  override maxClients = Number(process.env.ZONE_SIZE ?? CHANNEL_SIZE);
+  protected override readonly spare = Number(process.env.ZONE_SPARE ?? SPARE_SEATS);
   protected override readonly saveEvery = 1000;
   protected override readonly holdFor = 3;
-  protected override readonly tidyAfter = 1000;
+  protected override readonly tidyAfter = Number(process.env.ZONE_TIDY ?? 1000);
   override onCreate(options: Parameters<ZoneRoom['onCreate']>[0]): void {
     const { land } = process.env.ZONE_LAND === 'camp' ? { land: CAMP_LAND } : options;
     super.onCreate({ land });

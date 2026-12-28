@@ -40,3 +40,16 @@ export interface PartySaid {
 /** 일행에 관한 부탁의 답. busy: 그 사람은 이미 일행이 있다, full: 자리가 없다, late: 부른 지 오래되었다 */
 export type PartyReply =
   { readonly ok: true } | { readonly ok: false; readonly reason: 'bad' | 'fast' | 'busy' | 'full' | 'late' };
+
+/** 서버가 다른 채널에 잡아 둔 자리. SDK의 예약과 같은 모양이다 */
+export interface SeatTicket {
+  readonly name: string;
+  readonly roomId: string;
+  readonly sessionId: string;
+  readonly processId?: string;
+  readonly publicAddress?: string;
+}
+
+/** 다른 채널의 일행에게 가겠다는 부탁의 답. full: 그 채널에 자리가 없다 */
+export type FollowReply =
+  { readonly ok: true; readonly seat: SeatTicket } | (PartyReply & { readonly ok: false });

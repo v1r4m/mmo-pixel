@@ -24,6 +24,9 @@ let people = { most: 0, sum: 0 };
 const GIVEN = 20;
 
 class TimedRoom extends ZoneRoom {
+  /** 봇은 일행을 따라오지 않으므로 정원을 모두 연다 */
+  protected override readonly spare = 0;
+
   override onCreate(options: Parameters<ZoneRoom['onCreate']>[0]): void {
     super.onCreate(options);
     this.onMessage('grant', (client) => grant(database.db, client, 'lamp', GIVEN));

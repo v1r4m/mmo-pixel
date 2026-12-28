@@ -6,6 +6,8 @@ export const GONE = 5 * 60_000;
 
 /** 사람이 들어와 있는 방으로 소식을 보내는 길 */
 export interface Post {
+  /** 방의 번호 */
+  room(): string;
   /** 이 사람에게 일행의 말을 전한다. 가렸거나 없으면 false */
   hear(id: string, speaker: string, said: PartySaid): boolean;
   /** 이 사람들의 일행이 바뀌었다 */

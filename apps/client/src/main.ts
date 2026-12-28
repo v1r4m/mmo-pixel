@@ -1,4 +1,4 @@
-import type { Camper, Perch } from '@caravan/shared';
+import type { Camper, Perch, SeatTicket } from '@caravan/shared';
 import {
   CAMPER,
   canRest,
@@ -94,7 +94,7 @@ async function link(
       import('./net/join.ts'),
       import('./net/session.ts'),
     ]);
-    const join = () => joinZone(SERVER, zone, localStorage);
+    const join = (seat?: SeatTicket) => joinZone(SERVER, zone, localStorage, seat);
     return new Session(await within(PATIENCE, join()), join, greet);
   } catch (error) {
     console.info('서버에 잇지 못해 혼자 걷는다:', error instanceof Error ? error.message : error);
@@ -159,10 +159,14 @@ async function start(host: HTMLElement): Promise<void> {
   const { walk: tour } = stage;
   let hero = tour?.start;
   const speech = new Speech();
-  const party = new PartyModel(() => {
+  const online = (): Session => {
     if (!session) throw new Error('서버와 이어지지 않았다');
-    return session.link;
-  });
+    return session;
+  };
+  const party = new PartyModel(
+    () => online().link,
+    (name) => online().follow(name),
+  );
   const session: Session | undefined =
     tour &&
     (await link(tour, params, (link) => {
@@ -354,7 +358,8 @@ async function start(host: HTMLElement): Promise<void> {
         veiled(who, home) ? [] : [{ ...who, id, mate: company.some((mate) => mate.id === id) }],
       );
       heads?.update(me, them, lens, size.height, now);
-      if (session.link.alive) party.update(session.link.party, now);
+      const { alive, party: roster } = session.link;
+      if (alive && roster) party.update(roster, now);
       mates?.fit(size.height);
       chat?.gather(company.length > 0);
       chat?.fit(size.height);

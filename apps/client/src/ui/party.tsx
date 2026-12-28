@@ -1,11 +1,9 @@
-import type { Mate } from '@caravan/shared';
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { render } from 'preact';
 import { EM, FAMILY, INK, LINE, letterScale, loadFont, outlined } from './font.ts';
 import type { PartyModel } from './partyModel.ts';
 
-const WHERE: Readonly<Record<Mate['where'], string>> = { here: '', away: '다른 채널', off: '쉬는 중' };
 const css = (size: number): string => `${size}px`;
 
 /** 왼쪽 위의 작은 판: 함께 다니는 사람, 나를 부른 사람, 일행의 말. 일행도 부름도 없으면 보이지 않는다 */
@@ -31,6 +29,7 @@ export class PartyPanel {
           background: INK.line,
           color: INK.text,
           font: 'inherit',
+          whiteSpace: 'nowrap',
         }}
       >
         {children}
@@ -75,12 +74,18 @@ export class PartyPanel {
                   style={{
                     display: 'flex',
                     justifyContent: 'space-between',
+                    alignItems: 'center',
                     marginTop: css(2 * px),
-                    opacity: where === 'here' ? 1 : 0.6,
                   }}
                 >
-                  <span>{name}</span>
-                  <span>{WHERE[where]}</span>
+                  <span style={{ opacity: where === 'here' ? 1 : 0.6 }}>{name}</span>
+                  {where === 'away' ? (
+                    <Button go={() => void model.go(name)}>
+                      {model.going.value ? '가는 중' : '따라가기'}
+                    </Button>
+                  ) : (
+                    <span style={{ opacity: 0.6 }}>{where === 'off' ? '쉬는 중' : ''}</span>
+                  )}
                 </div>
               ))}
             </section>

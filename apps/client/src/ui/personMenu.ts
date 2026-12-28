@@ -143,7 +143,7 @@ export class PersonMenu {
   /** 내가 부를 수 있는 사람인지: 아직 일행이 아니고 자리가 남았다 */
   #lone(id: string): boolean {
     const { party } = this.#link();
-    return party.length + 1 < PARTY_SIZE && !party.some((mate) => mate.id === id);
+    return !!party && party.length + 1 < PARTY_SIZE && !party.some((mate) => mate.id === id);
   }
 
   async #invite(id: string, name: string, blocked: boolean): Promise<void> {

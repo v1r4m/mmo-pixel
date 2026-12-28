@@ -1,13 +1,19 @@
 import type { ZoneId } from '@caravan/content';
+import type { SeatTicket } from '@caravan/shared';
 import type { Shelf } from './account.ts';
 import { openAccount, setAside } from './account.ts';
 import type { ZoneLink } from './zone.ts';
 import { enterZone } from './zone.ts';
 
-/** 이 기기의 계정으로 지역에 들어간다. 계정이 없거나 서버가 모르면 새로 받는다 */
-export async function joinZone(url: string, zone: ZoneId, shelf: Shelf): Promise<ZoneLink> {
+/** 이 기기의 계정으로 지역에 들어간다. 계정이 없거나 서버가 모르면 새로 받는다. seat는 서버가 잡아 준 자리 */
+export async function joinZone(
+  url: string,
+  zone: ZoneId,
+  shelf: Shelf,
+  seat?: SeatTicket,
+): Promise<ZoneLink> {
   const enter = async (): Promise<ZoneLink> =>
-    enterZone({ url, zone, token: (await openAccount(url, shelf)).token });
+    enterZone({ url, zone, seat, token: (await openAccount(url, shelf)).token });
   try {
     return await enter();
   } catch (error) {

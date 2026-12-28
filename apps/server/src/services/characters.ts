@@ -24,6 +24,8 @@ export interface Passport {
   readonly camper: { readonly id: string; readonly access: Access };
   /** 말을 가린 사람들 */
   readonly blocked: readonly string[];
+  /** 다른 채널에서 이 사람을 따라왔다. 그 곁에 선다 */
+  readonly beside?: string;
 }
 
 export type Arrival = (Entry & { ok: false }) | ({ readonly ok: true } & Passport);

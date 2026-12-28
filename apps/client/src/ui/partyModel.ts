@@ -25,16 +25,21 @@ export interface Row {
 }
 
 type Link = Pick<ZoneLink, 'answer' | 'part'>;
+type Follow = (name: string) => Promise<PartyReply>;
 
 /** 일행 판의 속: 명단, 나를 부른 사람, 일행의 말 */
 export class PartyModel {
   readonly mates = signal<readonly Mate[]>([]);
   readonly rows = signal<readonly Row[]>([]);
   readonly invites = signal<readonly (Invited & { readonly until: number })[]>([]);
+  /** 다른 채널로 옮기는 중 */
+  readonly going = signal(false);
   readonly #link: () => Link;
+  readonly #follow: Follow;
 
-  constructor(link: () => Link) {
+  constructor(link: () => Link, follow: Follow) {
     this.#link = link;
+    this.#follow = follow;
   }
 
   /** 화면을 그릴 때마다 부른다. mates는 바뀌지 않는 동안 같은 배열이다 */
@@ -72,6 +77,18 @@ export class PartyModel {
 
   async part(now: number): Promise<void> {
     this.#explain(await this.#ask(this.#link().part()), now);
+  }
+
+  /** 다른 채널에 있는 일행에게 간다 */
+  async go(name: string): Promise<void> {
+    if (this.going.value) return;
+    this.going.value = true;
+    const reply = await this.#follow(name);
+    this.going.value = false;
+    const now = performance.now();
+    if (reply.ok) this.#add('', `${name}님이 있는 채널로 옮겼어요`, now);
+    else if (reply.reason === 'full') this.#add('', '그 채널은 꽉 찼어요. 조금 뒤에 다시 해 주세요', now);
+    else this.#explain(reply, now);
   }
 
   #ask(asked: Promise<PartyReply>): Promise<PartyReply> {

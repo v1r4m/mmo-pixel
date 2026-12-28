@@ -9,6 +9,7 @@ import type {
   ChatReply,
   Emoted,
   Exterior,
+  FollowReply,
   Invited,
   ItemReply,
   Look,
@@ -23,6 +24,7 @@ import type {
   ReportReason,
   RestReply,
   Said,
+  SeatTicket,
   Seen,
   Steer,
   Store,
@@ -91,6 +93,8 @@ export interface Entrance {
   readonly url: string;
   readonly token: string;
   readonly zone: ZoneId;
+  /** 서버가 잡아 준 자리. 없으면 서버가 채널을 고른다 */
+  readonly seat?: SeatTicket | undefined;
   /** 시험은 땅을 바꿔 끼운다. 서버와 같아야 한다 */
   readonly land?: Land;
 }
@@ -152,12 +156,14 @@ export interface ZoneLink {
   outfit(to: Exterior): Promise<CamperReply>;
   /** 내 차에서 내보낸다. id는 접속 번호 */
   kick(id: string): Promise<CamperReply>;
-  /** 나 아닌 일행. 바뀌지 않는 동안은 같은 배열이다 */
-  readonly party: readonly Mate[];
+  /** 나 아닌 일행. 바뀌지 않는 동안은 같은 배열이다. 갓 이어져 아직 모르면 없다 */
+  readonly party: readonly Mate[] | undefined;
   /** 함께 다니자고 부르고, 답하고, 떠난다. id는 접속 번호 */
   invite(id: string): Promise<PartyReply>;
   answer(from: string, yes: boolean): Promise<PartyReply>;
   part(): Promise<PartyReply>;
+  /** 다른 채널에 있는 일행 곁에 자리를 잡아 달라고 한다. 그 자리로 옮기는 것은 `Session.follow`가 한다 */
+  follow(name: string): Promise<FollowReply>;
   onInvited(listener: (invited: Invited) => void): void;
   /** 일행에게만 말한다. 다른 채널에 있어도 닿는다 */
   sayToParty(text: string): Promise<ChatReply>;
@@ -184,11 +190,13 @@ export interface ZoneLink {
  * 지역에 들어간다. 예측, 보정, 보간은 SDK의 `Predict`가 하고 여기서는 우리 규칙을 끼운다.
  * (고른 까닭은 docs/design/03-architecture.md §4)
  */
-export async function enterZone({ url, token, zone, land = LANDS[zone] }: Entrance): Promise<ZoneLink> {
+export async function enterZone({ url, token, zone, seat, land = LANDS[zone] }: Entrance): Promise<ZoneLink> {
   if (!land) throw new Error(`아직 걸을 수 없는 지역: ${zone}`);
   const client = new Client(url);
   client.auth.token = token;
-  const room = await client.joinOrCreate<ZoneState>(zone);
+  const room: Room<unknown, ZoneState> = seat
+    ? await client.consumeSeatReservation<ZoneState>(seat)
+    : await client.joinOrCreate<ZoneState>(zone);
   room.reconnection.enabled = false;
   let alive = true;
   let end: (code: number) => void = () => {};
@@ -365,13 +373,15 @@ export async function enterZone({ url, token, zone, land = LANDS[zone] }: Entran
     move: (what) => room.request('move', what, { timeout: ANSWER }),
     remove: (what) => room.request('remove', what, { timeout: ANSWER }),
     get party() {
-      const code = room.state?.players?.get(room.sessionId)?.party ?? '';
+      const code = room.state?.players?.get(room.sessionId)?.party;
+      if (code === undefined) return undefined;
       if (code !== mates.code) mates = { code, party: partyFrom(code) };
       return mates.party;
     },
     invite: (id) => room.request('invite', { id }),
     answer: (id, yes) => room.request('answer', { id, yes }),
     part: () => room.request('part'),
+    follow: (name) => room.request('follow', { name }),
     onInvited(next) {
       called = next;
     },

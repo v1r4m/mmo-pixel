@@ -9,8 +9,11 @@ const made = () => {
     answer: vi.fn(async () => ({ ok: true }) as const),
     part: vi.fn(async () => ({ ok: true }) as const),
   };
-  return { link, model: new PartyModel(() => link) };
+  return { link, model: new PartyModel(() => link, follow) };
 };
+const follow = vi.fn(async (name: string) =>
+  name === '가' ? ({ ok: true } as const) : ({ ok: false, reason: 'full' } as const),
+);
 const texts = (model: PartyModel) => model.rows.value.map(({ name, text }) => `${name}|${text}`);
 
 test('함께하고 떠나는 것을 알린다. 쉬거나 돌아오는 것은 알리지 않는다', () => {
@@ -43,8 +46,19 @@ test('들어가지 못하면 까닭을 알린다', async () => {
     answer: async () => ({ ok: false, reason: 'full' }) as const,
     part: async () => Promise.reject(),
   };
-  const model = new PartyModel(() => link);
+  const model = new PartyModel(() => link, follow);
   await model.answer('a', true, 0);
   await model.part(0);
   expect(texts(model)).toEqual(['|그 일행은 자리가 없어요', '|지금은 할 수 없어요']);
+});
+
+test('다른 채널의 일행에게 가고, 꽉 찼으면 알린다', async () => {
+  const { model } = made();
+  await Promise.all([model.go('가'), model.go('가')]);
+  await model.go('나');
+  expect(follow.mock.calls).toEqual([['가'], ['나']]);
+  expect(texts(model)).toEqual([
+    '|가님이 있는 채널로 옮겼어요',
+    '|그 채널은 꽉 찼어요. 조금 뒤에 다시 해 주세요',
+  ]);
 });

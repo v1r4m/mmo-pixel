@@ -5,6 +5,7 @@ import type { Post } from '../src/services/session.ts';
 import { GONE, Parties } from '../src/services/session.ts';
 
 class Room implements Post {
+  room = () => '';
   readonly heard: [string, PartySaid][] = [];
   news: string[] = [];
   deaf = '';

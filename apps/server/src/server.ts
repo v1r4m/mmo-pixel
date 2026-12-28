@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { LANDS } from '@caravan/content';
-import { Server } from '@colyseus/core';
+import { matchMaker, Server } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import type { Config } from './config.ts';
 import { connect, migrateDatabase } from './db/client.ts';
@@ -24,6 +24,8 @@ export interface Running {
 export async function startServer({ databaseUrl, port }: Config, room: Zone = ZoneRoom): Promise<Running> {
   await migrateDatabase(databaseUrl);
   const { db, close } = connect(databaseUrl);
+  // 채널은 서버가 고른다. 방을 마음대로 만들거나 번호로 들어오지 못하게 한다
+  matchMaker.controller.exposedMethods = ['joinOrCreate'];
   const http = createServer();
   const game = new Server({
     greet: false,
