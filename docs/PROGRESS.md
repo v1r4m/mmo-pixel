@@ -14,9 +14,23 @@
 - three r188: `PostProcessing`은 `RenderPipeline`을 상속한 옛 이름. `reflector`는 `three/tsl`, `bloom`·`dof`는 `three/addons/tsl/display/`
 - three r188 GPU 시간: `trackTimestamp`와 `resolveTimestampsAsync`는 제거됨. `GPUTimer`(`begin()` / `await end()`)를 쓴다
 - three r188 `renderer.info.render`: 그리기 횟수는 `drawCalls`(`calls`는 누적). 매 화면 갱신 때 0이 되므로 그린 직후에 읽는다
+- three r188: `DataArrayTexture.addLayerUpdate(layer)`로 한 층만 올린다(두 백엔드). 한 면짜리 판은 `shadowSide = DoubleSide`라야 그림자가 진다. `material.mrtNode = mrt({ emissive })`로 재질마다 발광 출력을 바꾼다
 - Colyseus 0.18: `defineInput`, `setFixedTimestep`, `allowRewindState` 내장. 스키마는 `schema()`와 `t.*`
 
 ---
+
+## 2026-12-28 M1-4 막힘 (아트 게이트 5회 미통과, 기능은 완성)
+- 만든 것: `shared/look.ts`(`Look`, `isLook`), 클라이언트 `looks/`(`wardrobe` 체형·머리·옷 6종·색, `sheet` 굽기, `worker` + IndexedDB, `bank` 시트 배열과 팔레트, `people` 인스턴스 빌보드와 접지 그림자), 장면 `people-night`
+- **독립 채점(매번 새 에이전트): 9 → 10 → 9 → 10 → 11 / 14.** 0점 없음. 시선은 견본에 해당하지 않아 뺐고, 13/16을 환산한 통과선은 11.4라 12점이 필요했다. **1점 모자람**
+- "6종이 1배율에서 구분" 조건은 3·4·5차 채점자가 충족으로 판정. 단 구분은 옷·머리·수염·피부색이 하고 이목구비는 거의 같다. 약한 쌍: 배달부와 가수(걷기·달리기 옆모습), 배달부와 정비공(뒷모습)
+- 5차에 1점을 받은 것: ① 깊이(인물이 한 줄, 골목 뒤가 막힘, 안개 없음) ② 옷 재질(비옷·망토·앞치마가 모두 무광 천) ③ 창 앞 네 명이 역광으로 안 읽힘(앞면이 밝고 창 쪽 윤곽에 호박색이 약함)
+- 안개와 역광은 M1-5의 일이다. **M1-5 뒤에 `people-night`를 다시 채점하는 것을 권한다.** 다시 채점해 통과하기 전에는 `[x]`로 바꾸지 말 것
+- 굽는 시간(프로덕션 빌드, 이 컴퓨터, worker, 단독 측정): 외형 한 벌 35~59ms. 두 번째 접속은 IndexedDB에서 읽어 굽지 않는다. 시트 한 장 1280×400 RG8 = 1MB
+- 확인: `pnpm check` 통과(테스트 97개), 두 백엔드 콘솔 오류 없음, WebGPU는 두 번 찍어 동일. GPU 중앙값 5.9ms, p95 6.6ms(1080p, WebGPU), 그리기 90회. 두 백엔드와 GPU 측정 뒤에 굽기 속도만 고쳤고, 시트 스냅샷과 WebGPU 최종 그림이 그대로임을 확인했다
+- 확인하지 않음: 걷고 달리는 움직임을 영상으로 본 적이 없다(정지 칸만 봄). 다른 컴퓨터의 굽는 시간. 인물 40명(M1-12)
+- 쓰는 법: `bank.wear(look)`은 바로 실루엣 층을 주고 구워지면 바뀐다. 색만 다른 외형은 시트를 함께 쓴다. 거칠기는 팔레트의 A에 있다. 굽는 결과를 바꾸면 스냅샷을 갱신하고, **출시 뒤에는 `BAKE_VERSION`도 올린다**(지금은 1로 둔다)
+- 넘길 것: M1-5 — 인물이 장면 그림자를 받지 않음, 비옷 밑단 빛도 점광원 선별에 넣기, 빛 방향에 따라 판 그림자가 가늘어지고 가장자리가 빗살이 됨 / M1-11 — 가로등이 민짜 막대 / M2 — `LookBank`가 가득 차면 새 외형은 실루엣으로 남는다(내보내기 없음)
+- 다음은 M1-5. 인물 기능은 다 있어 이어서 할 수 있다. M1-2는 여전히 M1-1 재질에 대한 사용자의 답을 기다린다
 
 ## 2026-12-28 M1-3 완료
 - `kit/hangul.ts`(글꼴 없이 획으로 만든 한글, 겹받침 제외), `kit/neon.ts`(`neonSign`: 관·번짐·판, 깜빡이는 묶음은 `sign/<id>-1`… 층), `signs/street.bake.ts`(10종), 클라이언트 `world/neon.ts`(`createSign(id, seed, ambient)`, `SIGNS` 표, 깜빡임 함수), 장면 `signs-night`, `signs-night-later`
