@@ -16,7 +16,7 @@ const place: Place = {
   },
   homes: [home],
 };
-const go = (x: number, z: number, slow = false): Steer => ({ x, z, slow });
+const go = (x: number, z: number, fast = false): Steer => ({ x, z, fast });
 const DT = 1 / 60;
 
 test('아무렇게나 2만 프레임을 걸어도 벽과 가구를 뚫지 않고, 문으로만 드나든다', () => {
@@ -68,7 +68,8 @@ test('벽을 비스듬히 밀면 미끄러지고, 정면으로 밀면 선다', (
   let hero: Hero = standing(-3, 0.2, 0);
   hero = walk(hero, go(1, -1), 0.1, place);
   expect(hero.x).toBeGreaterThan(-3);
-  expect(hero.clip).toBe('run');
+  expect(hero.clip).toBe('walk');
+  expect(walk(standing(-3, 2, 0), go(1, 0, true), 0.1, place).clip).toBe('run');
   for (let i = 0; i < 30; i++) hero = walk(hero, go(0, -1), DT, place);
   expect(hero.clip).toBe('idle');
 });

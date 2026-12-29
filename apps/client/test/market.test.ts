@@ -25,7 +25,7 @@ if (!home) throw new Error('집이 없다');
 type Place = typeof place;
 const go = (hero: Hero, x: number, z: number, there: (hero: Hero) => boolean, on: Place): Hero => {
   let now = hero;
-  for (let i = 0; i < 3000 && !there(now); i++) now = walk(now, { x, z, slow: false }, 1 / 60, on);
+  for (let i = 0; i < 3000 && !there(now); i++) now = walk(now, { x, z, fast: false }, 1 / 60, on);
   expect(there(now), `${now.x}, ${now.z}`).toBe(true);
   return now;
 };

@@ -3,9 +3,11 @@ import {
   CAMPER,
   canRest,
   exteriorCode,
+  FIRST_HOME,
   floorplan,
   footing,
   isRest,
+  ONLY_HOME,
   paintCode,
   ROAD_ROOM,
   settled,
@@ -28,6 +30,7 @@ import type { Tier } from './engine/quality.ts';
 import { QUALITY, TierPicker } from './engine/quality.ts';
 import type { Backend } from './engine/renderer.ts';
 import { createSurface } from './engine/renderer.ts';
+import { warm } from './engine/warm.ts';
 import { veiled } from './entities/guests.ts';
 import type { Hero } from './entities/hero.ts';
 import { follow, still, walk } from './entities/hero.ts';
@@ -37,15 +40,19 @@ import type { Session, Standing } from './net/session.ts';
 import type { Neighbor, ZoneLink } from './net/zone.ts';
 import { STAGES } from './scenes/index.ts';
 import { travelled } from './scenes/road.ts';
-import type { ParkedVan, Tour } from './scenes/stage.ts';
+import type { Draft, ParkedVan, Tour } from './scenes/stage.ts';
 import { BagPanel } from './ui/bag.tsx';
 import { BagModel } from './ui/bagModel.ts';
 import { ChatBox } from './ui/chatBox.ts';
+import { Curtain } from './ui/curtain.ts';
 import { DoorPanel } from './ui/door.tsx';
 import { DoorPlates } from './ui/doorPlates.ts';
 import { EditPanel } from './ui/edit.tsx';
 import { EditModel } from './ui/editModel.ts';
 import { EmoteBar } from './ui/emotes.ts';
+import { Guide } from './ui/guide.tsx';
+import type { Mark } from './ui/markers.ts';
+import { boxMark, doorMark, exitMark, Markers, seatMarks } from './ui/markers.ts';
 import type { Outside } from './ui/outside.tsx';
 import { OutsidePanel } from './ui/outside.tsx';
 import { Overheads } from './ui/overheads.ts';
@@ -82,6 +89,9 @@ declare global {
 /** 걷지 않는 견본 장면을 둘러보는 속도, m/s */
 const PAN = 3;
 const ease = (v: number): number => v * v * (3 - 2 * v);
+
+/** 미리 그려 볼 꾸미기 */
+const SAMPLE: Draft = { layout: FIRST_HOME, marked: FIRST_HOME.slice(0, 1), tone: 'aim' };
 
 /** 서버를 기다리는 시간, ms. 넘으면 혼자 걷는다 */
 const PATIENCE = 4000;
@@ -145,7 +155,7 @@ const NEWS: Readonly<Record<Standing, string>> = {
   alone: '서버와 끊겨 혼자 걷고 있어요. 새로 고치면 다시 이어요',
 };
 
-async function start(host: HTMLElement): Promise<void> {
+async function start(host: HTMLElement, curtain: Curtain): Promise<void> {
   const params = parseParams(location.search);
   const factory = STAGES[params.scene];
   if (!factory) throw new Error(`장면 없음: ${params.scene}. 가능한 값: ${Object.keys(STAGES).join(', ')}`);
@@ -237,6 +247,8 @@ async function start(host: HTMLElement): Promise<void> {
     );
   };
   const rester = tour?.perches && params.frozenAt === null ? new RestPrompt(panels, take) : undefined;
+  const markers = rester && new Markers(panels);
+  const guide = tour && params.frozenAt === null ? new Guide(panels) : undefined;
   let painting = false;
   let editing = false;
   let barred: string | undefined;
@@ -255,11 +267,13 @@ async function start(host: HTMLElement): Promise<void> {
   let run = 0;
   /** 마지막으로 그린 화면의 눈. 첫 그림부터 달리는 차 안이면 걷을 옛 풍경이 없다 */
   let shown: Lens | undefined;
+  /** 셰이더를 미리 만드는 동안 서 있는 척하는 곳. 서버의 자리보다 먼저다 */
+  let rehearsal: { readonly within: number; readonly home: string } | undefined;
   /** 지금 볼 곳과 다가간 정도 */
   const watch = (now: number, dt: number, t: number): View & { near: number } => {
     const held = steer();
     // 사진을 찍는 동안에는 서 있고, 이동 키는 구도를 옮긴다
-    const keys = photo.on.value ? { x: 0, z: 0, slow: false } : held;
+    const keys = photo.on.value ? { x: 0, z: 0, fast: false } : held;
     if (photo.on.value) photo.steer(held, dt);
     if (!tour || !hero) {
       pan.x += keys.x * PAN * dt;
@@ -267,7 +281,8 @@ async function start(host: HTMLElement): Promise<void> {
       return { focus: pan, pitch: stage.pitch ?? PITCH_DEG, near: 0 };
     }
     const standing = session?.standing ?? 'alone';
-    if (session?.link.alive) {
+    if (rehearsal) hero = { ...hero, ...rehearsal };
+    else if (session?.link.alive) {
       const next = session.link.frame(now, keys);
       if (next) hero = follow(hero, next, dt);
     } else if (standing === 'alone') {
@@ -321,6 +336,8 @@ async function start(host: HTMLElement): Promise<void> {
       tour.meet?.(others, dt, t);
       chat?.keep(NEWS[standing]);
     }
+    // 고른 가구의 테두리까지 그려 둔다
+    if (rehearsal) tour.arrange?.(rehearsal.within === 1 ? SAMPLE : undefined);
     heroAt.value.set(hero.x + run, hero.y + 0.95, hero.z);
     const posed = photo.posed(hero);
     tour.show(still(posed.clip) ? { ...posed, phase: t / BREATH } : posed);
@@ -372,10 +389,38 @@ async function start(host: HTMLElement): Promise<void> {
       const busy = bag?.open.value || editing || painting || !canRest(hero) || session?.standing === 'lost';
       const perches = busy ? [] : ((alive ? session?.link.perches() : tour?.perches?.(hero.home)) ?? []);
       const near = others.flatMap(([, who]) => (who.home === hero?.home ? [who] : []));
+      // 앉거나 꾸미는 동안에는 화살표를 거둔다
+      const marks: Mark[] = busy || isRest(hero.gait) ? [] : seatMarks(perches, near);
+      if (!busy && hero.within === 0) {
+        const doors = alive
+          ? [...(session?.link.doors() ?? [])]
+          : (tour?.place.homes ?? []).map(({ id, door }) => ({
+              key: id,
+              x: door.x,
+              opens: true,
+              parked: true,
+            }));
+        for (const { key, x, opens, parked } of doors) {
+          if (opens) marks.push(doorMark(key, x));
+          if (!parked) marks.push(boxMark(key, x));
+        }
+      } else if (!busy && hero.within === 1 && !session?.link.trip) {
+        const home = alive ? undefined : tour?.place.homes?.find(({ id }) => id === hero?.home);
+        const door = alive
+          ? [...(session?.link.doors() ?? [])].find(({ key }) => key === hero?.home)
+          : home?.door;
+        if (door) marks.push(exitMark(door.x));
+      }
+      markers?.update(footing(hero), marks, lens, size.height);
       const { x, w, front } = CAMPER.box;
       const middle = (box?.at ?? 0) + (x + w / 2 - CAMPER.size[0] / 2) / TEXELS_PER_METER;
       const thing = { label: '나눔 상자', x: middle, y: 0, z: front, go: () => bag?.toggle(true) };
       rester.update(hero, near, perches, lens, size.height, now, box && !busy ? thing : undefined);
+    }
+    if (hero && guide) {
+      const at = session?.link.alive ? session.link : undefined;
+      const decor = at && homeOf(at, hero) ? 'inside' : painter?.reachable ? 'outside' : undefined;
+      guide.update({ online: at !== undefined, decor, busy: editing || painting }, size.height);
     }
     if (hero && session) {
       const { home } = hero;
@@ -448,25 +493,38 @@ async function start(host: HTMLElement): Promise<void> {
       await renderer.setAnimationLoop(loop);
     }
   };
-  if (tour?.indoors && hero) {
-    // 실내 재질은 처음 그릴 때 만들어져 문 앞에서 한 번 멈칫한다. 시작할 때 미리 그려 둔다
-    const start = hero;
-    // 프레임 번호를 넘기지 않으면 three는 두 번째부터 장면을 그리지 않는다
-    for (const within of [0.5, 1]) {
-      hero = { ...start, within };
-      renderer.updateFrame();
-      renderFrame();
-    }
-    hero = start;
-    drawn = 0;
-  }
+  // 밖과 문 앞과 차 안. 실내 재질도 미리 만들어야 문 앞에서 멈칫하지 않는다
+  const start = hero;
+  const home = session?.link.own || ONLY_HOME;
+  const stops =
+    tour?.indoors && start ? [{ within: 0, home: '' }, ...[0.5, 1].map((within) => ({ within, home }))] : [];
+  await warm(
+    renderer,
+    stage.scene,
+    () => {
+      for (const stop of [undefined, ...stops]) {
+        rehearsal = stop;
+        // 프레임 번호를 넘기지 않으면 three는 두 번째부터 장면을 그리지 않는다
+        renderer.updateFrame();
+        renderFrame();
+      }
+    },
+    (done) => curtain.progress(done),
+  );
+  rehearsal = undefined;
+  tour?.arrange?.(undefined);
+  hero = start;
+  drawn = 0;
+  curtain.lift(params.frozenAt !== null);
   await renderer.setAnimationLoop(loop);
 }
 
 const app = document.querySelector<HTMLElement>('#app');
 if (!app) throw new Error('#app이 없다');
-start(app).catch((cause: unknown) => {
+const curtain = new Curtain();
+start(app, curtain).catch((cause: unknown) => {
   console.error(cause);
+  curtain.lift(true);
   window.__caravan = { error: String(cause) };
   app.textContent = '화면을 시작하지 못했습니다. WebGPU나 WebGL2를 지원하는 최신 브라우저가 필요합니다.';
 });

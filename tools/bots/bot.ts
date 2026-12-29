@@ -131,7 +131,7 @@ export class Bot {
   #live(room: Room<unknown, ZoneState>): void {
     const rng = this.#rng;
     const input = room.input({ type: MoveInput, mode: 'reliable' });
-    let steer: Steer = { x: 0, z: 0, slow: false };
+    let steer: Steer = { x: 0, z: 0, fast: false };
     let turn = 0;
     let talk = this.#within(10);
     let ping = this.#within(5);
@@ -191,9 +191,9 @@ export class Bot {
 
   #wander(): Steer {
     const rng = this.#rng;
-    if (rng() < 0.15) return { x: 0, z: 0, slow: false };
+    if (rng() < 0.15) return { x: 0, z: 0, fast: false };
     const angle = rng() * Math.PI * 2;
-    return { x: Math.cos(angle), z: Math.sin(angle), slow: rng() < 0.2, roll: rng() < 0.3 };
+    return { x: Math.cos(angle), z: Math.sin(angle), fast: rng() < 0.2, roll: rng() < 0.3 };
   }
 
   async #speak(room: Room<unknown, ZoneState>): Promise<void> {

@@ -11,8 +11,8 @@ import { BagModel } from '../src/ui/bagModel.ts';
 import { badWire } from './wire.ts';
 
 const SERVER = join(import.meta.dirname, '../../server');
-const STILL: Steer = { x: 0, z: 0, slow: false };
-const RIGHT: Steer = { x: 1, z: 0, slow: false };
+const STILL: Steer = { x: 0, z: 0, fast: false };
+const RIGHT: Steer = { x: 1, z: 0, fast: false };
 /** 시험 서버는 1초마다 저장하고, 끊긴 자리를 3초 맡아 둔다 */
 const SAVED = 1600;
 /** 여러 번 기다리는 시험들이라 컴퓨터가 바쁘면 기본 5초로는 모자란다, ms */
@@ -209,7 +209,7 @@ test.concurrent(
     const link = await enter();
     const { sessionId } = link.room;
     // 있던 곳에 누가 서 있으면 비켜 서게 된다. 함께 도는 시험의 사람들과 반대쪽으로 간다
-    await play(link, 1200, { x: -1, z: 0, slow: false });
+    await play(link, 1200, { x: -1, z: 0, fast: false });
     const at = await play(link, 400);
     const there = (): boolean => {
       witness.frame(performance.now(), STILL);
@@ -255,7 +255,7 @@ test.concurrent('서버가 강제로 꺼졌다 켜져도 저장한 자리에서 
     expect(apart(here, at[i] as Mover)).toBeLessThan(1);
   });
   // 남은 권한이 저장을 막지 않는다
-  const moved = await play(sessions[0]?.link as ZoneLink, 600, { x: -1, z: 0, slow: false });
+  const moved = await play(sessions[0]?.link as ZoneLink, 600, { x: -1, z: 0, fast: false });
   const stay = await play(sessions[0]?.link as ZoneLink, 300);
   await sessions[0]?.link.leave();
   expect(apart(moved, stay)).toBeLessThan(1);

@@ -206,7 +206,7 @@ test(
     await play(300);
     expect(layoutIn(visitor.link)).toEqual(layoutIn(host.link));
     visitor.corrections.length = 0;
-    await play(1500, new Map([[visitor.link, { x: -1, z: 0, slow: false }]]));
+    await play(1500, new Map([[visitor.link, { x: -1, z: 0, fast: false }]]));
     const stopped = at.get(visitor.link)?.x ?? Number.NaN;
     // 궤짝의 오른쪽 끝은 (10 + 16칸)텍셀이고 발의 반폭은 0.2m다
     const edge = door.x + (10 + 16 * 8 - 166) / 32 + 0.2;

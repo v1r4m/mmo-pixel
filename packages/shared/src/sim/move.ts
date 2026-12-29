@@ -65,14 +65,17 @@ export interface Steer {
   /** 가려는 방향. 길이는 상관없다 */
   readonly x: number;
   readonly z: number;
-  readonly slow: boolean;
+  /** 달린다 */
+  readonly fast: boolean;
   readonly roll?: boolean;
 }
 
 /** 문을 지나는 시간, 초. 벽이 걷히고 카메라가 다가가는 시간이기도 하다 */
 export const ENTER = 0.4;
-/** 동작이 초당 10장으로 보이는 속도, m/s */
-export const SPEED = { walk: 1.5, run: 3.3 } as const;
+/** 평소에는 걷고, 누르고 있으면 달린다, m/s */
+export const SPEED = { walk: 3.3, run: 5.2 } as const;
+/** 좁은 차 안에서는 천천히 */
+export const INDOORS = { walk: 1.5, run: 3.3 } as const;
 /** 구르기: 걸리는 시간, 속도, 다음 구르기까지 쉬는 시간 */
 export const ROLL = { time: 0.4, speed: 5.5, rest: 0.4 } as const;
 /** 이보다 작게 남은 것은 셈의 오차다 */
@@ -160,13 +163,14 @@ export function step(before: Mover, steer: Steer, dt: number, place: Place): Mov
     if (more > TINY) return { ...mover, x, z, rest, heading, gait: 'roll', roll: { ...roll, left: more } };
     // 구르기가 틱 가운데에서 끝나면 남은 시간만큼 이어서 걷는다
     rest = Math.max(0, ROLL.rest - left);
-    if (left <= TINY) return { ...mover, x, z, rest, heading, gait: to ? 'run' : 'idle' };
+    if (left <= TINY)
+      return { ...mover, x, z, rest, heading, gait: to ? (steer.fast ? 'run' : 'walk') : 'idle' };
   }
 
   if (!to) return { ...mover, x, z, rest, heading, gait: 'idle' };
   const [dx, dz] = to;
-  const gait = steer.slow || inside ? 'walk' : 'run';
-  const far = SPEED[gait] * left;
+  const gait = steer.fast ? 'run' : 'walk';
+  const far = (inside ? INDOORS : SPEED)[gait] * left;
   const from = { x, z };
   ({ x, z } = slide(inside ? here.ground : street, from, dx * far, dz * far));
   heading = Math.atan2(dz, dx);

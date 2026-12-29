@@ -55,7 +55,7 @@ mmo-pixel/
 
 의존 방향: `apps/* → content → shared`. `shared`는 DOM, Node, three를 모른다. `client`와 `server`는 서로 가져오지 않는다. 경계는 CI 스크립트로 검사한다.
 
-명령: `pnpm dev` · `bake` · `check`(타입, Biome, 테스트, 콘텐츠, 경계) · `shot <장면|all>` · `bots <수> <분>` · `dev:server` · `db:up` · `db:down` · `db:generate`(스키마를 고친 뒤) · `db:migrate`. `check`의 서버 시험에는 `db:up`이 먼저 필요하다
+명령: `pnpm dev`(데이터베이스, 서버, 화면을 함께 켠다. 화면만은 `dev:client`, 서버만은 `dev:server`) · `bake` · `check`(타입, Biome, 테스트, 콘텐츠, 경계) · `shot <장면|all>` · `bots <수> <분>` · `db:up` · `db:down` · `db:generate`(스키마를 고친 뒤) · `db:migrate`. `check`의 서버 시험에는 `db:up`이 먼저 필요하다
 
 ## 3. 맵과 콘텐츠
 

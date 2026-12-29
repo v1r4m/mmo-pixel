@@ -9,9 +9,9 @@ import type { ZoneLink } from '../src/net/zone.ts';
 import { enterZone } from '../src/net/zone.ts';
 
 export const SERVER = join(import.meta.dirname, '../../server');
-export const STILL: Steer = { x: 0, z: 0, slow: false };
-export const IN: Steer = { x: 0, z: -1, slow: false };
-export const OUT: Steer = { x: 0, z: 1, slow: false };
+export const STILL: Steer = { x: 0, z: 0, fast: false };
+export const IN: Steer = { x: 0, z: -1, fast: false };
+export const OUT: Steer = { x: 0, z: 1, fast: false };
 export const PATIENCE = 30_000;
 export const SPOTS = CAMP_LAND.camps.length;
 

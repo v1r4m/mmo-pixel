@@ -39,7 +39,7 @@ export interface Command {
 export type Seen = Pick<Mover, 'x' | 'y' | 'z' | 'heading' | 'gait' | 'within' | 'home'>;
 
 export const GAITS: readonly Gait[] = ['idle', 'walk', 'run', 'roll', ...RESTS];
-export const BUTTON = { slow: 1, roll: 2 } as const;
+export const BUTTON = { fast: 1, roll: 2 } as const;
 
 export function moverOf(body: Body): Mover {
   const { x, y, z, heading, within, home, rest, held, way, fromX, fromZ, rollX, rollZ, rollLeft } = body;
@@ -93,11 +93,11 @@ export function copyBody(to: Body, from: Body): void {
 }
 
 /** 방향은 float32로 간다. 보내기 전에 줄여야 내 예측도 서버가 받을 값으로 셈한다 */
-export function commandOf({ x, z, slow, roll }: Steer): Command {
+export function commandOf({ x, z, fast, roll }: Steer): Command {
   return {
     moveX: Math.fround(x),
     moveZ: Math.fround(z),
-    buttons: (slow ? BUTTON.slow : 0) | (roll ? BUTTON.roll : 0),
+    buttons: (fast ? BUTTON.fast : 0) | (roll ? BUTTON.roll : 0),
   };
 }
 
@@ -106,7 +106,7 @@ export function advance(body: Body, { moveX, moveZ, buttons }: Command, dt: numb
   const steer = {
     x: moveX,
     z: moveZ,
-    slow: (buttons & BUTTON.slow) !== 0,
+    fast: (buttons & BUTTON.fast) !== 0,
     roll: (buttons & BUTTON.roll) !== 0,
   };
   copyBody(body, bodyOf(step(moverOf(body), steer, dt, place)));

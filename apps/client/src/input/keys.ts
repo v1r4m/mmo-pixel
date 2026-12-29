@@ -1,6 +1,6 @@
 import type { Steer } from '../entities/hero.ts';
 
-/** 누르고 있는 이동 키. WASD나 화살표로 움직이고 Shift를 누르면 천천히 걷는다 */
+/** 누르고 있는 이동 키. WASD나 화살표로 움직이고 Shift를 누르는 동안 달린다 */
 export function watchKeys(): () => Steer {
   const held = new Set<string>();
   addEventListener('keydown', (e) => {
@@ -17,6 +17,6 @@ export function watchKeys(): () => Steer {
   return () => ({
     x: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft'),
     z: on('KeyS', 'ArrowDown') - on('KeyW', 'ArrowUp'),
-    slow: on('ShiftLeft', 'ShiftRight') > 0,
+    fast: on('ShiftLeft', 'ShiftRight') > 0,
   });
 }

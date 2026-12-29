@@ -11,7 +11,7 @@ import { enterZone } from '../src/net/zone.ts';
 import { PartyModel } from '../src/ui/partyModel.ts';
 
 const SERVER = join(import.meta.dirname, '../../server');
-const STILL = { x: 0, z: 0, slow: false };
+const STILL = { x: 0, z: 0, fast: false };
 /** 다섯이면 꽉 차고, 그 가운데 둘은 일행의 몫이다 */
 const [SIZE, SPARE] = [5, 2];
 

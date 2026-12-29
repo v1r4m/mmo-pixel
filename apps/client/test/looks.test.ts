@@ -158,7 +158,7 @@ describe('인물 시트', () => {
     for (const sheet of sheets) hash.update(sheet);
     // 이 값이 달라졌으면 BAKE_VERSION을 올리고 새 값을 적는다. 그래야 브라우저의 옛 시트가 버려진다
     expect(`${BAKE_VERSION}:${hash.digest('hex').slice(0, 16)}`).toMatchInlineSnapshot(
-      `"3:4642497cc40e7147"`,
+      `"4:a7627e207adf30d3"`,
     );
   });
 });

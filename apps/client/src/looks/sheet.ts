@@ -21,7 +21,8 @@ export const VIEWS = [
   { name: 'back', yaw: -Math.PI / 2 },
 ] as const;
 
-const WALK_CYCLE = 0.68 * HEIGHT;
+/** 3.3m/s로 걸어도 종종걸음이 되지 않는 보폭 */
+const WALK_CYCLE = HEIGHT;
 const RUN_CYCLE = 1.5 * HEIGHT;
 
 /** 시트의 열. cycle은 한 바퀴에 나아가는 텍셀 수: 이만큼 움직일 때 한 바퀴 돌리면 발이 미끄러지지 않는다 */
@@ -312,7 +313,7 @@ export const RIM_BIT = 16;
 export const GLOW_SHIFT = 5;
 
 /** 굽는 결과가 바뀌면 올린다. 브라우저에 남은 옛 시트를 버린다 */
-export const BAKE_VERSION = 3;
+export const BAKE_VERSION = 4;
 
 /** R = 색 번호(0은 빈 칸), G = 노멀 방향 + 윤곽 + 발광 */
 export function bakeSheet(look: Look): Uint8Array<ArrayBuffer> {

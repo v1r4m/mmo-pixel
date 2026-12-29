@@ -237,7 +237,7 @@ interface Departure {
   /** 기다리다 떠나는 때 */
   readonly ends: number;
 }
-const STILL = commandOf({ x: 0, z: 0, slow: false });
+const STILL = commandOf({ x: 0, z: 0, fast: false });
 
 const BAD = { ok: false, reason: 'bad' } as const;
 const FAST = { ok: false, reason: 'fast' } as const;

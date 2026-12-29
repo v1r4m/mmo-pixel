@@ -19,7 +19,7 @@ const REACH = {
 /** 더 다가갈 수 있는 배율. 도트가 뭉개지지 않게 정수로만 */
 export const CLOSEST = 3;
 /** 구도를 옮기는 속도, m/s */
-const PACE = { usual: 2.5, slow: 0.6 };
+const PACE = { usual: 2.5, fast: 6 };
 
 const within = (v: number, low: number, high: number): number => Math.min(high, Math.max(low, v));
 
@@ -69,8 +69,8 @@ export class PhotoModel {
   }
 
   /** 누르고 있는 이동 키로 구도를 옮긴다. 위를 누르면 위를 본다 */
-  steer(keys: { readonly x: number; readonly z: number; readonly slow: boolean }, dt: number): void {
-    const step = (keys.slow ? PACE.slow : PACE.usual) * dt;
+  steer(keys: { readonly x: number; readonly z: number; readonly fast: boolean }, dt: number): void {
+    const step = (keys.fast ? PACE.fast : PACE.usual) * dt;
     this.#move(keys.x * step, -keys.z * step);
   }
 

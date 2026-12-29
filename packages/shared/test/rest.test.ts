@@ -29,7 +29,7 @@ const PLACE = {
   street: { bounds: { left: -20, right: 20, back: -20, front: 20 }, blocks: [] },
   homes: [HOME],
 };
-const STILL = { x: 0, z: 0, slow: false };
+const STILL = { x: 0, z: 0, fast: false };
 const inside = (x: number, z: number): Mover => standing(x, z, 0, HOME.door.floor, 1, 'h');
 const pick = (perches: readonly Perch[], rest: string): Perch => {
   const found = perches.find((perch) => perch.rest === rest);
@@ -98,7 +98,7 @@ test('걸으면 섰던 자리에서 일어서고, 가만히 있으면 그대로�
     const waited = step(step(down, STILL, DT, PLACE), STILL, DT, PLACE);
     expect(waited).toMatchObject({ gait: perch.rest, x: perch.x, y: perch.y, z: perch.z });
     expect(footing(waited)).toEqual({ x: 0.15, z: -1.5 });
-    const risen = step(waited, { x: -1, z: 0, slow: false }, DT, PLACE);
+    const risen = step(waited, { x: -1, z: 0, fast: false }, DT, PLACE);
     expect(risen).toMatchObject({ gait: 'walk', y: HOME.door.floor });
     expect(risen.resting).toBeUndefined();
     expect(risen.x).toBeCloseTo(0.15 - 1.5 * DT);

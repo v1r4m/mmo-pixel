@@ -143,7 +143,7 @@ export class EditPanel {
       ? '화살표나 마우스로 옮기고, R이나 마우스 오른쪽으로 돌려요'
       : aimed
         ? '누르거나 스페이스로 들어요'
-        : '가구를 누르거나 화살표로 골라요. 아래는 창고와 가방에 있는 것';
+        : '가구를 눌러 들고, 옮길 곳을 눌러 놓아요';
     const free = !model.busy.value;
     return (
       <div

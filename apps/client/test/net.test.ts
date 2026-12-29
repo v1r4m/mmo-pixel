@@ -12,7 +12,7 @@ import type { Wire } from './wire.ts';
 import { badWire } from './wire.ts';
 
 const SERVER = join(import.meta.dirname, '../../server');
-const STILL: Steer = { x: 0, z: 0, slow: false };
+const STILL: Steer = { x: 0, z: 0, fast: false };
 const FRAME = 1000 / 60;
 
 let server: ChildProcess;
@@ -90,7 +90,7 @@ function wander(seed: number): (at: Mover, t: number) => Steer {
       steer = {
         x: still ? 0 : Math.cos(angle),
         z: still ? 0 : Math.sin(angle),
-        slow: rng() < 0.2,
+        fast: rng() < 0.2,
         roll: rng() < 0.4,
       };
     }
@@ -106,8 +106,8 @@ function commute(at: number): (at: Mover, t: number) => Steer {
     if (home && within === 1 && z < door.inside - 0.3) home = false;
     if (!home && within === 0 && z > door.outside + 0.6) home = true;
     const aside = door.x - x;
-    if (Math.abs(aside) > 0.1 && within === 0) return { x: aside, z: z < 0.9 ? 1 : 0, slow: false };
-    return { x: aside, z: home ? -1 : 1, slow: false };
+    if (Math.abs(aside) > 0.1 && within === 0) return { x: aside, z: z < 0.9 ? 1 : 0, fast: false };
+    return { x: aside, z: home ? -1 : 1, fast: false };
   };
 }
 
@@ -238,9 +238,9 @@ test.concurrent('입력을 빨리 보내도 빨라지지 않고, 잘못된 값�
   await new Promise((done) => setTimeout(done, 1500));
   const me = link.room.state.players.get(link.room.sessionId);
   const metres = (me?.x ?? 0) - from.x;
-  expect(metres).toBeGreaterThan(SPEED.run * 1.8);
+  expect(metres).toBeGreaterThan(SPEED.walk * 1.8);
   // 처음에 모아 둔 몫(0.5초)과 버리고 남은 줄(0.5초)까지가 한도다
-  expect(metres).toBeLessThan(SPEED.run * 3.2);
+  expect(metres).toBeLessThan(SPEED.walk * 3.2);
   expect(free(MARKET.street, me?.x ?? 99, me?.z ?? 99)).toBe(true);
 }, 20_000);
 
@@ -255,8 +255,8 @@ test.concurrent('틱보다 짧게 누른 키도 한 걸음은 걷는다', async 
   const from = await play(link, 0.5, () => STILL);
   let frames = 0;
   // 한 프레임만 누른다
-  const to = await play(link, 0.6, () => (frames++ === 5 ? { x: 1, z: 0, slow: false } : STILL));
-  expect(to.x - from.x).toBeCloseTo(SPEED.run / 20, 3);
+  const to = await play(link, 0.6, () => (frames++ === 5 ? { x: 1, z: 0, fast: false } : STILL));
+  expect(to.x - from.x).toBeCloseTo(SPEED.walk / 20, 3);
 });
 
 test.concurrent('서버가 모르는 계정이면 새로 받아 들어가고, 너무 늦으면 기다리지 않는다', async () => {

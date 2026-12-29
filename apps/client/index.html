@@ -18,10 +18,51 @@
       #app {
         position: relative;
       }
+      #curtain {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 16px;
+        background: #141a33;
+        color: #ffd89a;
+        font: 24px/28px Galmuri11, sans-serif;
+      }
+      #curtain p {
+        margin: 0;
+      }
+      #curtain small {
+        color: #e4e8f4;
+        font: inherit;
+        font-size: 12px;
+      }
+      #curtain progress {
+        appearance: none;
+        width: 320px;
+        height: 12px;
+        border: 2px solid #4a5078;
+        background: #12152a;
+      }
+      #curtain progress::-webkit-progress-bar {
+        background: #12152a;
+      }
+      #curtain progress::-webkit-progress-value {
+        background: #ffd89a;
+      }
+      #curtain progress::-moz-progress-bar {
+        background: #ffd89a;
+      }
     </style>
   </head>
   <body>
     <div id="app"></div>
+    <div id="curtain" role="status">
+      <p>거리에 불을 켜는 중이에요</p>
+      <progress value="0.05" max="1" aria-label="준비"></progress>
+      <small>처음 한 번은 조금 오래 걸려요</small>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

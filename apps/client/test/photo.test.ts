@@ -23,7 +23,7 @@ test('꺼져 있으면 구도도 자세도 그대로다', () => {
 test('구도는 정해진 곳까지만 옮기고 초점의 깊이는 바꾸지 않는다', () => {
   const model = opened();
   model.framed(view, hero, 3, street);
-  for (let i = 0; i < 100; i++) model.steer({ x: 1, z: -1, slow: false }, 0.1);
+  for (let i = 0; i < 100; i++) model.steer({ x: 1, z: -1, fast: false }, 0.1);
   expect(model.framed(view, hero, 3, street).focus).toEqual({ x: 6, y: 6, z: 2 });
   // 집 안은 좁다
   expect(model.framed(view, { ...hero, within: 1 }, 3, street).focus).toEqual({ x: 3, y: 3.5, z: 2 });
@@ -34,7 +34,7 @@ test('구도는 정해진 곳까지만 옮기고 초점의 깊이는 바꾸지 �
 test('길의 끝을 넘겨 보지 않는다', () => {
   const model = opened();
   const end = { left: -80, right: 2 };
-  const right = { x: 1, z: 0, slow: false };
+  const right = { x: 1, z: 0, fast: false };
   for (let i = 0; i < 50; i++) {
     model.steer(right, 0.1);
     expect(model.framed(view, hero, 3, end).focus.x).toBeLessThanOrEqual(2);

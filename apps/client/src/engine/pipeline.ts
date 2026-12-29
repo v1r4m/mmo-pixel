@@ -104,6 +104,8 @@ export function createPicture(
     targets.setBlendMode('emissive', new BlendMode(MaterialBlending));
     scenePass.setMRT(targets);
     const seen = scenePass.getTextureNode('output');
+    // 두 버퍼가 처음부터 다 있어야 한다. 나중에 생기면 첫 장에 만든 재질을 모두 버리고 다시 만든다
+    const emitted = scenePass.getTextureNode('emissive') as unknown as Node<'vec4'>;
     if (!around) {
       // 공기가 없는 장면(텍셀 배율 검사)은 텍스처의 값을 그대로 내보낸다
       pipeline.outputNode = seen;
@@ -132,8 +134,7 @@ export function createPicture(
     );
     // 안개에 잠긴 간판은 그만큼 덜 번진다
     const glow = inFn(() => {
-      const light = scenePass.getTextureNode('emissive') as unknown as Node<'vec4'>;
-      return vec4(light.rgb.min(1.5).mul(veilAt(line(), fog).oneMinus()), 1);
+      return vec4(emitted.rgb.min(1.5).mul(veilAt(line(), fog).oneMinus()), 1);
     });
     const halo = bloom(glow, BLOOM.strength, BLOOM.radius, BLOOM.threshold).setResolutionScale(0.25);
     let beams: Node<'vec3'> | undefined;

@@ -70,8 +70,11 @@ export class RestPrompt {
     const drawn = `${near.label}/${px}`;
     if (drawn !== this.#drawn) {
       this.#drawn = drawn;
-      this.#button.textContent = `E ${near.label}`;
-      this.#button.style.cssText = `position:absolute;left:0;top:0;padding:${2 * px}px ${5 * px}px;border:${px}px solid ${INK.line};background:${INK.plate};color:${INK.warm};font:${EM * px}px/${LINE * px}px ${FAMILY};white-space:pre;cursor:pointer;user-select:none;will-change:transform`;
+      const key = document.createElement('span');
+      key.textContent = 'E';
+      key.style.cssText = `margin-right:${4 * px}px;padding:0 ${3 * px}px;background:${INK.warm};color:${INK.edge}`;
+      this.#button.replaceChildren(key, near.label);
+      this.#button.style.cssText = `position:absolute;left:0;top:0;padding:${2 * px}px ${5 * px}px;border:${px}px solid ${INK.warm};background:${INK.plate};color:${INK.text};font:${EM * px}px/${LINE * px}px ${FAMILY};white-space:pre;cursor:pointer;user-select:none;will-change:transform`;
     }
     // 내 발보다 아래: 선 사람도 자리도 가리지 않는다
     const [x, y] = onScreen(lens, { x: near.x, y: near.y, z: Math.max(near.z, me.z) + 0.12 });

@@ -117,6 +117,11 @@ export class OutsidePanel {
     render(<this.Panel />, this.#root);
   }
 
+  /** 지금 G로 열 수 있는지 */
+  get reachable(): boolean {
+    return this.#near.value;
+  }
+
   readonly Panel = () => {
     if (!this.#near.value || this.#typing.value) return null;
     const px = this.#px.value;

@@ -12,7 +12,7 @@ import type { ZoneLink } from '../src/net/zone.ts';
 import { enterZone } from '../src/net/zone.ts';
 
 const SERVER = join(import.meta.dirname, '../../server');
-const STILL: Steer = { x: 0, z: 0, slow: false };
+const STILL: Steer = { x: 0, z: 0, fast: false };
 const [HERE, THERE] = ['neon-shallows', 'salt-highway'] as const;
 const PATIENCE = 40_000;
 
@@ -150,7 +150,7 @@ test.concurrent(
     expect([host, guest].map(({ link }) => link.zone)).toEqual([HERE, HERE]);
 
     // 손님은 부엌 쪽으로 걸어가 있는다
-    crowd.steers.set(guest, { x: -1, z: 0, slow: false });
+    crowd.steers.set(guest, { x: -1, z: 0, fast: false });
     await crowd.play(500);
     crowd.steers.clear();
     await crowd.play(300);
@@ -179,7 +179,7 @@ test.concurrent(
     guest.link.onCorrect((metres) => {
       worst = Math.max(worst, metres);
     });
-    crowd.steers.set(guest, { x: 0, z: 1, slow: false });
+    crowd.steers.set(guest, { x: 0, z: 1, fast: false });
     await crowd.play(900);
     crowd.steers.clear();
     expect(doorway?.owner).toBe(hostName);
@@ -276,7 +276,7 @@ test.concurrent(
     await crowd.play(300);
     expect(host.link.zone).toBe(HERE);
     // 주인이 문으로 걸어 나간다
-    crowd.steers.set(host, { x: 0, z: 1, slow: false });
+    crowd.steers.set(host, { x: 0, z: 1, fast: false });
     await crowd.until('그만둔다', () => heard.length === 2);
     crowd.steers.clear();
     expect(heard[1]).toBeUndefined();
@@ -288,7 +288,7 @@ test.concurrent(
     await crowd.play(200);
     expect(await host.link.travel(THERE)).toEqual({ ok: true });
     expect(await guest.link.ready()).toEqual({ ok: true });
-    crowd.steers.set(late, { x: 0, z: 1, slow: false });
+    crowd.steers.set(late, { x: 0, z: 1, fast: false });
     await crowd.until('떠난다', () => [host, guest].every(({ link }) => link.zone === ROAD_ROOM), 5000);
     expect(late.link.zone).toBe(HERE);
     await stop(server);

@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "dev": "node --env-file-if-exists=../../.env src/index.ts",
     "start": "node --env-file-if-exists=../../.env src/index.ts",
     "migrate": "node --env-file-if-exists=../../.env src/db/migrate.ts",
     "zone-server": "node test/zone-server.ts",

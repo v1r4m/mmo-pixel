@@ -3,9 +3,6 @@ import { CHAT } from '@caravan/shared';
 import { EM, FAMILY, INK, LINE, letterScale, loadFont, outlined } from './font.ts';
 
 const WHY = { fast: '조금 천천히 말해 주세요', bad: '보낼 수 없는 글이에요', lost: '말이 전해지지 않았어요' };
-/** 처음에 조작을 알려 주는 시간, ms */
-const HINT = 8000;
-
 /** Enter로 여닫는 한 줄 입력. 평소에는 보이지 않는다 */
 export class ChatBox {
   readonly #box = document.createElement('div');
@@ -17,7 +14,7 @@ export class ChatBox {
   #toParty = false;
   #height = 0;
   #ratio = 0;
-  #hint: ReturnType<typeof setTimeout>;
+  #hint: ReturnType<typeof setTimeout> | undefined;
   /** 다른 알림이 없는 동안 떠 있는 글 */
   #steady = '';
 
@@ -31,8 +28,7 @@ export class ChatBox {
     this.#box.append(this.#note, this.#input);
     host.append(this.#box);
     void loadFont();
-    this.#show(false, 'Enter 말하기   Q 감정표현   B 가방   P 사진');
-    this.#hint = setTimeout(() => this.#show(this.#open, ''), HINT);
+    this.#show(false, '');
     addEventListener('keydown', this.#key);
     // 다른 곳을 눌러 떠나도 닫는다
     this.#input.addEventListener('blur', () => {

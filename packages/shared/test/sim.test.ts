@@ -7,6 +7,7 @@ import {
   createRng,
   FOOT,
   free,
+  INDOORS,
   moverOf,
   ROLL,
   SPEED,
@@ -16,7 +17,7 @@ import {
 } from '../src/index.ts';
 
 const DT = 1 / TICK_RATE;
-const go = (x: number, z: number, roll = false, slow = false): Steer => ({ x, z, slow, roll });
+const go = (x: number, z: number, roll = false, fast = false): Steer => ({ x, z, fast, roll });
 const open: Place = {
   street: { bounds: { left: -50, right: 50, back: -50, front: 50 }, blocks: [] },
 };
@@ -205,7 +206,7 @@ describe('벽', () => {
     for (let i = 0; i < 40; i++) mover = step(mover, go(1, 0), DT, { street: slope });
     expect(mover.x).toBeGreaterThan(3);
     expect(mover.z).toBeGreaterThan(-2.5);
-    expect(mover.gait).toBe('run');
+    expect(mover.gait).toBe('walk');
   });
 
   it('비스듬한 벽을 정면으로 밀면 선다', () => {
@@ -220,11 +221,30 @@ it('대각선으로 가도 더 빠르지 않고, 잘못된 입력에는 서 있�
     const { x, z } = step(standing(0, 0, 0), steer, 1, open);
     return Math.hypot(x, z);
   };
-  expect(far(go(1, 1))).toBeCloseTo(SPEED.run);
-  expect(far(go(1000, 0))).toBeCloseTo(SPEED.run);
+  expect(far(go(1, 1))).toBeCloseTo(SPEED.walk);
+  expect(far(go(1000, 0))).toBeCloseTo(SPEED.walk);
+  expect(far(go(1, 1, false, true))).toBeCloseTo(SPEED.run);
   const { NaN: nan, POSITIVE_INFINITY: inf } = Number;
   for (const steer of [go(nan, 1), go(inf, 0), go(inf, inf), go(0, 0)]) expect(far(steer)).toBe(0);
   expect(free(open.street, nan, 0)).toBe(false);
+});
+
+it('평소에는 걷고 누르는 동안 달린다. 차 안에서는 둘 다 느리다', () => {
+  const room = {
+    id: 'h',
+    ground: open.street,
+    door: { x: 9, half: 0.5, outside: 0.5, inside: -4, floor: 0 },
+  };
+  const place = { ...open, homes: [room] };
+  for (const fast of [false, true]) {
+    const gait = fast ? 'run' : 'walk';
+    const out = step(standing(0, 0, 0), go(1, 0, false, fast), 0.1, place);
+    const inn = step(standing(0, 0, 0, 0, 1, 'h'), go(1, 0, false, fast), 0.1, place);
+    expect([out.gait, inn.gait]).toEqual([gait, gait]);
+    expect(out.x).toBeCloseTo(SPEED[gait] / 10);
+    expect(inn.x).toBeCloseTo(INDOORS[gait] / 10);
+  }
+  expect(SPEED.run).toBeGreaterThan(SPEED.walk);
 });
 
 it('주고받는 몸(Body)으로 셈해도 이동 결과가 같다: 문을 지나고 구르는 도중까지', () => {
@@ -243,9 +263,9 @@ it('주고받는 몸(Body)으로 셈해도 이동 결과가 같다: 문을 지�
   let mover = standing(0, 1, 0);
   const body = bodyOf(mover);
   const met = new Set<string>();
-  let steer = { x: 0, z: 0, slow: false, roll: false };
+  let steer = { x: 0, z: 0, fast: false, roll: false };
   for (let i = 0; i < 5000; i++) {
-    if (i % 7 === 0) steer = { x: pick(), z: pick(), slow: rng() < 0.2, roll: rng() < 0.3 };
+    if (i % 7 === 0) steer = { x: pick(), z: pick(), fast: rng() < 0.2, roll: rng() < 0.3 };
     mover = step(mover, steer, DT, place);
     advance(body, commandOf(steer), DT, place);
     expect(moverOf(body)).toEqual(mover);
@@ -269,7 +289,7 @@ it('문을 다 지나면 들어간 정도가 정확히 0이나 1이다: 틱의 �
     const was = mover.passing;
     // 브라우저의 시계는 0.1ms 단위라 지나는 시간이 0.4초에 딱 맞아떨어지곤 한다
     const dt = (40 + Math.floor(rng() * 200)) / 10_000;
-    mover = step(mover, { x: 0, z: way, slow: false }, dt, place);
+    mover = step(mover, { x: 0, z: way, fast: false }, dt, place);
     if (mover.passing) continue;
     rest.add(mover.within);
     if (was) {

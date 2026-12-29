@@ -97,7 +97,7 @@ test(
     // 문간에서는 멀다
     expect(await host.link.rest(left.id)).toEqual({ ok: false, reason: 'far' });
     await play(1400, new Map(both.map((link) => [link, IN])));
-    await play(500, new Map(both.map((link) => [link, { x: 1, z: 0, slow: false }])));
+    await play(500, new Map(both.map((link) => [link, { x: 1, z: 0, fast: false }])));
     await play(200);
     const stood = both.map((link) => ({ x: at.get(link)?.x ?? 0, z: at.get(link)?.z ?? 0 }));
 
@@ -140,7 +140,7 @@ test(
     await play(400);
     for (const link of both) expect(at.get(link)?.gait).toBe('idle');
     // 갇히지 않고 문으로 나간다
-    await play(500, new Map(both.map((link) => [link, { x: -1, z: 0.4, slow: false }])));
+    await play(500, new Map(both.map((link) => [link, { x: -1, z: 0.4, fast: false }])));
     for (const link of both) expect(at.get(link)?.within).toBe(1);
     await Promise.all(links.map((link) => link.alive && link.leave()));
     links.length = 0;
@@ -164,7 +164,7 @@ test(
     const seen = () => [...passer.link.others()].find(([id]) => id === host.link.room.sessionId)?.[1];
     expect(seen()).toMatchObject({ within: 1, home: host.link.own });
     const from = seen()?.x ?? Number.NaN;
-    await play(600, new Map([[host.link, { x: -1, z: 0, slow: false }]]));
+    await play(600, new Map([[host.link, { x: -1, z: 0, fast: false }]]));
     await play(300);
     expect(from - (seen()?.x ?? Number.NaN)).toBeGreaterThan(0.3);
     expect(Math.abs((seen()?.x ?? 0) - (at.get(host.link)?.x ?? 0))).toBeLessThan(0.05);

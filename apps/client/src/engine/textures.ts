@@ -14,6 +14,7 @@ import {
   select,
   sqrt,
   texture,
+  uniform,
   uv,
   vec2,
   vec3,
@@ -26,6 +27,7 @@ import {
   RepeatWrapping,
   SRGBColorSpace,
   TextureLoader,
+  Vector2,
 } from 'three/webgpu';
 
 const loader = new TextureLoader();
@@ -45,13 +47,22 @@ export function tuned(map: Texture, colored: boolean): Texture {
   return map;
 }
 
+const sizes = new Map<string, UniformNode<'vec2', Vector2>>();
+/** 크기를 코드에 숫자로 적으면 그림마다 셰이더가 달라져 처음 켤 때 몇 배로 오래 만든다. 값으로 넘긴다 */
+function sized(w: number, h: number): UniformNode<'vec2', Vector2> {
+  const key = `${w}/${h}`;
+  const made = sizes.get(key) ?? uniform(new Vector2(w, h));
+  sizes.set(key, made);
+  return made;
+}
+
 /**
  * 텍셀 안은 단색으로 두고, 텍셀 경계가 화면 픽셀에 걸친 만큼만 섞는다.
  * 정수배로 놓인 면에서는 Nearest와 똑같고, 비스듬한 바닥에서는 모아레와 자글거림이 없다.
  */
 export function texels(map: Texture, at: Node<'vec2'> = uv()) {
   const { width, height } = map.image as { width: number; height: number };
-  const size = vec2(width, height);
+  const size = sized(width, height);
   const p = at.mul(size);
   const seam = floor(p.add(0.5));
   const sharp = seam.add(clamp(p.sub(seam).div(max(fwidth(p), 1e-5)), -0.5, 0.5));
@@ -96,7 +107,7 @@ export function bakedMaterial(
   options: { glow?: number | UniformNode<'float', number> } = {},
 ): MeshStandardNodeMaterial {
   const { width, height } = maps.a.image as { width: number; height: number };
-  const at = uv().mul(vec2(TEXELS_PER_METER / width, TEXELS_PER_METER / height));
+  const at = uv().mul(sized(TEXELS_PER_METER / width, TEXELS_PER_METER / height));
   const color = texels(maps.a, at);
   const surface = texels(maps.n, at);
   const xy = surface.rg.mul(2).sub(1);
