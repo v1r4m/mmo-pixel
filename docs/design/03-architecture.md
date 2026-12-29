@@ -69,7 +69,7 @@ defineZone({ id: 'neon-shallows', size: [160, 120], palette: 'neon', seed: 11,
 
 - 충돌: 볼록 다각형 + 높이 구역(계단, 경사). 1층 구조이며 다리 밑과 위를 동시에 걷는 지형은 만들지 않는다
 - 기하: 상자·압출·판·배관을 재질별로 병합해 구역(20 × 20m) 단위로 컬링. 반복 소품은 인스턴싱
-- 검사: 모든 캠프 자리와 채집 지점이 시작점에서 걸어서 닿는지, 금지 필드(`daily`, `weekly`, `expiresAt`, `stamina`, `durability` 등)가 없는지, 모든 재료에 생활과 전투 획득처가 있는지
+- 검사: 모든 캠프 자리와 채집 지점이 시작점에서 걸어서 닿는지, 금지 필드(`daily`, `weekly`, `expiresAt`, `stamina`, `durability` 등)가 없는지, 모든 **가구 재료**에 생활과 전투 획득처가 있는지. 뒤의 둘은 `content/src/validate.ts`가 하고 `pnpm check`에서 돈다. 형식은 `content/src/schema.ts`(zod, 적지 않은 필드는 거절)이며 화면에는 싣지 않는다: 데이터 파일은 형만 가져간다
 
 ## 4. 클라이언트
 

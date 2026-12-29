@@ -1,13 +1,17 @@
 import type { Campsite } from '@caravan/shared';
+import type { ZoneId } from './zones/ids.ts';
 import { MARKET } from './zones/market.ts';
 
+export * from './crafts.ts';
 export * from './items.ts';
+export * from './materials.ts';
+export * from './sources.ts';
 export { CAMP_LAND } from './zones/camp-land.ts';
+export type { ZoneId } from './zones/ids.ts';
+export { ZONE_IDS } from './zones/ids.ts';
 export { MARKET } from './zones/market.ts';
 export { ROAD } from './zones/road.ts';
 
-export const ZONE_IDS = ['neon-shallows', 'salt-highway', 'greenhouse-dome'] as const;
-export type ZoneId = (typeof ZONE_IDS)[number];
 /** 화면에 적는 이름 */
 export const ZONE_NAMES: Readonly<Record<ZoneId, string>> = {
   'neon-shallows': '물네온 거리',
